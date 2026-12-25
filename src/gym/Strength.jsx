@@ -108,8 +108,8 @@ function ExerciseCard({ exercise, savedSets, lastSets, best, editing, onSaveSet,
           )
         })}
       </div>
-      <button type="button" onClick={() => setExtra((n) => n + 1)} className="mt-2 flex h-10 w-full items-center justify-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground">
-        <Plus className="h-4 w-4" /> Serie
+      <button type="button" onClick={() => setExtra((n) => n + 1)} aria-label="Añadir serie" className="mt-2 flex h-10 w-full items-center justify-center text-muted-foreground transition-colors hover:text-foreground">
+        <Plus className="h-5 w-5" />
       </button>
     </article>
   )
@@ -212,7 +212,7 @@ export default function Strength({ date, routine, picked, gym, setGym, onError }
           ))}
         </select>
       )}
-      <button type="button" onClick={() => setEditing(!editing)} className={`w-full ${QUIET}`}>{editing ? 'Listo' : 'Cambiar ejercicios'}</button>
+      <button type="button" onClick={() => setEditing(!editing)} className={`w-full ${QUIET}`}>{editing ? 'Listo' : 'Editar'}</button>
     </div>
   )
 }

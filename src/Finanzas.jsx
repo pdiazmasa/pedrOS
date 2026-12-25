@@ -69,7 +69,7 @@ export default function Finanzas() {
       {/* Indexa se actualiza sola; Trade Republic no deja leer las compras y hay que subir su CSV. */}
       {data && (
         <div className="mt-4 text-center">
-          <button type="button" disabled={importing} onClick={() => fileRef.current?.click()} className={QUIET}>{importing ? 'Importando…' : 'Subir compras de Trade Republic'}</button>
+          <button type="button" disabled={importing} onClick={() => fileRef.current?.click()} className={QUIET}>{importing ? 'Importando…' : 'Subir CSV'}</button>
           {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
           <input ref={fileRef} type="file" accept=".csv,text/csv" aria-label="CSV de Trade Republic" onChange={handleFile} className="hidden" />
         </div>

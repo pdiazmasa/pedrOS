@@ -173,17 +173,17 @@ export default function Dashboard() {
             <section className={CARD}>
               <div className="flex items-center gap-1">
                 <WeightField
-                  key={date}
+                  key={`weight-${date}`}
                   value={day?.weight_kg}
                   hint={data.lastWeight != null ? formatNumber(data.lastWeight, 2) : undefined}
                   onSave={saveWeight}
                 />
-                <PhotoButton key={date} date={date} path={day?.photo_path} onError={setError} onSaved={(saved) => setData((d) => ({ ...d, day: saved }))} />
+                <PhotoButton key={`photo-${date}`} date={date} path={day?.photo_path} onError={setError} onSaved={(saved) => setData((d) => ({ ...d, day: saved }))} />
               </div>
               {daysLeft >= 0 && (
                 <p className="mt-4 text-center text-sm text-muted-foreground">
-                  {goal.name}: <span className="font-semibold text-foreground">{daysLeft === 0 ? 'hoy' : `${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}`}</span>
-                  {Math.abs(weight - goal.weight) >= 0.1 && <> · a <span className="font-semibold text-foreground">{formatNumber(Math.abs(weight - goal.weight), 1)} kg</span></>}
+                  {goal.name} · <span className="font-semibold text-foreground">{daysLeft === 0 ? 'hoy' : `${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}`}</span>
+                  {Math.abs(weight - goal.weight) >= 0.1 && <> · <span className="font-semibold text-foreground">{formatNumber(Math.abs(weight - goal.weight), 1)} kg</span></>}
                 </p>
               )}
             </section>

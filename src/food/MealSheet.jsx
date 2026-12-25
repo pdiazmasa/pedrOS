@@ -74,7 +74,7 @@ export default function MealSheet({ date, meal, usual, onSaved, onDeleted, onClo
             ? <button type="button" disabled={busy} onClick={remove} className={`mt-2 w-full ${DANGER}`}>Borrar</button>
             : form.detail && (
               <form onSubmit={describe} className="mt-3 flex gap-2">
-                <input aria-label="Corregir" placeholder="¿Algo no cuadra? «Era el doble»" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
+                <input aria-label="Corregir" placeholder="Corregir: era el doble" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
                 {text.trim() && <button type="submit" className={SECONDARY}>Corregir</button>}
               </form>
             )}
@@ -85,7 +85,7 @@ export default function MealSheet({ date, meal, usual, onSaved, onDeleted, onClo
             <Camera className="h-5 w-5" strokeWidth={1.75} />Foto
           </button>
           <form onSubmit={describe} className="mt-3 flex gap-2">
-            <input aria-label="Describir" placeholder="O escríbelo: dos huevos y una tostada" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
+            <input aria-label="Describir" placeholder="Dos huevos y una tostada" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
             {text.trim() && <button type="submit" disabled={busy} className={SECONDARY}>Calcular</button>}
           </form>
           <ul className="mt-4 divide-y divide-border rounded-lg bg-surface">

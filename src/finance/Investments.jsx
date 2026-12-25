@@ -7,11 +7,11 @@ import { dailyPortfolio } from './portfolio'
 import PortfolioChart from './PortfolioChart'
 
 const RANGES = [
-  { id: 30, label: '1M', text: 'en 1 mes' },
-  { id: 90, label: '3M', text: 'en 3 meses' },
-  { id: 180, label: '6M', text: 'en 6 meses' },
-  { id: 365, label: '1A', text: 'en 1 año' },
-  { id: 0, label: 'Todo', text: 'desde el principio' },
+  { id: 30, label: '1M' },
+  { id: 90, label: '3M' },
+  { id: 180, label: '6M' },
+  { id: 365, label: '1A' },
+  { id: 0, label: 'Todo' },
 ]
 const PAGE = 20
 
@@ -100,25 +100,21 @@ export default function Investments({ investments, movements, trades }) {
         <p className="mt-6 text-4xl font-semibold tabular-nums"><Money value={valueOf(now)} instant={touching} /></p>
         <p className="mb-6 mt-1 text-sm text-muted-foreground">
           <span className={`font-semibold tabular-nums ${tone(change.gain)}`}>{signed(change.gain)} ({change.percent > 0 ? '+' : ''}{formatNumber(change.percent, 1)} %)</span>{' '}
-          {touching ? `· ${formatDay(now.date)}${now.date.slice(0, 4) === toISO().slice(0, 4) ? '' : ` de ${now.date.slice(0, 4)}`}` : RANGES.find((r) => r.id === range).text}
+          {touching && `${formatDay(now.date)}${now.date.slice(0, 4) === toISO().slice(0, 4) ? '' : ` de ${now.date.slice(0, 4)}`}`}
         </p>
         {days.length > 1 && <PortfolioChart days={days} layers={layers} from={start.date} onScrub={setScrubbed} />}
         <div className="my-4"><Segmented label="Periodo" options={RANGES} value={range} onChange={setRange} /></div>
         <ul>
-          {on.map(({ id, name, color }) => {
-            const { gain } = gainOf(now[id] ?? 0, now.investedBy[id] ?? 0, [id])
-            return (
-              <li key={id} className="flex min-h-10 items-center gap-3">
-                <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ background: color }} />
-                <span className="flex-1">{name}</span>
-                {on.length > 1 && <span className={`text-sm tabular-nums ${tone(gain)}`}>{signed(gain)}</span>}
-                <span className="min-w-24 text-right tabular-nums">{euros(now[id] ?? 0)}</span>
-              </li>
-            )
-          })}
+          {on.length > 1 && on.map(({ id, name, color }) => (
+            <li key={id} className="flex min-h-10 items-center gap-3">
+              <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ background: color }} />
+              <span className="flex-1">{name}</span>
+              <span className="tabular-nums">{euros(now[id] ?? 0)}</span>
+            </li>
+          ))}
           <li className="flex min-h-10 items-center gap-3">
             <span aria-hidden="true" className="w-3 border-t-2 border-dashed border-foreground-secondary" />
-            <span className="flex-1">Has puesto</span>
+            <span className="flex-1">Invertido</span>
             <span className="tabular-nums">{euros(investedOf(now))}</span>
           </li>
         </ul>

@@ -1,4 +1,4 @@
-/** Aviso diario de las 23:00 (Web Push). */
+/** Avisos al móvil (Web Push): cada noche y los domingos. */
 import { supabase } from '../supabaseClient'
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
@@ -17,7 +17,7 @@ export async function isReminderOn() {
 
 /** Lanza un Error con un mensaje para mostrar si no se puede activar. */
 export async function enableReminder() {
-  if (isIOS && !isInstalled()) throw new Error('Abre pedrOS desde su icono en la pantalla de inicio y vuelve a pulsar la campana.')
+  if (isIOS && !isInstalled()) throw new Error('Abre pedrOS desde su icono en la pantalla de inicio y vuelve a activarlo.')
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Este navegador no admite notificaciones.')
 
   // El permiso debe pedirse justo tras el toque, antes de cualquier otra espera.
@@ -40,7 +40,7 @@ export async function enableReminder() {
     await subscription.unsubscribe()
     throw new Error('No se ha podido activar el aviso. Inténtalo más tarde.')
   }
-  await registration.showNotification('Aviso activado', { body: 'Cada noche a las 23:00.', icon: '/icon-192.png' })
+  await registration.showNotification('Avisos activados', { icon: '/icon-192.png' })
 }
 
 export async function disableReminder() {

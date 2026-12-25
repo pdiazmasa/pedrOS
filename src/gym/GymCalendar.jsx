@@ -103,11 +103,6 @@ export default function GymCalendar({ gym, setGym, onOpen, onError }) {
         })}
       </div>
 
-      <div className="flex justify-center gap-6 text-xs text-muted-foreground">
-        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-primary" />Fuerza</span>
-        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-foreground" />Cardio</span>
-      </div>
-
       {kinds.has(selected)
         ? gym.sessions.filter((s) => s.session_date === selected).map((s) => (
           <SessionDetail

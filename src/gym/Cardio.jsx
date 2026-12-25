@@ -33,7 +33,6 @@ export default function Cardio({ date, gym, setGym, onError }) {
 
   return (
     <form onSubmit={handleSubmit} className={`${CARD} space-y-4`}>
-      <h3 className="font-semibold">Correr</h3>
       <div className="grid grid-cols-3 gap-2">
         {[
           ['Km', km, setKm, 'decimal'],

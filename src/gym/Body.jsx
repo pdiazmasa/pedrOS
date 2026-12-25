@@ -7,7 +7,7 @@ import { addDays, fromISO, toISO } from '../lib/dates'
 import { estimateSpend, totals } from '../lib/energy'
 import { loadFood } from '../lib/food'
 import { formatNumber } from '../lib/numbers'
-import { loadGoal, projectWeight, weeklyRate } from '../lib/goal'
+import { loadGoal, projectWeight } from '../lib/goal'
 import { useData } from '../lib/useData'
 import GoalSheet from './GoalSheet'
 import Photos from './Photos'
@@ -21,7 +21,7 @@ const RANGES = [
 const kg = (value) => `${formatNumber(value, 1)} kg`
 const signed = (value) => `${value > 0 ? '+' : ''}${formatNumber(value, 0)}`
 
-const dateText = (iso) => fromISO(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })
+const dateText = (iso) => fromISO(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
 
 function WeightCard({ days }) {
   const { data, setData } = useData('goal', loadGoal)
@@ -66,19 +66,17 @@ function WeightCard({ days }) {
           </p>
         )}
       </div>
-      {chart.length > 1
-        ? <TrendChart points={chart} format={kg} series={series} />
-        : <p className="py-8 text-center text-sm text-muted-foreground">La gráfica aparece a partir del segundo peso.</p>}
-      <div className="mt-4"><Segmented label="Periodo" options={goal ? [{ id: 'goal', label: goal.name }, ...RANGES] : RANGES} value={range} onChange={setPicked} /></div>
+      {chart.length > 1 && (
+        <>
+          <TrendChart points={chart} format={kg} series={series} />
+          <div className="mt-4"><Segmented label="Periodo" options={goal ? [{ id: 'goal', label: goal.name }, ...RANGES] : RANGES} value={range} onChange={setPicked} /></div>
+        </>
+      )}
 
       {goal ? (
         <button type="button" onClick={() => setEditing(true)} className="mt-4 flex w-full items-center gap-4 text-left">
-          <span className="flex-1">
-            <span className="block font-semibold">{kg(goal.weight)} el {dateText(goal.date)}</span>
-            <span className="text-sm text-muted-foreground">
-              {projected !== null ? `A este ritmo llegarás con ${kg(projected)}` : `Plan: ${formatNumber(Math.abs(weeklyRate(goal.from.weight, goal.weight, goal.from.date, goal.date)), 1)} kg por semana`}
-            </span>
-          </span>
+          <span className="flex-1 font-semibold">{kg(goal.weight)} · {dateText(goal.date)}</span>
+          {projected !== null && <span className="text-sm text-muted-foreground">vas a {kg(projected)}</span>}
           <ChevronRight className="h-5 w-5 text-muted-foreground" />
         </button>
       ) : data && <button type="button" onClick={() => setEditing(true)} className={`mt-2 w-full ${QUIET}`}>Poner un objetivo</button>}
@@ -108,7 +106,7 @@ function WeekCard({ date = toISO() }) {
   return (
     <section className={CARD}>
       <div className="mb-4 flex items-baseline justify-between">
-        <h2 className="font-semibold">Calorías esta semana</h2>
+        <h2 className="font-semibold">Esta semana</h2>
         <p className="text-2xl font-semibold tabular-nums">
           {signed(known.reduce((sum, d) => sum + d.balance, 0))}
           <span className="ml-1 text-sm font-normal text-muted-foreground">kcal</span>
@@ -124,7 +122,7 @@ function WeekCard({ date = toISO() }) {
         </ResponsiveContainer>
       </div>
       <p className="mt-3 text-sm text-muted-foreground">
-        Gastas unas {formatNumber(energy.spend, 0)} kcal al día{energy.measured ? ', según tu peso y lo que comes.' : '. Se ajustará a ti tras 2 o 3 semanas apuntando.'}
+        Gastas {formatNumber(energy.spend, 0)} al día
       </p>
     </section>
   )
