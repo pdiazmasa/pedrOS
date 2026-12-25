@@ -15,8 +15,8 @@ const json = (body: unknown, status = 200) =>
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const API = Deno.env.get('GEMINI_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/models'
-// Si el primero ha gastado su cupo gratuito o está saturado, se prueba el siguiente.
-const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
+// Si el primero ha gastado su cupo gratuito, está saturado o tarda, se prueba el siguiente.
+const MODELS = [{ model: 'gemini-3.8-flash', seconds: 15 }, { model: 'gemini-3.5-flash-lite', seconds: 30 }]
 
 const PROMPT = `Eres nutricionista en España. Calcula las calorías y la proteína de lo que ha comido una persona, a partir de una foto, de una descripción o de las dos.
 - Si dice cantidades, úsalas. Si no, supón una ración normal de adulto; en la foto, calcula el tamaño comparando con el plato y los cubiertos.
@@ -33,7 +33,7 @@ async function ask(parts: Part[]) {
   const key = Deno.env.get('GEMINI_API_KEY')
   if (!key) return { code: 'no-key' }
   let status = 0
-  for (const model of MODELS) {
+  for (const { model, seconds } of MODELS) {
     try {
       const response = await fetch(`${API}/${model}:generateContent`, {
         method: 'POST',
@@ -43,7 +43,7 @@ async function ask(parts: Part[]) {
           contents: [{ role: 'user', parts }],
           generationConfig: { responseMimeType: 'application/json' },
         }),
-        signal: AbortSignal.timeout(40000),
+        signal: AbortSignal.timeout(seconds * 1000),
       })
       if (response.ok) {
         const body = await response.json()
