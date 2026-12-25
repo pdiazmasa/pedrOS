@@ -23,16 +23,24 @@ export function Page({ children }) {
 }
 
 export function Segmented({ options, value, onChange, label }) {
+  const index = options.findIndex((o) => o.id === value)
   return (
-    <div role="group" aria-label={label} className="flex gap-1 rounded-full bg-surface-elevated p-1">
+    <div role="group" aria-label={label} className="relative flex gap-1 rounded-full bg-surface-elevated p-1">
+      {index >= 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-1 left-1 rounded-full bg-primary transition-transform duration-300 ease-out motion-reduce:transition-none"
+          style={{ width: `calc((100% - ${(options.length + 1) * 0.25}rem) / ${options.length})`, transform: `translateX(calc(${index} * (100% + 0.25rem)))` }}
+        />
+      )}
       {options.map((option) => (
         <button
           key={option.id}
           type="button"
           aria-pressed={option.id === value}
           onClick={() => onChange(option.id)}
-          className={`min-h-10 flex-1 rounded-full px-2 text-sm font-medium leading-tight transition-colors ${
-            option.id === value ? 'bg-primary text-primary-foreground' : 'text-foreground-secondary hover:text-foreground'
+          className={`relative min-h-10 min-w-0 flex-1 rounded-full px-2 text-sm font-medium leading-tight transition-colors duration-300 ${
+            option.id === value ? 'text-primary-foreground' : 'text-foreground-secondary hover:text-foreground'
           }`}
         >
           {option.label}

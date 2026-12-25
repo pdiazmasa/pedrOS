@@ -1,23 +1,23 @@
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatShort, fromISO } from '../lib/dates'
 
 const TICK = { fill: 'hsl(var(--muted-foreground))', fontSize: 11 }
 
-/** Líneas sobre un eje de tiempo real. points: [{ date, ...valores }], series: [{ key, name, color?, dashed?, step?, faint?, stacked?, tooltipOnly? }] */
-export default function TrendChart({ points, series, format, reversed = false, tickFormat, tickWidth = 36, className = 'h-52', yAxis }) {
+/** Líneas sobre un eje de tiempo real. points: [{ date, ...valores }], series: [{ key, name, color?, dashed?, faint? }] */
+export default function TrendChart({ points, series, format, reversed = false }) {
   const data = points.map((point) => ({ ...point, time: fromISO(point.date).getTime() }))
   const toLabel = (time) => formatShort(new Date(time).toLocaleDateString('sv-SE'))
   const isLong = data.length > 1 && data.at(-1).time - data[0].time > 300 * 86400000
   const toTick = (time) => (isLong ? new Date(time).toLocaleDateString('es-ES', { month: 'short', year: '2-digit' }) : toLabel(time))
-  const yTick = tickFormat ?? ((value) => format(value).replace(' kg', ''))
+  const yTick = (value) => format(value).replace(' kg', '')
 
   return (
-    <div className={className}>
+    <div className="h-52">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
           <XAxis dataKey="time" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={toTick} tick={TICK} axisLine={false} tickLine={false} minTickGap={48} />
-          <YAxis domain={yAxis?.domain ?? ['auto', 'auto']} ticks={yAxis?.ticks} allowDataOverflow={Boolean(yAxis)} reversed={reversed} tickFormatter={yTick} tick={TICK} axisLine={false} tickLine={false} width={tickWidth} />
+          <YAxis domain={['auto', 'auto']} reversed={reversed} tickFormatter={yTick} tick={TICK} axisLine={false} tickLine={false} width={36} />
           <Tooltip
             labelFormatter={toLabel}
             formatter={(value, name) => [format(value), name]}
@@ -27,18 +27,14 @@ export default function TrendChart({ points, series, format, reversed = false, t
             itemSorter={null}
             cursor={{ stroke: 'hsl(var(--border))' }}
           />
-          {series.map(({ key, name, faint, color = 'hsl(var(--link))', dashed, step, stacked, tooltipOnly }) => {
-            if (tooltipOnly) return <Line key={key} dataKey={key} name={name} stroke="none" dot={false} activeDot={false} isAnimationActive={false} />
-            if (stacked) {
-              return <Area key={key} dataKey={key} name={name} stackId="stack" type="linear" isAnimationActive={false} stroke={color} strokeWidth={2} fill={color} fillOpacity={0.12} />
-            }
+          {series.map(({ key, name, faint, color = 'hsl(var(--link))', dashed }) => {
             const stroke = faint ? 'hsl(var(--muted-foreground))' : color
             return (
               <Line
                 key={key}
                 dataKey={key}
                 name={name}
-                type={step ? 'stepAfter' : 'monotone'}
+                type="monotone"
                 isAnimationActive={false}
                 connectNulls
                 stroke={stroke}

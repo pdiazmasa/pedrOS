@@ -1,8 +1,8 @@
 // Finanzas automáticas.
 //   Valor diario     POST {"action":"sync"}. Lo llama el cron cada mañana (x-cron-secret) o el botón
 //                    Actualizar (sesión). Lee Indexa (secreto INDEXA_TOKEN) y calcula Trade Republic.
-//   Movimientos      POST con el CSV de Trade Republic como cuerpo (Content-Type text/csv). Lo manda
-//                    la app (sesión) o el atajo del iPhone (x-import-key). Con x-dry-run no guarda nada.
+//   Compras          POST con el CSV de Trade Republic como cuerpo (Content-Type text/csv). Solo se
+//                    guardan las compras y ventas; el resto del archivo se ignora.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import Papa from 'npm:papaparse@5.5.3'
 
@@ -149,37 +149,6 @@ function parseDay(row: Row) {
   return local ? `${local[3]}-${local[2].padStart(2, '0')}-${local[1].padStart(2, '0')}` : null
 }
 
-const SAVINGS = 'Ahorro/inversión'
-const UNKNOWN = 'Sin categorizar'
-
-/** Categoría según el código de comercio (MCC) de los pagos con tarjeta. */
-function categoryFromMcc(raw: unknown) {
-  const mcc = Number(raw)
-  if (!mcc) return null
-  const is = (...codes: (number | [number, number])[]) => codes.some((c) => (Array.isArray(c) ? mcc >= c[0] && mcc <= c[1] : mcc === c))
-  if (is(5411, 5422, 5441, 5451, 5462, 5499, [5811, 5814])) return 'Comida'
-  if (is([3000, 3441], [3501, 3999], 4112, 4411, 4511, 4722, 7011)) return 'Viajes'
-  if (is(4011, 4111, 4121, 4131, 4784, 4789, 5541, 5542, 5552, 7512, 7523)) return 'Transporte'
-  if (is(4814, 4816, 4899, [5815, 5818], 5968, 7372)) return 'Suscripción'
-  if (is([5611, 5699], 5137, 5139, 5931)) return 'Ropa'
-  if (is([7832, 7841], [7911, 7999], 5733, 5735, 5941, 5945)) return 'Ocio'
-  if (is([4812, 4813], 4900, [5200, 5399], [5712, 5734], [5900, 5999], [8011, 8099], [8211, 8299])) return 'Otros'
-  return null
-}
-
-/** Quita de las transferencias el texto fijo, el IBAN y el teléfono: queda solo el nombre. */
-function cleanTransfer(text: string) {
-  return text
-    .replace(/^(Incoming transfer from|Outgoing transfer for|Bizum Debit transfer to)\s*/i, '')
-    .replace(/\s*\((?:[A-Z]{2}\d{2}[\w ]*|[+\d][\d\s-]*)\)\s*$/, '')
-    .replace(/\b[A-Z]{2}\d{15,}\b|\+?\d[\d-]{8,}/g, '')
-    .replace(/\s+/g, ' ').trim() || 'Transferencia'
-}
-
-const NAMES: Record<string, string> = {
-  INTEREST_PAYMENT: 'Intereses', BENEFITS_SAVEBACK: 'Saveback', REFERRAL: 'Invitación', STOCKPERK: 'Acción de regalo', CARD_ORDERING_FEE: 'Tarjeta',
-}
-
 function parseTradeRepublic(text: string) {
   const { data, meta } = Papa.parse(text.replace(/^\uFEFF/, ''), {
     header: true, skipEmptyLines: true, transformHeader: (h: string) => h.trim().toLowerCase(),
@@ -187,130 +156,28 @@ function parseTradeRepublic(text: string) {
   const missing = ['date', 'category', 'type', 'symbol', 'shares', 'amount', 'transaction_id'].filter((c) => !meta.fields?.includes(c))
   if (missing.length) throw new UserError(`El archivo no es el CSV de transacciones de Trade Republic (falta: ${missing.join(', ')}).`, 'format')
 
-  const seen = new Set<string>()
-  const cash: Row[] = []
-  const trades: Row[] = []
+  const trades = new Map<string, Row>()
   for (const row of data) {
     const id = String(row.transaction_id ?? '').trim()
     const date = parseDay(row)
     const amount = round(parseAmount(row.amount) + parseAmount(row.fee) + parseAmount(row.tax))
-    if (!id || seen.has(id) || !date || !Number.isFinite(amount)) continue
-    seen.add(id)
-
-    const type = String(row.type ?? '').trim().toUpperCase()
-    const name = String(row.name ?? '').replace(/\s+/g, ' ').trim()
-    const isTrade = String(row.category).trim().toUpperCase() !== 'CASH'
     // Los dividendos también llevan participaciones, pero no cambian las que tienes.
-    if (isTrade && parseAmount(row.shares)) {
-      trades.push({ external_id: id, date, isin: String(row.symbol).trim(), name, shares: Number(row.shares), amount })
-    }
-    if (amount === 0) continue
-
-    const isTransfer = type.includes('TRANSFER')
-    const isCard = type.startsWith('CARD_TRANSACTION')
-    const description = isTrade ? `${name} - ${amount < 0 ? 'Compra' : 'Venta'}`
-      : isTransfer ? cleanTransfer(String(row.description ?? ''))
-      : type === 'DIVIDEND' ? `Dividendo ${name}`
-      : NAMES[type] ?? (name || String(row.description ?? '').trim() || type)
-    const fixed = isTransfer || isCard ? null : type === 'REFERRAL' ? 'Ingreso' : type === 'CARD_ORDERING_FEE' ? 'Otros' : SAVINGS
-    cash.push({ external_id: id, date, amount, description, fixed, isTransfer, isBizum: isTransfer && type.includes('INSTANT'), mcc: row.mcc_code })
+    const isTrade = String(row.category).trim().toUpperCase() !== 'CASH' && parseAmount(row.shares)
+    if (!id || !date || !Number.isFinite(amount) || !isTrade) continue
+    trades.set(id, { external_id: id, date, isin: String(row.symbol).trim(), name: String(row.name ?? '').replace(/\s+/g, ' ').trim(), shares: Number(row.shares), amount })
   }
-  return { cash, trades }
+  return [...trades.values()]
 }
 
-const normalize = (text: unknown) =>
-  String(text ?? '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^a-z0-9]+/g, ' ').trim()
-const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
-
-function shareWord(a: string, b: string) {
-  const words = new Set(normalize(a).split(' ').filter((w) => w.length > 2))
-  return normalize(b).split(' ').some((w) => words.has(w))
-}
-
-async function importTradeRepublic(userId: string, text: string, dryRun: boolean) {
-  const { cash, trades } = parseTradeRepublic(text)
-
-  const rules = (await rows(admin.from('finance_category_rules').select('keyword, category').eq('user_id', userId)))
-    .filter((r) => r.category !== UNKNOWN)
-  const existing: Row[] = []
-  for (let from = 0; ; from += 1000) {
-    const page = await rows(admin.from('finance_transactions').select('id, date, description, amount, category, external_id')
-      .eq('user_id', userId).order('id').range(from, from + 999))
-    existing.push(...page)
-    if (page.length < 1000) break
-  }
-
-  const byExternal = new Map(existing.filter((t) => t.external_id).map((t) => [t.external_id, t]))
-  const manual = existing.filter((t) => !t.external_id) // pegados a mano o desde PDF
-  const usedKeys = new Set(existing.map((t) => `${t.date}|${t.description}|${Number(t.amount)}`))
-  const linked: { id: string; external_id: string }[] = []
-
-  // Lo que hiciste con cada comercio o persona enseña cómo clasificar lo siguiente.
-  const learned = new Map<string, Map<string, number>>()
-  const keyOf = (t: Row) => `${normalize(t.description)}|${t.amount > 0 ? '+' : '-'}`
-  const learn = (t: Row, category: string) => {
-    if (category === UNKNOWN) return
-    const votes = learned.get(keyOf(t)) ?? new Map()
-    votes.set(category, (votes.get(category) ?? 0) + 1)
-    learned.set(keyOf(t), votes)
-  }
-  for (const t of cash) {
-    const match = byExternal.get(t.external_id)
-    if (match) learn(t, match.category)
-  }
-
-  // Empareja con lo ya apuntado: mismo importe, y mejor si coinciden la fecha y el nombre.
-  let pending = cash.filter((t) => !byExternal.has(t.external_id))
-  for (const [tolerance, sameName] of [[0, true], [0, false], [4, true], [3, false]] as [number, boolean][]) {
-    pending = pending.filter((t) => {
-      const i = manual.findIndex((m) => Number(m.amount) === t.amount && daysApart(m.date, t.date) <= tolerance
-        && (!sameName || shareWord(m.description, t.description)))
-      if (i < 0) return true
-      linked.push({ id: manual[i].id, external_id: t.external_id })
-      learn(t, manual[i].category)
-      manual.splice(i, 1)
-      return false
-    })
-  }
-
-  const categorize = (t: Row): string => {
-    if (t.fixed) return t.fixed
-    // Con las personas hace falta que se repita: un Bizum suelto no dice para qué será el siguiente.
-    const [best, count] = [...(learned.get(keyOf(t)) ?? [])].sort((a, b) => b[1] - a[1])[0] ?? [UNKNOWN, 0]
-    if (count >= (t.isTransfer ? 2 : 1)) return best
-    if (t.isTransfer) return t.isBizum ? 'Bizum' : t.amount > 0 ? 'Ingreso' : UNKNOWN
-    const words = ` ${normalize(t.description)} `
-    const rule = rules.find((r) => words.includes(` ${normalize(r.keyword)} `) && (t.amount > 0 || r.category !== 'Ingreso'))
-    if (/ (subscription|canva|distrokid|spotify|netflix) /.test(words)) return 'Suscripción'
-    return categoryFromMcc(t.mcc) ?? rule?.category ?? UNKNOWN
-  }
-
-  const insert = pending.map((t) => {
-    // La tabla no admite dos filas idénticas: dos cafés iguales el mismo día se numeran.
-    let description = t.description
-    for (let n = 2; usedKeys.has(`${t.date}|${description}|${t.amount}`); n++) description = `${t.description} (${n})`
-    usedKeys.add(`${t.date}|${description}|${t.amount}`)
-    return { user_id: userId, date: t.date, description, amount: t.amount, category: categorize(t), external_id: t.external_id }
-  })
-
-  const summary: Row = { added: insert.length, known: cash.length - insert.length, uncategorized: insert.filter((t) => t.category === UNKNOWN).length }
-  if (dryRun) {
-    const categories: Record<string, number> = {}
-    for (const t of insert) categories[t.category] = (categories[t.category] ?? 0) + 1
-    return { ...summary, categories, trades: trades.length, unmatched: manual.map((m) => `${m.date} ${m.description} ${m.amount}`) }
-  }
-
-  for (let i = 0; i < insert.length; i += 500) {
-    await rows(admin.from('finance_transactions').insert(insert.slice(i, i + 500)).select('id'))
-  }
-  for (const { id, external_id } of linked) {
-    await rows(admin.from('finance_transactions').update({ external_id }).eq('id', id).select('id'))
-  }
-  if (trades.length) {
-    await rows(admin.from('finance_trades').upsert(trades.map((t) => ({ user_id: userId, ...t })), { onConflict: 'user_id,external_id' }).select('external_id'))
+async function importTradeRepublic(userId: string, text: string) {
+  const trades = parseTradeRepublic(text)
+  const known = new Set((await rows(admin.from('finance_trades').select('external_id').eq('user_id', userId))).map((t) => t.external_id))
+  const fresh = trades.filter((t) => !known.has(t.external_id))
+  if (fresh.length) {
+    await rows(admin.from('finance_trades').upsert(fresh.map((t) => ({ user_id: userId, ...t })), { onConflict: 'user_id,external_id' }).select('external_id'))
     await syncTradeRepublic(userId, true)
   }
-  return summary
+  return fresh.length
 }
 
 /** Precio de cierre diario en euros en Lang & Schwarz, una bolsa con la que trabaja Trade Republic. */
@@ -401,11 +268,8 @@ Deno.serve(async (req) => {
       }
       throw new UserError('Acción desconocida')
     }
-    const result = await importTradeRepublic(userId, body, req.headers.has('x-dry-run'))
-    const message = result.added
-      ? `${result.added} movimientos nuevos${result.uncategorized ? `, ${result.uncategorized} sin categoría` : ''}`
-      : 'No hay movimientos nuevos'
-    return json({ ...result, message })
+    const added = await importTradeRepublic(userId, body)
+    return json({ added, message: added ? `${added} ${added === 1 ? 'compra nueva' : 'compras nuevas'}` : 'No hay compras nuevas' })
   } catch (e) {
     if (e instanceof UserError) return json({ error: e.message, code: e.code, message: e.message }, e.status)
     console.error('finance-sync', e)

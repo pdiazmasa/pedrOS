@@ -6,13 +6,13 @@ ERP personal: una aplicación web en producción que reúne en un solo sitio las
 
 - **Hoy** (`Dashboard`): entreno que toca, comida (calorías y proteína), peso, lectura.
 - **Salud** (`Gym`): fuerza por series, carrera, calendario, peso, calorías y récords.
-- **Finanzas** (`Finanzas`): inversiones y gastos; se actualizan solos (función `finance-sync`).
+- **Finanzas** (`Finanzas`): inversiones; se actualizan solas (función `finance-sync`).
 - **Biblia** (`Bible`): lectura diaria y progreso.
 - **Más** (`More`): películas, libros, viajes (`Chronopath`), modo oscuro y aviso de las 23:00.
 
 ## Tecnologías
 
-React 19 y Vite, Supabase (autenticación y base de datos PostgreSQL), Tailwind CSS, React Router, Recharts, Leaflet, PapaParse, pdf.js y vite-plugin-pwa.
+React 19 y Vite, Supabase (autenticación y base de datos PostgreSQL), Tailwind CSS, React Router, Recharts, Leaflet y vite-plugin-pwa.
 
 ## Cómo ejecutarlo en local
 

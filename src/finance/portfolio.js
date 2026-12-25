@@ -1,7 +1,7 @@
 import { addDays, toISO } from '../lib/dates'
 
 /**
- * Patrimonio de cada día: [{ date, total, invested, gain, [idInversión]: valor }].
+ * Patrimonio de cada día: [{ date, total, invested, gain, investedBy: { [id]: € }, [id]: valor }].
  * Los días sin dato de una inversión repiten el último conocido.
  */
 export function dailyPortfolio(investments, movements, today = toISO()) {
@@ -24,8 +24,8 @@ export function dailyPortfolio(investments, movements, today = toISO()) {
     }
     let value = 0
     let invested = 0
-    const day = { date }
-    for (const [id, s] of state) { day[id] = s.value; value += s.value; invested += s.invested }
+    const day = { date, investedBy: {} }
+    for (const [id, s] of state) { day[id] = s.value; day.investedBy[id] = s.invested; value += s.value; invested += s.invested }
     day.total = Math.round(value * 100) / 100
     day.invested = Math.round(invested * 100) / 100
     day.gain = Math.round((value - invested) * 100) / 100
