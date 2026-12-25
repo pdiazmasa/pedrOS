@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Clapperboard, Download, Library, Map as MapIcon } from 'lucide-react'
+import { ChevronRight, Clapperboard, Library, Map as MapIcon } from 'lucide-react'
 import { supabase } from './supabaseClient'
 import PageHeader from './components/PageHeader'
 import { DANGER, ErrorNote, Page } from './components/ui'
-import { makeBackup, shareBackup } from './lib/backup'
 import { disableReminder, enableReminder, isReminderOn } from './lib/push'
 import { isDark, setDark } from './theme'
 
@@ -47,36 +46,6 @@ function Reminder({ onError }) {
   return <Switch label="Avisos" on={on} busy={busy} onToggle={toggle} />
 }
 
-/** Prepara el archivo y lo entrega. Si el móvil pide otro toque para compartir, el archivo ya está listo. */
-function Backup({ onError }) {
-  const [file, setFile] = useState(null)
-  const [busy, setBusy] = useState(false)
-
-  async function run() {
-    setBusy(true)
-    onError('')
-    let ready = file
-    try {
-      ready ??= await makeBackup()
-      await shareBackup(ready)
-      setFile(null)
-    } catch (e) {
-      console.error('Copia:', e)
-      if (e.name === 'NotAllowedError' && ready) setFile(ready)
-      else onError('No se ha podido hacer la copia. Inténtalo de nuevo.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <button type="button" disabled={busy} onClick={run} className="flex min-h-14 w-full items-center justify-between px-4 text-left disabled:opacity-60 sm:px-6">
-      {busy ? 'Un momento…' : file ? 'Guardar copia' : 'Copia de seguridad'}
-      <Download className="h-5 w-5 text-muted-foreground" />
-    </button>
-  )
-}
-
 export default function More() {
   const [error, setError] = useState('')
   const [dark, setDarkState] = useState(isDark)
@@ -102,7 +71,6 @@ export default function More() {
         <div className="divide-y divide-border rounded-lg bg-surface">
           <Reminder onError={setError} />
           <Switch label="Modo oscuro" on={dark} onToggle={() => { setDark(!dark); setDarkState(!dark) }} />
-          <Backup onError={setError} />
         </div>
         <button type="button" onClick={() => supabase.auth.signOut()} className={`w-full ${DANGER}`}>Cerrar sesión</button>
       </div>

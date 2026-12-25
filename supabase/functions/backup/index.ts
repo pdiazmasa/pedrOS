@@ -1,17 +1,10 @@
 // Copia de seguridad de tus datos en un archivo JSON.
-//   { action: "save" }  La llama el cron cada domingo (x-cron-secret): guarda el archivo en el
-//                       almacén privado `backups` y deja solo los 8 últimos.
-//   { action: "get" }   Con sesión: devuelve una copia recién hecha, para descargarla.
-// Las fotos no van dentro: siguen en su propio almacén privado.
+// La llama el cron cada domingo (x-cron-secret): guarda el archivo en el almacén privado `backups`
+// y deja solo los 8 últimos. Las fotos no van dentro: siguen en su propio almacén privado.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-}
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const KEEP = 8
@@ -59,25 +52,14 @@ async function save(user: string) {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const { action } = await req.json().catch(() => ({}))
-    if (action === 'save') {
-      const { data: config } = await admin.from('push_config').select('cron_secret').eq('id', 1).single()
-      if (!config || req.headers.get('x-cron-secret') !== config.cron_secret) return json({ error: 'No autorizado' }, 401)
-      const { data, error } = await admin.auth.admin.listUsers()
-      if (error) throw error
-      const results = []
-      for (const user of data.users) results.push(await save(user.id))
-      return json(results)
-    }
-    if (action === 'get') {
-      const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '')
-      const { data, error } = await admin.auth.getUser(token)
-      if (error || !data.user) return json({ error: 'No autorizado' }, 401)
-      return json(await dump(data.user.id))
-    }
-    return json({ error: 'Acción desconocida' }, 400)
+    const { data: config } = await admin.from('push_config').select('cron_secret').eq('id', 1).single()
+    if (!config || req.headers.get('x-cron-secret') !== config.cron_secret) return json({ error: 'No autorizado' }, 401)
+    const { data, error } = await admin.auth.admin.listUsers()
+    if (error) throw error
+    const results = []
+    for (const user of data.users) results.push(await save(user.id))
+    return json(results)
   } catch (e) {
     console.error('backup', e)
     return json({ error: 'Error interno' }, 500)
