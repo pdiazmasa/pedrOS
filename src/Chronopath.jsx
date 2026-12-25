@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { CircleMarker, GeoJSON, MapContainer, Tooltip, useMap } from 'react-leaflet'
 import { supabase } from './supabaseClient'
 import PageHeader from './components/PageHeader'
-import { CARD, ErrorNote, FIELD, Fold, LoadError, Page, PRIMARY, SAVE_ERROR, Sheet } from './components/ui'
+import { CARD, ErrorNote, FIELD, Fold, LoadError, Page, PRIMARY, SAVE_ERROR, Segmented, Sheet } from './components/ui'
 import { unwrap, userId } from './lib/db'
 import { useData } from './lib/useData'
 
@@ -14,6 +14,7 @@ const EMPTY = { countries: {}, cities: [], trips: [], history: [], pointSize: 5 
 const MAP_BLUE = '#0066cc'
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const sameCity = (a, b) => a.name === b.name && a.lat === b.lat && a.lng === b.lng
 const idOf = (feature) => feature.properties.id
 
 /** Si falla, lanza error: así nunca se guarda un mapa vacío encima de tus viajes. */
@@ -67,36 +68,58 @@ function WorldMap({ geo, state, target }) {
   )
 }
 
-function CitySearch({ value, onChange }) {
+/** Una ciudad se añade al tocarla: sin fecha y sin contar como viaje. */
+function AddCity({ onAdd }) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState([])
+  const [results, setResults] = useState(null)
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
   const timer = useRef(null)
+  const latest = useRef('')
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   function search(text) {
     setQuery(text)
-    onChange(null)
+    setNote('')
+    latest.current = text
     clearTimeout(timer.current)
-    if (text.trim().length < 3) return setResults([])
+    if (text.trim().length < 3) return setResults(null)
     timer.current = setTimeout(async () => {
       try {
         const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=8&accept-language=es&q=${encodeURIComponent(text)}`)
+        if (!response.ok) throw new Error(`Buscador no disponible (${response.status})`)
         const places = await response.json()
-        setResults(places
+        if (latest.current !== text) return
+        const found = places
           .filter((p) => ['administrative', 'place', 'city', 'town'].includes(p.type) || p.class === 'place')
-          .map((p) => ({ id: p.place_id, label: [p.name, p.address?.state, p.address?.country].filter(Boolean).join(', '), city: { name: p.name, lat: Number(p.lat), lng: Number(p.lon), country: p.address?.country ?? '' } })))
+          .map((p) => ({ id: p.place_id, detail: [p.address?.province ?? p.address?.state, p.address?.country].filter(Boolean).join(', '), city: { name: p.name, lat: Number(p.lat), lng: Number(p.lon), country: p.address?.country ?? '' } }))
+        setResults(found)
+        if (!found.length) setNote('No aparece ninguna ciudad con ese nombre.')
       } catch (e) {
         console.error('Ciudades:', e)
+        if (latest.current === text) setNote('No se ha podido buscar. Inténtalo de nuevo.')
       }
     }, 600)
   }
 
+  async function pick(city) {
+    setSaving(true)
+    if (!(await onAdd(city))) setSaving(false)
+  }
+
   return (
     <div>
-      <input aria-label="Ciudad" placeholder="Ciudad (opcional)" value={value ? value.name : query} onChange={(e) => search(e.target.value)} className={FIELD} />
-      {!value && results.length > 0 && (
-        <ul className="mt-1 divide-y divide-border rounded-lg bg-surface">
+      <input autoFocus aria-label="Ciudad" placeholder="Busca una ciudad o un pueblo" value={query} onChange={(e) => search(e.target.value)} className={FIELD} />
+      {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
+      {results?.length > 0 && (
+        <ul className="mt-2 divide-y divide-border rounded-lg bg-surface">
           {results.map((r) => (
-            <li key={r.id}><button type="button" onClick={() => { onChange(r.city); setResults([]) }} className="min-h-11 w-full px-3 py-2 text-left text-sm">{r.label}</button></li>
+            <li key={r.id}>
+              <button type="button" disabled={saving} onClick={() => pick(r.city)} className="min-h-12 w-full px-4 py-2 text-left disabled:opacity-40">
+                <span className="block">{r.city.name}</span>
+                <span className="block text-sm text-muted-foreground">{r.detail}</span>
+              </button>
+            </li>
           ))}
         </ul>
       )}
@@ -104,38 +127,46 @@ function CitySearch({ value, onChange }) {
   )
 }
 
-function AddTrip({ options, onAdd, onClose }) {
+function AddTrip({ options, onAdd }) {
   const now = new Date()
   const [country, setCountry] = useState('')
   const [month, setMonth] = useState(now.getMonth() + 1) // 0: no me acuerdo
   const [year, setYear] = useState(String(now.getFullYear()))
-  const [city, setCity] = useState(null)
   const [saving, setSaving] = useState(false)
   const validYear = /^(19|20)\d\d$/.test(year)
 
   async function handleSubmit(event) {
     event.preventDefault()
     setSaving(true)
-    if (!(await onAdd({ country: options.find((o) => o.id === country), month, year: Number(year), city }))) setSaving(false)
+    if (!(await onAdd({ country: options.find((o) => o.id === country), month, year: Number(year) }))) setSaving(false)
   }
 
   return (
-    <Sheet title="Nuevo viaje" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-2">
-        <select required aria-label="País" value={country} onChange={(e) => setCountry(e.target.value)} className={FIELD}>
-          <option value="" disabled>País</option>
-          {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+    <form onSubmit={handleSubmit} className="space-y-2">
+      <select required aria-label="País" value={country} onChange={(e) => setCountry(e.target.value)} className={FIELD}>
+        <option value="" disabled>País</option>
+        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>
+      <div className="grid grid-cols-[1fr_6rem] gap-2">
+        <select aria-label="Mes" value={month} onChange={(e) => setMonth(Number(e.target.value))} className={FIELD}>
+          {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+          <option value={0}>No recuerdo la fecha</option>
         </select>
-        <div className="grid grid-cols-[1fr_6rem] gap-2">
-          <select aria-label="Mes" value={month} onChange={(e) => setMonth(Number(e.target.value))} className={FIELD}>
-            {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
-            <option value={0}>No recuerdo la fecha</option>
-          </select>
-          <input aria-label="Año" inputMode="numeric" disabled={month === 0} value={month === 0 ? '' : year} onChange={(e) => setYear(e.target.value)} className={FIELD} />
-        </div>
-        <CitySearch value={city} onChange={setCity} />
-        <button type="submit" disabled={!country || saving || (month !== 0 && !validYear)} className={`w-full ${PRIMARY}`}>Añadir</button>
-      </form>
+        <input aria-label="Año" inputMode="numeric" disabled={month === 0} value={month === 0 ? '' : year} onChange={(e) => setYear(e.target.value)} className={FIELD} />
+      </div>
+      <button type="submit" disabled={!country || saving || (month !== 0 && !validYear)} className={`w-full ${PRIMARY}`}>Añadir</button>
+    </form>
+  )
+}
+
+const KINDS = [{ id: 'city', label: 'Ciudad' }, { id: 'trip', label: 'Viaje a un país' }]
+
+function AddSheet({ options, onAddCity, onAddTrip, onClose }) {
+  const [kind, setKind] = useState('city')
+  return (
+    <Sheet title="Añadir" onClose={onClose}>
+      <div className="mb-4"><Segmented label="Qué añadir" options={KINDS} value={kind} onChange={setKind} /></div>
+      {kind === 'city' ? <AddCity onAdd={onAddCity} /> : <AddTrip options={options} onAdd={onAddTrip} />}
     </Sheet>
   )
 }
@@ -179,19 +210,28 @@ export default function Chronopath() {
     }
   }
 
-  async function handleAdd({ country, month, year, city }) {
+  async function addTrip({ country, month, year }) {
     const order = Math.max(0, ...state.trips.map((t) => t.customOrder ?? 0)) + 1
     const saved = await save({
       ...state,
       countries: { ...state.countries, [country.id]: state.countries[country.id] ?? MAP_BLUE },
       trips: month ? [...state.trips, { id: country.id, name: country.name, month, year, tripId: Date.now(), customOrder: order }] : state.trips,
-      cities: city ? [...state.cities, city] : state.cities,
     })
-    if (saved) {
-      setAdding(false)
-      if (city) setTarget({ ...city })
-    }
+    if (saved) setAdding(false)
     return saved
+  }
+
+  async function addCity(city) {
+    const known = state.cities.some((c) => sameCity(c, city))
+    if (!known && !(await save({ ...state, cities: [...state.cities, city] }))) return false
+    setAdding(false)
+    showCity(city)
+    return true
+  }
+
+  function showCity(city) {
+    setTarget({ ...city })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const without = (id) => { const rest = { ...state.countries }; delete rest[id]; return rest }
@@ -211,10 +251,15 @@ export default function Chronopath() {
 
   const visited = state && Object.keys(state.countries).map((id) => ({ id, name: map?.countries.get(id) ?? id })).sort((a, b) => a.name.localeCompare(b.name, 'es'))
 
+  // Hay ciudades guardadas dos veces: se enseñan una sola.
+  const cities = (state?.cities ?? [])
+    .filter((city, i, all) => all.findIndex((c) => sameCity(c, city)) === i)
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+
   return (
     <Page>
       <PageHeader title="Viajes" back="/mas">
-        <button type="button" aria-label="Nuevo viaje" disabled={!state || !map} onClick={() => setAdding(true)} className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"><Plus className="h-6 w-6" /></button>
+        <button type="button" aria-label="Añadir ciudad o viaje" disabled={!state || !map} onClick={() => setAdding(true)} className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"><Plus className="h-6 w-6" /></button>
       </PageHeader>
       <LoadError failed={failed || mapFailed} onRetry={() => { reload(); reloadMap() }} />
       <ErrorNote>{error}</ErrorNote>
@@ -237,15 +282,15 @@ export default function Chronopath() {
               <ul className="divide-y divide-border">{visited.map((c) => <Removable key={c.id} label={c.name} onRemove={() => removeCountry(c.id, c.name)} />)}</ul>
             </Fold>
           )}
-          {state.cities.length > 0 && (
-            <Fold title="Ciudades" detail={state.cities.length}>
+          {cities.length > 0 && (
+            <Fold title="Ciudades" detail={cities.length}>
               <ul className="divide-y divide-border">
-                {state.cities.map((city, i) => (
+                {cities.map((city) => (
                   <Removable
-                    key={`${city.name}-${i}`}
+                    key={`${city.name}-${city.lat}-${city.lng}`}
                     label={city.name}
-                    onSelect={() => { setTarget({ ...city }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
-                    onRemove={() => window.confirm(`¿Quitar ${city.name}?`) && save({ ...state, cities: state.cities.filter((_, n) => n !== i) })}
+                    onSelect={() => showCity(city)}
+                    onRemove={() => window.confirm(`¿Quitar ${city.name}?`) && save({ ...state, cities: state.cities.filter((c) => !sameCity(c, city)) })}
                   />
                 ))}
               </ul>
@@ -253,7 +298,7 @@ export default function Chronopath() {
           )}
         </div>
       )}
-      {adding && map && <AddTrip options={map.options} onAdd={handleAdd} onClose={() => setAdding(false)} />}
+      {adding && map && <AddSheet options={map.options} onAddCity={addCity} onAddTrip={addTrip} onClose={() => setAdding(false)} />}
     </Page>
   )
 }
