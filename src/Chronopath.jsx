@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { CircleMarker, GeoJSON, MapContainer, Tooltip, useMap } from 'react-leaflet'
+import { CircleMarker, GeoJSON, MapContainer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import { supabase } from './supabaseClient'
 import PageHeader from './components/PageHeader'
 import { CARD, ErrorNote, FIELD, Fold, LoadError, Page, PRIMARY, SAVE_ERROR, Segmented, Sheet } from './components/ui'
@@ -14,7 +14,12 @@ const EMPTY = { countries: {}, cities: [], trips: [], history: [], pointSize: 5 
 const MAP_BLUE = '#0066cc'
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-const sameCity = (a, b) => a.name === b.name && a.lat === b.lat && a.lng === b.lng
+const plain = (name) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+/** El buscador no siempre da el mismo punto ni el mismo idioma: cuenta como la misma si coincide el nombre y está cerca, o si es el mismo sitio. */
+function sameCity(a, b) {
+  const km = 111 * Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180))
+  return km < 1 || (km < 20 && plain(a.name) === plain(b.name))
+}
 const idOf = (feature) => feature.properties.id
 
 /** Si falla, lanza error: así nunca se guarda un mapa vacío encima de tus viajes. */
@@ -26,7 +31,7 @@ async function load() {
 
 /** El mapa va dentro de la app (ver scripts/map): no depende de ningún servicio ni clave. */
 async function loadWorld() {
-  const response = await fetch('/world.json')
+  const response = await fetch('/world.json?v=2')
   if (!response.ok) throw new Error(`Mapa no disponible (${response.status})`)
   const geo = await response.json()
   const countries = new Map(geo.features.map((f) => [f.properties.id, f.properties.name]))
@@ -40,7 +45,14 @@ function FlyTo({ target }) {
   return null
 }
 
-function WorldMap({ geo, state, target }) {
+/** Las provincias solo salen al acercarse: de lejos serían una mancha. */
+function Provinces({ data, style }) {
+  const map = useMapEvents({ zoomend: () => setZoom(map.getZoom()) })
+  const [zoom, setZoom] = useState(() => map.getZoom())
+  return zoom >= 5 ? <GeoJSON data={data} interactive={false} style={style} /> : null
+}
+
+function WorldMap({ geo, state, cities, target }) {
   // El lienzo del mapa no entiende variables CSS: se leen aquí.
   const css = getComputedStyle(document.documentElement)
   const land = { fillColor: css.getPropertyValue('--map-land').trim(), fillOpacity: 1, color: `hsl(${css.getPropertyValue('--surface')})`, weight: 0.7 }
@@ -57,8 +69,9 @@ function WorldMap({ geo, state, target }) {
             style={(feature) => (state.countries[idOf(feature)] ? visited : land)}
           />
         )}
-        {state.cities.map((city, i) => (
-          <CircleMarker key={i} center={[city.lat, city.lng]} radius={4} pathOptions={{ color: '#ffffff', fillColor: '#1d1d1f', fillOpacity: 1, weight: 1 }}>
+        {geo?.provinces && <Provinces key={`p-${key}`} data={geo.provinces} style={{ color: land.color, weight: 0.8, opacity: 0.8, fill: false }} />}
+        {cities.map((city) => (
+          <CircleMarker key={`${city.lat},${city.lng}`} pane="markerPane" center={[city.lat, city.lng]} radius={4} pathOptions={{ color: '#ffffff', fillColor: '#1d1d1f', fillOpacity: 1, weight: 1 }}>
             <Tooltip direction="top" offset={[0, -5]}>{city.name}</Tooltip>
           </CircleMarker>
         ))}
@@ -69,7 +82,7 @@ function WorldMap({ geo, state, target }) {
 }
 
 /** Una ciudad se añade al tocarla: sin fecha y sin contar como viaje. */
-function AddCity({ onAdd }) {
+function AddCity({ cities, onAdd }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null)
   const [note, setNote] = useState('')
@@ -117,7 +130,7 @@ function AddCity({ onAdd }) {
             <li key={r.id}>
               <button type="button" disabled={saving} onClick={() => pick(r.city)} className="min-h-12 w-full px-4 py-2 text-left disabled:opacity-40">
                 <span className="block">{r.city.name}</span>
-                <span className="block text-sm text-muted-foreground">{r.detail}</span>
+                <span className="block text-sm text-muted-foreground">{r.detail}{cities.some((c) => sameCity(c, r.city)) && ' · Ya la tienes'}</span>
               </button>
             </li>
           ))}
@@ -161,12 +174,12 @@ function AddTrip({ options, onAdd }) {
 
 const KINDS = [{ id: 'city', label: 'Ciudad' }, { id: 'trip', label: 'Viaje a un país' }]
 
-function AddSheet({ options, onAddCity, onAddTrip, onClose }) {
+function AddSheet({ options, cities, onAddCity, onAddTrip, onClose }) {
   const [kind, setKind] = useState('city')
   return (
     <Sheet title="Añadir" onClose={onClose}>
       <div className="mb-4"><Segmented label="Qué añadir" options={KINDS} value={kind} onChange={setKind} /></div>
-      {kind === 'city' ? <AddCity onAdd={onAddCity} /> : <AddTrip options={options} onAdd={onAddTrip} />}
+      {kind === 'city' ? <AddCity cities={cities} onAdd={onAddCity} /> : <AddTrip options={options} onAdd={onAddTrip} />}
     </Sheet>
   )
 }
@@ -222,10 +235,10 @@ export default function Chronopath() {
   }
 
   async function addCity(city) {
-    const known = state.cities.some((c) => sameCity(c, city))
+    const known = state.cities.find((c) => sameCity(c, city))
     if (!known && !(await save({ ...state, cities: [...state.cities, city] }))) return false
     setAdding(false)
-    showCity(city)
+    showCity(known ?? city)
     return true
   }
 
@@ -266,7 +279,7 @@ export default function Chronopath() {
 
       {state && (
         <div className="space-y-3">
-          <WorldMap geo={map?.geo} state={state} target={target} />
+          <WorldMap geo={map?.geo} state={state} cities={cities} target={target} />
           {years.map(([year, trips]) => (
             <section key={year} className={CARD}>
               <h2 className="mb-1 text-xl font-semibold">{year}</h2>
@@ -298,7 +311,7 @@ export default function Chronopath() {
           )}
         </div>
       )}
-      {adding && map && <AddSheet options={map.options} onAddCity={addCity} onAddTrip={addTrip} onClose={() => setAdding(false)} />}
+      {adding && map && <AddSheet options={map.options} cities={cities} onAddCity={addCity} onAddTrip={addTrip} onClose={() => setAdding(false)} />}
     </Page>
   )
 }
