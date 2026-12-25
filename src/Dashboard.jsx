@@ -8,6 +8,7 @@ import { nextRoutine, routineLabel } from './gym/exercises'
 import { getBook, getReading, loadDone, nextUnread } from './lib/bible'
 import { addDays, formatDay, fromISO, isISO, toISO } from './lib/dates'
 import { unwrap } from './lib/db'
+import { daysBetween, loadGoal } from './lib/goal'
 import { deleteSession, loadDay, saveDay, saveSession } from './lib/health'
 import { euros, formatNumber, parseNumber } from './lib/numbers'
 import { useData } from './lib/useData'
@@ -143,6 +144,7 @@ export default function Dashboard() {
   const load = useCallback(() => loadDay(date), [date])
   const { data, setData, reload, failed } = useData(`day-${date}`, load)
   const extras = useData('today', loadExtras)
+  const goal = useData('goal', loadGoal).data?.goal
   const [error, setError] = useState('')
 
   async function attempt(action) {
@@ -162,6 +164,8 @@ export default function Dashboard() {
   })
 
   const day = data?.day
+  const weight = day?.weight_kg ?? data?.lastWeight ?? goal?.from.weight
+  const daysLeft = goal ? daysBetween(date, goal.date) : -1
   const balance = day?.kcal_in != null && day?.kcal_out != null ? day.kcal_in - day.kcal_out : null
   const { done, wealth } = extras.data ?? {}
   const readToday = done && [...done].findLast(([id, on]) => on === today && getReading(id))?.[0]
@@ -198,6 +202,12 @@ export default function Dashboard() {
               {balance !== null && (
                 <p className="mt-4 text-center text-sm text-muted-foreground">
                   Balance <span className="text-base font-semibold tabular-nums text-foreground">{balance > 0 ? '+' : ''}{formatNumber(balance, 0)} kcal</span>
+                </p>
+              )}
+              {daysLeft >= 0 && (
+                <p className="mt-4 text-center text-sm text-muted-foreground">
+                  {goal.name}: <span className="font-semibold text-foreground">{daysLeft === 0 ? 'hoy' : `${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}`}</span>
+                  {Math.abs(weight - goal.weight) >= 0.1 && <> · a <span className="font-semibold text-foreground">{formatNumber(Math.abs(weight - goal.weight), 1)} kg</span></>}
                 </p>
               )}
               <PhotoButton key={date} date={date} path={day?.photo_path} onSaved={(saved) => setData((d) => ({ ...d, day: saved }))} />

@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, XAxis } from 'recharts'
 import TrendChart from '../components/TrendChart'
-import { CARD, Segmented } from '../components/ui'
+import { CARD, QUIET, Segmented } from '../components/ui'
 import { addDays, fromISO, toISO } from '../lib/dates'
 import { formatNumber } from '../lib/numbers'
+import { loadGoal, projectWeight, weeklyRate } from '../lib/goal'
+import { useData } from '../lib/useData'
+import GoalSheet from './GoalSheet'
 import Photos from './Photos'
 
 const RANGES = [
@@ -16,8 +20,15 @@ const kg = (value) => `${formatNumber(value, 1)} kg`
 const signed = (value) => `${value > 0 ? '+' : ''}${formatNumber(value, 0)}`
 const balanceOf = (day) => (day?.kcal_in != null && day?.kcal_out != null ? day.kcal_in - day.kcal_out : null)
 
+const dateText = (iso) => fromISO(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })
+
 function WeightCard({ days }) {
-  const [range, setRange] = useState(30)
+  const { data, setData } = useData('goal', loadGoal)
+  const goal = data?.goal
+  const [picked, setPicked] = useState(null)
+  const [editing, setEditing] = useState(false)
+  const range = picked ?? (goal ? 'goal' : 30)
+  const today = toISO()
 
   const points = useMemo(() => {
     const weighed = days.filter((d) => d.weight_kg != null).map((d) => ({ date: d.log_date, weight: Number(d.weight_kg) }))
@@ -29,8 +40,19 @@ function WeightCard({ days }) {
     })
   }, [days])
 
-  const visible = points.filter((p) => p.date >= addDays(toISO(), -range))
+  const showGoal = goal && range === 'goal'
+  const since = showGoal ? goal.from.date : addDays(today, -(range === 'goal' ? 30 : range))
+  const visible = points.filter((p) => p.date >= since)
   const change = visible.length > 1 ? visible.at(-1).trend - visible[0].trend : null
+  const now = points.at(-1)?.trend ?? goal?.from.weight
+  const projected = goal && goal.date > today ? projectWeight(points, goal.date) : null
+
+  // El plan es una recta entre el peso de partida y el objetivo.
+  const chart = showGoal
+    ? [{ date: goal.from.date, plan: goal.from.weight }, ...visible, { date: goal.date, plan: goal.weight }]
+    : visible
+  const series = [{ key: 'weight', name: 'Peso', faint: true }, { key: 'trend', name: 'Tendencia' }]
+  if (showGoal) series.push({ key: 'plan', name: 'Plan', dashed: true, color: 'hsl(var(--muted-foreground))' })
 
   return (
     <section className={CARD}>
@@ -38,15 +60,29 @@ function WeightCard({ days }) {
         <h2 className="font-semibold">Peso</h2>
         {points.length > 0 && (
           <p className="tabular-nums">
-            <span className="text-2xl font-semibold">{kg(points.at(-1).trend)}</span>
+            <span className="text-2xl font-semibold">{kg(now)}</span>
             {change !== null && <span className="ml-2 text-sm text-muted-foreground">{change > 0 ? '+' : ''}{kg(change)}</span>}
           </p>
         )}
       </div>
-      {visible.length > 1
-        ? <TrendChart points={visible} format={kg} series={[{ key: 'weight', name: 'Peso', faint: true }, { key: 'trend', name: 'Tendencia' }]} />
+      {chart.length > 1
+        ? <TrendChart points={chart} format={kg} series={series} />
         : <p className="py-8 text-center text-sm text-muted-foreground">La gráfica aparece a partir del segundo peso.</p>}
-      <div className="mt-4"><Segmented label="Periodo" options={RANGES} value={range} onChange={setRange} /></div>
+      <div className="mt-4"><Segmented label="Periodo" options={goal ? [{ id: 'goal', label: goal.name }, ...RANGES] : RANGES} value={range} onChange={setPicked} /></div>
+
+      {goal ? (
+        <button type="button" onClick={() => setEditing(true)} className="mt-4 flex w-full items-center gap-4 text-left">
+          <span className="flex-1">
+            <span className="block font-semibold">{kg(goal.weight)} el {dateText(goal.date)}</span>
+            <span className="text-sm text-muted-foreground">
+              {projected !== null ? `A este ritmo llegarás con ${kg(projected)}` : `Plan: ${formatNumber(Math.abs(weeklyRate(goal.from.weight, goal.weight, goal.from.date, goal.date)), 1)} kg por semana`}
+            </span>
+          </span>
+          <ChevronRight className="h-5 w-5 text-muted-foreground" />
+        </button>
+      ) : data && <button type="button" onClick={() => setEditing(true)} className={`mt-2 w-full ${QUIET}`}>Poner un objetivo</button>}
+
+      {editing && <GoalSheet goal={goal} current={now} onSaved={(next) => { setData(() => ({ goal: next })); setPicked(null); setEditing(false) }} onClose={() => setEditing(false)} />}
     </section>
   )
 }
