@@ -8,7 +8,7 @@ ERP personal: una aplicación web en producción que reúne en un solo sitio las
 - **Salud** (`Gym`): fuerza por series, carrera, calendario, peso, calorías y récords.
 - **Finanzas** (`Finanzas`): inversiones y gastos; se actualizan solos (función `finance-sync`).
 - **Biblia** (`Bible`): lectura diaria y progreso.
-- **Más** (`More`): películas, viajes (`Chronopath`), tema y aviso de las 23:00.
+- **Más** (`More`): películas, libros, viajes (`Chronopath`), tema y aviso de las 23:00.
 
 ## Tecnologías
 
@@ -21,4 +21,4 @@ npm install
 npm run dev
 ```
 
-Necesita un archivo `.env.local` con `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (proyecto de Supabase propio) y `VITE_CARTO_KEY` (mapa de Chronopath). Para generar la versión de producción: `npm run build`.
+Necesita un archivo `.env.local` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (proyecto de Supabase propio). Para generar la versión de producción: `npm run build`.

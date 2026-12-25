@@ -46,7 +46,7 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/bible/'),
+            urlPattern: ({ url }) => url.pathname.startsWith('/bible/') || url.pathname === '/world.json',
             handler: 'StaleWhileRevalidate',
             options: { cacheName: 'bible' },
           },

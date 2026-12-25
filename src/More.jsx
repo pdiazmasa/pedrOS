@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Clapperboard, Map as MapIcon, Palette } from 'lucide-react'
+import { ChevronRight, Clapperboard, Library, Map as MapIcon, Palette } from 'lucide-react'
 import { supabase } from './supabaseClient'
 import PageHeader from './components/PageHeader'
 import { DANGER, ErrorNote, Page } from './components/ui'
@@ -8,6 +8,7 @@ import { disableReminder, enableReminder, isReminderOn } from './lib/push'
 
 const LINKS = [
   { to: '/peliculas', label: 'Películas', icon: Clapperboard },
+  { to: '/libros', label: 'Libros', icon: Library },
   { to: '/viajes', label: 'Viajes', icon: MapIcon },
   { to: '/tema', label: 'Tema', icon: Palette },
 ]

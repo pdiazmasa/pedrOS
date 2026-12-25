@@ -4,6 +4,7 @@ import { supabase } from './supabaseClient'
 import { clearData } from './lib/useData'
 import TabBar from './components/TabBar'
 import Bible from './Bible'
+import Books from './Books'
 import Chronopath from './Chronopath'
 import Dashboard from './Dashboard'
 import Finanzas from './Finanzas'
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/biblia" element={<Bible />} />
         <Route path="/mas" element={<More />} />
         <Route path="/peliculas" element={<Movies />} />
+        <Route path="/libros" element={<Books />} />
         <Route path="/viajes" element={<Chronopath />} />
         <Route path="/tema" element={<ThemePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

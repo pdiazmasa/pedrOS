@@ -1,25 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { CircleMarker, GeoJSON, MapContainer, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { CircleMarker, GeoJSON, MapContainer, Tooltip, useMap } from 'react-leaflet'
 import { supabase } from './supabaseClient'
 import PageHeader from './components/PageHeader'
 import { CARD, ErrorNote, FIELD, Fold, LoadError, Page, PRIMARY, SAVE_ERROR, Sheet } from './components/ui'
 import { unwrap, userId } from './lib/db'
 import { useData } from './lib/useData'
 
-const CARTO_KEY = import.meta.env.VITE_CARTO_KEY
-const cartoUrl = (style) =>
-  `https://basemaps.cartocdn.com/rastertiles/${style}/{z}/{x}/{y}{r}.png${CARTO_KEY ? `?key=${CARTO_KEY}` : ''}`
-const GEOJSON_URL =
-  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson'
-const UN_MEMBERS = ["AFG","ALB","DZA","AND","AGO","ATG","ARG","ARM","AUS","AUT","AZE","BHS","BHR","BGD","BRB","BLR","BEL","BLZ","BEN","BTN","BOL","BIH","BWA","BRA","BRN","BGR","BFA","BDI","CPV","KHM","CMR","CAN","CAF","TCD","CHL","CHN","COL","COM","COG","COD","CRI","CIV","HRV","CUB","CYP","CZE","PRK","DNK","DJI","DMA","DOM","ECU","EGY","SLV","GNQ","ERI","EST","SWZ","ETH","FJI","FIN","FRA","GAB","GMB","GEO","DEU","GHA","GRC","GDN","GTM","GIN","GNB","GUY","HTI","HND","HUN","ISL","IND","IDN","IRN","IRQ","IRL","ISR","ITA","JAM","JPN","JOR","KAZ","KEN","KIR","KWT","KGZ","LAO","LVA","LBN","LSO","LBR","LBY","LIE","LTU","LUX","MDG","MWI","MYS","MDV","MLI","MLT","MHL","MRT","MUS","MEX","FSM","MCO","MNG","MNE","MAR","MOZ","MMR","NAM","NRU","NPL","NLD","NZL","NIC","NER","NGA","MKD","NOR","OMN","PAK","PLW","PAN","PNG","PRY","PER","PHL","POL","PRT","QAT","KOR","MDA","ROU","RUS","RWA","KNA","LCA","VCT","WSM","SMR","STP","SAU","SEN","SRB","SYC","SLE","SGP","SVK","SVN","SLB","SOM","ZAF","SSD","ESP","LKA","SDN","SUR","SWE","CHE","SYR","TJK","THA","TLS","TGO","TON","TTO","TUN","TUR","TKM","TUV","UGA","UKR","ARE","GBR","TZA","USA","URY","UZB","VUT","VEN","VNM","YEM","ZMB","ZWE"]
+const UN_MEMBERS = ["AFG","ALB","DZA","AND","AGO","ATG","ARG","ARM","AUS","AUT","AZE","BHS","BHR","BGD","BRB","BLR","BEL","BLZ","BEN","BTN","BOL","BIH","BWA","BRA","BRN","BGR","BFA","BDI","CPV","KHM","CMR","CAN","CAF","TCD","CHL","CHN","COL","COM","COG","COD","CRI","CIV","HRV","CUB","CYP","CZE","PRK","DNK","DJI","DMA","DOM","ECU","EGY","SLV","GNQ","ERI","EST","SWZ","ETH","FJI","FIN","FRA","GAB","GMB","GEO","DEU","GHA","GRC","GRD","GTM","GIN","GNB","GUY","HTI","HND","HUN","ISL","IND","IDN","IRN","IRQ","IRL","ISR","ITA","JAM","JPN","JOR","KAZ","KEN","KIR","KWT","KGZ","LAO","LVA","LBN","LSO","LBR","LBY","LIE","LTU","LUX","MDG","MWI","MYS","MDV","MLI","MLT","MHL","MRT","MUS","MEX","FSM","MCO","MNG","MNE","MAR","MOZ","MMR","NAM","NRU","NPL","NLD","NZL","NIC","NER","NGA","MKD","NOR","OMN","PAK","PLW","PAN","PNG","PRY","PER","PHL","POL","PRT","QAT","KOR","MDA","ROU","RUS","RWA","KNA","LCA","VCT","WSM","SMR","STP","SAU","SEN","SRB","SYC","SLE","SGP","SVK","SVN","SLB","SOM","ZAF","SDS","ESP","LKA","SDN","SUR","SWE","CHE","SYR","TJK","THA","TLS","TGO","TON","TTO","TUN","TUR","TKM","TUV","UGA","UKR","ARE","GBR","TZA","USA","URY","UZB","VUT","VEN","VNM","YEM","ZMB","ZWE"]
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 const EMPTY = { countries: {}, cities: [], trips: [], history: [], pointSize: 5 }
 const MAP_BLUE = '#0066cc'
+const LAND = { fillColor: '#d2d2d7', fillOpacity: 1, color: '#f5f5f7', weight: 0.7 }
+const VISITED = { ...LAND, fillColor: MAP_BLUE }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-const idOf = (feature) => feature.properties.ADM0_A3 || feature.properties.ISO_A3
+const idOf = (feature) => feature.properties.id
 
 /** Si falla, lanza error: así nunca se guarda un mapa vacío encima de tus viajes. */
 async function load() {
@@ -28,23 +25,14 @@ async function load() {
   return { ...data, trips: data.trips.map((t, i) => ({ ...t, tripId: t.tripId ?? `v${i}` })) }
 }
 
-let world = null // el mapa no cambia: se descarga una vez por visita
+/** El mapa va dentro de la app (ver scripts/map): no depende de ningún servicio ni clave. */
 async function loadWorld() {
-  if (world) return world
-  const response = await fetch(GEOJSON_URL)
+  const response = await fetch('/world.json')
   if (!response.ok) throw new Error(`Mapa no disponible (${response.status})`)
   const geo = await response.json()
-  const names = new Intl.DisplayNames(['es'], { type: 'region' })
-  const countries = new Map()
-  for (const feature of geo.features) {
-    const iso2 = feature.properties.ISO_A2_EH ?? feature.properties.ISO_A2
-    let name = feature.properties.NAME
-    try { name = names.of(iso2) ?? name } catch { /* sin código: se queda el nombre original */ }
-    if (!countries.has(idOf(feature))) countries.set(idOf(feature), name)
-  }
-  const options = [...countries].filter(([id]) => UN_MEMBERS.includes(id)).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'es'))
-  world = { geo, countries, options }
-  return world
+  const countries = new Map(geo.features.map((f) => [f.properties.id, f.properties.name]))
+  const options = UN_MEMBERS.map((id) => ({ id, name: countries.get(id) })).sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  return { geo, countries, options }
 }
 
 function FlyTo({ target }) {
@@ -56,22 +44,14 @@ function FlyTo({ target }) {
 function WorldMap({ geo, state, target }) {
   const key = Object.keys(state.countries).sort().join()
   return (
-    <div className="isolate -mx-4 h-[45vh] sm:mx-0 sm:h-96 sm:overflow-hidden sm:rounded-lg">
-      <MapContainer center={[30, 5]} zoom={1} minZoom={1} zoomControl={false} preferCanvas style={{ height: '100%', width: '100%' }}>
-        <TileLayer
-          url={cartoUrl('light_all')}
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>'
-          subdomains="abcd"
-          maxZoom={19}
-        />
+    <div className="isolate -mx-4 overflow-hidden h-[45vh] sm:mx-0 sm:h-96 sm:rounded-lg">
+      <MapContainer center={[30, 5]} zoom={1} minZoom={1} maxZoom={8} maxBounds={[[-62, -200], [86, 200]]} zoomControl={false} attributionControl={false} preferCanvas style={{ height: '100%', width: '100%' }}>
         {geo && (
           <GeoJSON
             key={key}
             data={geo}
             interactive={false}
-            style={(feature) => (state.countries[idOf(feature)]
-              ? { fillColor: MAP_BLUE, fillOpacity: 0.45, color: MAP_BLUE, weight: 1 }
-              : { fillOpacity: 0, weight: 0 })}
+            style={(feature) => (state.countries[idOf(feature)] ? VISITED : LAND)}
           />
         )}
         {state.cities.map((city, i) => (

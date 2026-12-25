@@ -12,4 +12,5 @@ select cron.schedule('daily-reminder', '0 21,22 * * *', $job$
     body := '{"action":"send"}'::jsonb
   )
   where extract(hour from now() at time zone 'Europe/Madrid') = 23
+    and (now() at time zone 'Europe/Madrid')::date >= '2027-01-01' -- el primer aviso, el 1 de enero
 $job$);

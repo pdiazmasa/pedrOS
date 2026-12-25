@@ -194,8 +194,8 @@ html:has(dialog[open]) {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Fondo del mapa mientras cargan las imágenes */
+/* El mar del mapa */
 .leaflet-container.leaflet-container {
-  background: hsl(var(--background));
+  background: hsl(var(--surface));
   font-family: var(--font-app);
 }
