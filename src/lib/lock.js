@@ -31,9 +31,32 @@ export async function enableLock() {
   localStorage.setItem(KEY, encode(credential.rawId))
 }
 
-/** Lanza un error si no se confirma. */
-export async function unlock() {
-  await navigator.credentials.get({
-    publicKey: { challenge: random(32), allowCredentials: [{ type: 'public-key', id: decode(stored()), transports: ['internal'] }], userVerification: 'required', timeout: 60000 },
-  })
+const ask = (signal) => navigator.credentials.get({
+  signal,
+  publicKey: { challenge: random(32), allowCredentials: [{ type: 'public-key', id: decode(stored()), transports: ['internal'] }], userVerification: 'required', timeout: 60000 },
+})
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Pide Face ID y lanza un error si no se confirma.
+ * Con `auto` se pide sin tocar nada: el iPhone lo rechaza al momento si la app aún no tiene el foco,
+ * así que se espera a tenerlo y se reintenta. Si tarda en fallar, es que lo has cancelado tú.
+ */
+export async function unlock({ auto = false, signal } = {}) {
+  for (let tries = 1; ; tries++) {
+    if (auto) {
+      for (let i = 0; i < 30 && !(document.visibilityState === 'visible' && document.hasFocus()); i++) {
+        window.focus()
+        await wait(100)
+      }
+    }
+    signal?.throwIfAborted()
+    const started = performance.now()
+    try {
+      return await ask(signal)
+    } catch (error) {
+      if (!auto || signal?.aborted || tries === 5 || performance.now() - started > 500) throw error
+      await wait(300)
+    }
+  }
 }

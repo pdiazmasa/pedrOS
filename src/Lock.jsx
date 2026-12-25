@@ -5,33 +5,47 @@ import { isLockOn, unlock } from './lib/lock'
 
 const AWAY = 5 * 60 * 1000 // tiempo fuera de la app tras el que se vuelve a bloquear
 
+/** Face ID salta solo. Los botones salen si lo cancelas o si el móvil no responde. */
 function Screen({ onUnlock }) {
-  const [busy, setBusy] = useState(false)
-  const tried = useRef(false)
+  const [help, setHelp] = useState(false)
+  const pending = useRef(null)
 
-  const attempt = useCallback(async () => {
-    setBusy(true)
+  const attempt = useCallback(async (auto) => {
+    pending.current?.abort()
+    const control = new AbortController()
+    pending.current = control
     try {
-      await unlock()
+      await unlock({ auto, signal: control.signal })
       onUnlock()
     } catch (e) {
-      // Cancelado, o el móvil exige que toques el botón antes.
-      console.warn('Bloqueo:', e.name)
-      setBusy(false)
+      if (control.signal.aborted) return
+      console.warn('Bloqueo:', e.name, e.message)
+      pending.current = null
+      setHelp(true)
     }
   }, [onUnlock])
 
   useEffect(() => {
-    if (tried.current) return
-    tried.current = true
-    queueMicrotask(attempt)
+    const start = () => { if (!document.hidden && !pending.current) attempt(true) }
+    start()
+    // Si lo cancelas y sales, al volver se pide otra vez.
+    document.addEventListener('visibilitychange', start)
+    const timer = setTimeout(() => setHelp(true), 5000)
+    return () => {
+      document.removeEventListener('visibilitychange', start)
+      clearTimeout(timer)
+      pending.current?.abort()
+      pending.current = null
+    }
   }, [attempt])
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-background px-4 font-sans text-foreground">
-      <img src="/logo.svg" alt="pedrOS" className="mb-10 h-20 w-20" />
-      <button type="button" disabled={busy} onClick={attempt} className={PRIMARY}>Desbloquear</button>
-      <button type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })} className={`mt-2 ${QUIET}`}>Usar contraseña</button>
+      <img src="/logo.svg" alt="pedrOS" className="h-20 w-20" />
+      <div className={`mt-10 flex flex-col items-center ${help ? 'animate-appear' : 'invisible'}`}>
+        <button type="button" onClick={() => attempt(false)} className={PRIMARY}>Desbloquear</button>
+        <button type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })} className={`mt-2 ${QUIET}`}>Usar contraseña</button>
+      </div>
     </main>
   )
 }
