@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { supabase } from './supabaseClient'
-import { disableLock } from './lib/lock'
 import { clearData } from './lib/useData'
 import TabBar from './components/TabBar'
 import Bible from './Bible'
@@ -10,7 +9,6 @@ import Chronopath from './Chronopath'
 import Dashboard from './Dashboard'
 import Finanzas from './Finanzas'
 import Gym from './Gym'
-import Lock from './Lock'
 import Login from './Login'
 import More from './More'
 import Movies from './Movies'
@@ -25,8 +23,7 @@ export default function App() {
   const [user, setUser] = useState(undefined) // undefined: todavía no se sabe
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') disableLock() // para volver a entrar hace falta la contraseña
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session) clearData()
       setUser(session?.user ?? null)
     })
@@ -37,22 +34,20 @@ export default function App() {
   if (!user) return <Login />
 
   return (
-    <Lock>
-      <BrowserRouter>
-        <ScrollToTop />
-        <TabBar />
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/salud" element={<Gym />} />
-          <Route path="/finanzas" element={<Finanzas />} />
-          <Route path="/biblia" element={<Bible />} />
-          <Route path="/mas" element={<More />} />
-          <Route path="/peliculas" element={<Movies />} />
-          <Route path="/libros" element={<Books />} />
-          <Route path="/viajes" element={<Chronopath />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </Lock>
+    <BrowserRouter>
+      <ScrollToTop />
+      <TabBar />
+      <Routes>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/salud" element={<Gym />} />
+        <Route path="/finanzas" element={<Finanzas />} />
+        <Route path="/biblia" element={<Bible />} />
+        <Route path="/mas" element={<More />} />
+        <Route path="/peliculas" element={<Movies />} />
+        <Route path="/libros" element={<Books />} />
+        <Route path="/viajes" element={<Chronopath />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   )
 }

@@ -5,7 +5,6 @@ import { supabase } from './supabaseClient'
 import PageHeader from './components/PageHeader'
 import { DANGER, ErrorNote, Page } from './components/ui'
 import { makeBackup, shareBackup } from './lib/backup'
-import { canLock, disableLock, enableLock, isLockOn } from './lib/lock'
 import { disableReminder, enableReminder, isReminderOn } from './lib/push'
 import { isDark, setDark } from './theme'
 
@@ -46,33 +45,6 @@ function Reminder({ onError }) {
   }
 
   return <Switch label="Avisos" on={on} busy={busy} onToggle={toggle} />
-}
-
-const LOCK_NAME = /iPad|iPhone|iPod/.test(navigator.userAgent) ? 'Face ID' : 'Bloqueo'
-
-function LockSwitch({ onError }) {
-  const [able, setAble] = useState(false)
-  const [on, setOn] = useState(isLockOn)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => { canLock().then(setAble).catch(() => {}) }, [])
-  if (!able && !on) return null
-
-  async function toggle() {
-    setBusy(true)
-    onError('')
-    try {
-      if (on) disableLock()
-      else await enableLock()
-      setOn(!on)
-    } catch (e) {
-      console.error('Bloqueo:', e)
-      if (e.name !== 'NotAllowedError') onError('No se ha podido activar en este dispositivo.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return <Switch label={LOCK_NAME} on={on} busy={busy} onToggle={toggle} />
 }
 
 /** Prepara el archivo y lo entrega. Si el móvil pide otro toque para compartir, el archivo ya está listo. */
@@ -130,7 +102,6 @@ export default function More() {
         <div className="divide-y divide-border rounded-lg bg-surface">
           <Reminder onError={setError} />
           <Switch label="Modo oscuro" on={dark} onToggle={() => { setDark(!dark); setDarkState(!dark) }} />
-          <LockSwitch onError={setError} />
           <Backup onError={setError} />
         </div>
         <button type="button" onClick={() => supabase.auth.signOut()} className={`w-full ${DANGER}`}>Cerrar sesión</button>
