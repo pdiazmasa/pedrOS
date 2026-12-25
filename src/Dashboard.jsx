@@ -1,16 +1,14 @@
 import { useCallback, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { supabase } from './supabaseClient'
 import PhotoButton from './components/PhotoButton'
 import { CARD, ErrorNote, FIELD, LoadError, Page, PRIMARY, SAVE_ERROR, SECONDARY } from './components/ui'
 import { nextRoutine, routineLabel } from './gym/exercises'
-import { getBook, getReading, loadDone, nextUnread } from './lib/bible'
+import { getReading, loadDone, nextUnread } from './lib/bible'
 import { addDays, formatDay, fromISO, isISO, toISO } from './lib/dates'
-import { unwrap } from './lib/db'
 import { daysBetween, loadGoal } from './lib/goal'
 import { deleteSession, loadDay, saveDay, saveSession } from './lib/health'
-import { euros, formatNumber, parseNumber } from './lib/numbers'
+import { formatNumber, parseNumber } from './lib/numbers'
 import { useData } from './lib/useData'
 
 const FIELDS = [
@@ -122,17 +120,6 @@ function Training({ date, data, onChange }) {
   )
 }
 
-/** Lo que no depende del día elegido. */
-async function loadExtras() {
-  const [done, investments] = await Promise.all([
-    loadDone(),
-    unwrap(supabase.from('finance_investments').select('id')),
-  ])
-  const latest = await Promise.all(investments.map((i) =>
-    unwrap(supabase.from('finance_movements').select('new_total_value').eq('investment_id', i.id).order('date', { ascending: false }).limit(1))))
-  return { done, wealth: latest.reduce((sum, [m]) => sum + Number(m?.new_total_value ?? 0), 0) }
-}
-
 export default function Dashboard() {
   const [params, setParams] = useSearchParams()
   const today = toISO()
@@ -143,7 +130,7 @@ export default function Dashboard() {
 
   const load = useCallback(() => loadDay(date), [date])
   const { data, setData, reload, failed } = useData(`day-${date}`, load)
-  const extras = useData('today', loadExtras)
+  const bible = useData('bible', loadDone)
   const goal = useData('goal', loadGoal).data?.goal
   const [error, setError] = useState('')
 
@@ -167,7 +154,7 @@ export default function Dashboard() {
   const weight = day?.weight_kg ?? data?.lastWeight ?? goal?.from.weight
   const daysLeft = goal ? daysBetween(date, goal.date) : -1
   const balance = day?.kcal_in != null && day?.kcal_out != null ? day.kcal_in - day.kcal_out : null
-  const { done, wealth } = extras.data ?? {}
+  const done = bible.data
   const readToday = done && [...done].findLast(([id, on]) => on === today && getReading(id))?.[0]
   const reading = done && getReading(readToday ?? nextUnread(done))
 
@@ -180,7 +167,7 @@ export default function Dashboard() {
           <button type="button" aria-label="Día siguiente" disabled={date >= today} onClick={() => goTo(addDays(date, 1))} className="rounded-full p-3 text-link hover:bg-surface disabled:opacity-20"><ChevronRight className="h-6 w-6" /></button>
         </div>
       </header>
-      <LoadError failed={failed || extras.failed} onRetry={() => { reload(); extras.reload() }} />
+      <LoadError failed={failed || bible.failed} onRetry={() => { reload(); bible.reload() }} />
       <ErrorNote>{error}</ErrorNote>
 
       <div className="space-y-3">
@@ -215,25 +202,14 @@ export default function Dashboard() {
           </>
         )}
 
-        {date === today && extras.data && (
-          <>
-            {reading && (
-              <Link to="/biblia" className={ROW}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{reading.title}</span>
-                  <span className="text-sm text-muted-foreground">{getBook(reading.book).name} {reading.ref} · {reading.minutes} min</span>
-                </span>
-                {readToday ? <Done /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
-              </Link>
-            )}
-            {wealth > 0 && (
-              <Link to="/finanzas" className={ROW}>
-                <span className="flex-1 font-semibold">Inversiones</span>
-                <span className="tabular-nums">{euros(wealth)}</span>
-                <ChevronRight className="h-5 w-5 text-muted-foreground" />
-              </Link>
-            )}
-          </>
+        {date === today && reading && (
+          <Link to="/biblia" className={ROW}>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold">{reading.place}</span>
+              <span className="block truncate text-sm text-muted-foreground">{reading.minutes} min{reading.title && ` · ${reading.title}`}</span>
+            </span>
+            {readToday ? <Done /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
+          </Link>
         )}
       </div>
     </Page>

@@ -100,6 +100,9 @@
 5:1-19|La curación de Naamán
 22:1-20|El libro encontrado
 25:1-21|La caída de Jerusalén
+#1CH|1 Crónicas|Vuelve a contar el reinado de David, mirando sobre todo al culto y al Templo.
+#2CH|2 Crónicas|De Salomón al destierro, contado desde la fidelidad o infidelidad de cada rey.
+#EZR|Esdras|La vuelta del destierro y la reconstrucción del Templo.
 #NEH|Nehemías|La reconstrucción de las murallas y de la vida del pueblo.
 2:1-20|Reconstruyamos la muralla
 8:1-12|La alegría del Señor es vuestra fuerza
@@ -233,6 +236,7 @@
 #AMO|Amós|Un pastor que denuncia la injusticia contra los pobres.
 5:14-24|Que fluya la justicia
 8:4-12|Contra los que explotan al pobre
+#OBA|Abdías|El libro más corto del Antiguo Testamento: contra el orgullo del pueblo vecino.
 #JON|Jonás|El profeta que huye y se enfada porque Dios es demasiado bueno.
 1:1-16|Jonás huye
 2:1-10|La oración en el pez
@@ -240,10 +244,12 @@
 #MIC|Miqueas|Anuncia que el Mesías nacerá en Belén.
 5:2-5|Tú, Belén
 6:1-8|Lo que Dios te pide
+#NAM|Nahúm|La caída de Nínive, la gran potencia opresora.
 #HAB|Habacuc|Un profeta que le pide cuentas a Dios.
 1:1-2:4|¿Hasta cuándo, Señor?
 #ZEP|Sofonías|Juicio y alegría final.
 3:14-20|El Señor se alegra contigo
+#HAG|Ageo|Primero la casa de Dios: ánimo para reconstruir el Templo.
 #ZEC|Zacarías|Ánimo para reconstruir y anuncio de un rey humilde.
 9:9-12|Tu rey viene sobre un asno
 #MAL|Malaquías|El último libro del Antiguo Testamento.
@@ -408,11 +414,13 @@
 3:1-17|Revestíos de amor
 #1TH|1 Tesalonicenses|Probablemente el escrito más antiguo del Nuevo Testamento.
 4:13-5:11|No os aflijáis sin esperanza
+#2TH|2 Tesalonicenses|Esperar al Señor sin dejar de trabajar.
 #1TI|1 Timoteo|Consejos a un joven responsable de una comunidad.
 4:6-16|Que nadie te desprecie por ser joven
 6:6-19|Pelea el buen combate
 #2TI|2 Timoteo|La despedida de Pablo.
 3:14-4:8|He terminado mi carrera
+#TIT|Tito|Cómo organizar una comunidad recién nacida.
 #PHM|Filemón|Una nota breve a favor de un esclavo fugitivo.
 1:1-25|Recíbelo como a un hermano
 #HEB|Hebreos|Jesús, sumo sacerdote que nos comprende.
@@ -427,7 +435,11 @@
 #1PE|1 Pedro|Ánimo para cristianos que sufren.
 1:3-25|Una esperanza viva
 5:1-11|Descargad en él vuestras preocupaciones
+#2PE|2 Pedro|Avisos contra los falsos maestros y paciencia ante la vuelta del Señor.
 #1JN|1 Juan|«Dios es amor»: el corazón del cristianismo.
 1:1-2:6|Dios es luz
 3:1-18|No amemos de palabra
 4:7-21|Dios es amor
+#2JN|2 Juan|Unas líneas sobre caminar en la verdad y el amor.
+#3JN|3 Juan|Una nota sobre la hospitalidad.
+#JUD|Judas|Una llamada breve a conservar la fe.

@@ -74,7 +74,7 @@ export default function Investments({ investments, movements, trades }) {
   const change = now.gain - (range ? visible[0].gain : 0)
 
   // Apiladas, el borde superior es el total y se compara con lo invertido.
-  const lines = [...(one ? [one] : active).map((i) => ({ key: i.id, name: i.name, color: `color-mix(in srgb, ${i.color} 82%, black)`, stacked: !one })), INVESTED]
+  const lines = [...(one ? [one] : active).map((i) => ({ key: i.id, name: i.name, color: `color-mix(in srgb, ${i.color} 82%, var(--chart-tint))`, stacked: !one })), INVESTED]
   const series = one || active.length < 2 ? lines : [...lines, { key: 'total', name: 'Total', tooltipOnly: true }]
   // El eje arranca en la primera aportación (4.500 €), o más abajo si algún día valió menos.
   const floor = Math.floor(Math.min(...days.map((d) => Math.min(d.total, d.invested, d[active[0].id] ?? Infinity))) / 500) * 500

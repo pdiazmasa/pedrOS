@@ -12,7 +12,6 @@ import Gym from './Gym'
 import Login from './Login'
 import More from './More'
 import Movies from './Movies'
-import ThemePage from './ThemePage'
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -47,7 +46,6 @@ export default function App() {
         <Route path="/peliculas" element={<Movies />} />
         <Route path="/libros" element={<Books />} />
         <Route path="/viajes" element={<Chronopath />} />
-        <Route path="/tema" element={<ThemePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

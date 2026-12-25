@@ -3,13 +3,9 @@ import plan from '../bible/plan.json'
 import { supabase } from '../supabaseClient'
 
 const readingById = new Map(plan.readings.map((r) => [r.id, r]))
-const bookById = new Map(plan.books.map((b) => [b.id, b]))
 
 export const TOTAL = plan.readings.length
 export const getReading = (id) => readingById.get(id)
-export const getBook = (id) => bookById.get(id)
-/** La presentación del libro solo se enseña en su primera lectura. */
-export const isFirstOfBook = (reading) => plan.readings.find((r) => r.book === reading.book) === reading
 export const nextUnread = (done) => plan.order.find((id) => !done.has(id)) ?? null
 
 /** Grupos → libros → lecturas. */
@@ -22,10 +18,10 @@ export const GROUPS = plan.groups.map((name) => {
 
 const cache = new Map()
 
-/** Versículos de una lectura: [[capítulo, versículo, texto], …] */
+/** Pasajes de una lectura: [{ title, ref, intro?, note?, verses: [[capítulo, versículo, texto], …] }] */
 export async function loadText(reading) {
   if (!cache.has(reading.book)) {
-    const response = await fetch(`/bible/${reading.book}.json`)
+    const response = await fetch(`/bible/${reading.book}.json?v=2`)
     if (!response.ok) throw new Error(`Texto no disponible (${response.status})`)
     cache.set(reading.book, await response.json())
   }

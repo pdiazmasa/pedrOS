@@ -25,6 +25,15 @@
 
     <!-- ── Theme color (Chrome/Android barra del navegador) ──── -->
     <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Modo oscuro antes de pintar, para que no haya un destello blanco
+      try {
+        if (localStorage.getItem('pedros_dark') === '1') {
+          document.documentElement.classList.add('dark')
+          document.querySelector('meta[name="theme-color"]').content = '#000000'
+        }
+      } catch { /* sin almacenamiento: modo claro */ }
+    </script>
 
     <!-- ── Open Graph básico ─────────────────────────────────── -->
     <meta property="og:title" content="pedrOS" />

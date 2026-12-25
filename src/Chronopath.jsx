@@ -12,8 +12,6 @@ const UN_MEMBERS = ["AFG","ALB","DZA","AND","AGO","ATG","ARG","ARM","AUS","AUT",
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 const EMPTY = { countries: {}, cities: [], trips: [], history: [], pointSize: 5 }
 const MAP_BLUE = '#0066cc'
-const LAND = { fillColor: '#d2d2d7', fillOpacity: 1, color: '#f5f5f7', weight: 0.7 }
-const VISITED = { ...LAND, fillColor: MAP_BLUE }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const idOf = (feature) => feature.properties.id
@@ -42,6 +40,10 @@ function FlyTo({ target }) {
 }
 
 function WorldMap({ geo, state, target }) {
+  // El lienzo del mapa no entiende variables CSS: se leen aquí.
+  const css = getComputedStyle(document.documentElement)
+  const land = { fillColor: css.getPropertyValue('--map-land').trim(), fillOpacity: 1, color: `hsl(${css.getPropertyValue('--surface')})`, weight: 0.7 }
+  const visited = { ...land, fillColor: `hsl(${css.getPropertyValue('--link')})` }
   const key = Object.keys(state.countries).sort().join()
   return (
     <div className="isolate -mx-4 overflow-hidden h-[45vh] sm:mx-0 sm:h-96 sm:rounded-lg">
@@ -51,7 +53,7 @@ function WorldMap({ geo, state, target }) {
             key={key}
             data={geo}
             interactive={false}
-            style={(feature) => (state.countries[idOf(feature)] ? VISITED : LAND)}
+            style={(feature) => (state.countries[idOf(feature)] ? visited : land)}
           />
         )}
         {state.cities.map((city, i) => (

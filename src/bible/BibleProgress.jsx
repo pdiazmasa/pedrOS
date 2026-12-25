@@ -75,8 +75,8 @@ export default function BibleProgress({ done, onOpen }) {
                               <li key={reading.id}>
                                 <button type="button" onClick={() => onOpen(reading.id)} className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-sm transition-colors hover:bg-surface">
                                   <Check className={`h-4 w-4 shrink-0 ${done.has(reading.id) ? 'text-primary' : 'opacity-0'}`} aria-label={done.has(reading.id) ? 'Leída' : undefined} />
-                                  <span className="flex-1">{reading.title}</span>
-                                  <span className="shrink-0 tabular-nums text-muted-foreground">{reading.ref}</span>
+                                  <span className="min-w-0 flex-1"><span className="block">{reading.place}</span>{reading.title && <span className="block truncate text-muted-foreground">{reading.title}</span>}</span>
+                                  <span className="shrink-0 tabular-nums text-muted-foreground">{reading.minutes} min</span>
                                 </button>
                               </li>
                             ))}
