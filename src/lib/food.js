@@ -4,8 +4,24 @@ import { addDays } from './dates'
 import { fetchAll, unwrap, userId } from './db'
 import { shrink } from './photos'
 
-/** Un cazo de 30 g de proteína en polvo con un 86 % de proteína. */
-const SCOOP = { name: 'Proteína en polvo', kcal: 115, protein_g: 26 }
+const POWDER = 'Proteína en polvo'
+const PURITY = 0.86 // 86 g de proteína por cada 100 g de polvo
+const SCOOP = 30 // g
+const MAX_DOSE = 60 // g de una vez
+
+/** Una toma de polvo. Las calorías siguen las de la última que guardaste, por si las corriges. */
+function powder(meals, grams) {
+  const last = meals.findLast((m) => m.name === POWDER && m.protein_g > 0)
+  const perGram = last ? last.kcal / last.protein_g : 115 / 26
+  const protein = Math.round(grams * PURITY)
+  return { name: POWDER, kcal: Math.round(protein * perGram), protein_g: protein }
+}
+
+/** El polvo que cubre la proteína que falta, de 5 en 5 g: { grams, meal }, o null si no compensa. */
+export function powderFor(meals, missing) {
+  const grams = Math.min(MAX_DOSE, Math.round(missing / PURITY / 5) * 5)
+  return grams >= 10 ? { grams, meal: powder(meals, grams) } : null
+}
 
 const ERRORS = {
   'no-key': 'Falta poner la clave GEMINI_API_KEY en Supabase. Mientras tanto, apúntalo a mano.',
@@ -32,14 +48,16 @@ export async function saveMeal({ id, log_date, name, kcal, protein_g }) {
 
 export const deleteMeal = (id) => unwrap(supabase.from('meals').delete().eq('id', id))
 
-/** La proteína en polvo y lo que más repites, con los últimos valores que guardaste. */
+/** Un cazo de proteína en polvo y lo que más repites, con los últimos valores que guardaste. */
 export function usualMeals(meals) {
-  const byName = new Map([[SCOOP.name.toLowerCase(), { ...SCOOP, count: Infinity }]])
+  const byName = new Map()
   for (const { name, kcal, protein_g } of meals) {
+    if (name === POWDER) continue
     const key = name.toLowerCase()
     byName.set(key, { name, kcal, protein_g, count: (byName.get(key)?.count ?? 0) + 1 })
   }
-  return [...byName.values()].filter((m) => m.count > 1).sort((a, b) => (a.count === b.count ? 0 : b.count - a.count)).slice(0, 6)
+  const repeated = [...byName.values()].filter((m) => m.count > 1).sort((a, b) => b.count - a.count).slice(0, 5)
+  return [powder(meals, SCOOP), ...repeated]
 }
 
 const toBase64 = (blob) => new Promise((resolve, reject) => {

@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useState } from 'react'
-import { CARD, LoadError, PRIMARY } from '../components/ui'
+import { CARD, ErrorNote, LoadError, PRIMARY, SAVE_ERROR, SECONDARY } from '../components/ui'
+import { toISO } from '../lib/dates'
 import { dailyTarget, estimateSpend, totals } from '../lib/energy'
-import { loadFood, usualMeals } from '../lib/food'
+import { loadFood, powderFor, saveMeal, usualMeals } from '../lib/food'
 import { formatNumber } from '../lib/numbers'
 import { useData } from '../lib/useData'
 import MealSheet from './MealSheet'
+
+const EVENING = 20 // hora a partir de la que se propone completar con polvo
 
 function Meter({ label, value, target, unit }) {
   return (
@@ -28,6 +31,8 @@ function Meter({ label, value, target, unit }) {
 export default function FoodCard({ date, weight, goal }) {
   const load = useCallback(() => loadFood(date), [date])
   const { data, setData, reload, failed } = useData(`food-${date}`, load)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const [open, setOpen] = useState(null) // 'new' o la comida que se cambia
 
   const target = useMemo(() => {
@@ -43,12 +48,35 @@ export default function FoodCard({ date, weight, goal }) {
   const eaten = totals(today)
   const change = (update) => { setData((d) => ({ ...d, meals: update(d.meals) })); setOpen(null) }
 
+  const add = (saved) => change((meals) => (meals.some((m) => m.id === saved.id) ? meals.map((m) => (m.id === saved.id ? saved : m)) : [...meals, saved]))
+
+  const missing = target ? target.protein - eaten.protein : 0
+  const dose = date === toISO() && new Date().getHours() >= EVENING ? powderFor(data.meals, missing) : null
+  async function takeDose() {
+    setSaving(true)
+    setError('')
+    try {
+      add(await saveMeal({ log_date: date, ...dose.meal }))
+    } catch (e) {
+      console.error('Proteína:', e)
+      setError(SAVE_ERROR)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <section className={CARD}>
+      <ErrorNote>{error}</ErrorNote>
       <div className="space-y-4">
         <Meter label="Calorías" value={eaten.kcal} target={target?.kcal} unit="kcal" />
         <Meter label="Proteína" value={eaten.protein} target={target?.protein} unit="g" />
       </div>
+      {target && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {missing >= 5 ? <>Te faltan <span className="font-semibold text-foreground">{missing} g</span> de proteína</> : 'Proteína completa'}
+        </p>
+      )}
       {!target && <p className="mt-3 text-sm text-muted-foreground">Apunta tu peso y te digo cuánto te toca.</p>}
       {today.length > 0 && (
         <ul className="mt-3 divide-y divide-border">
@@ -62,13 +90,18 @@ export default function FoodCard({ date, weight, goal }) {
           ))}
         </ul>
       )}
+      {dose && (
+        <button type="button" disabled={saving} onClick={takeDose} className={`mt-4 w-full ${SECONDARY}`}>
+          Tomar {dose.grams} g de polvo <span className="text-sm">(+{dose.meal.protein_g} g)</span>
+        </button>
+      )}
       <button type="button" onClick={() => setOpen('new')} className={`mt-4 w-full ${PRIMARY}`}>He comido…</button>
       {open && (
         <MealSheet
           date={date}
           meal={open === 'new' ? null : open}
           usual={usualMeals(data.meals)}
-          onSaved={(saved) => change((meals) => (meals.some((m) => m.id === saved.id) ? meals.map((m) => (m.id === saved.id ? saved : m)) : [...meals, saved]))}
+          onSaved={add}
           onDeleted={(id) => change((meals) => meals.filter((m) => m.id !== id))}
           onClose={() => setOpen(null)}
         />
