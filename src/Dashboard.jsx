@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import PhotoButton from './components/PhotoButton'
 import { CARD, ErrorNote, FIELD, LoadError, Page, PRIMARY, SAVE_ERROR, SECONDARY } from './components/ui'
+import FoodCard from './food/FoodCard'
 import { nextRoutine, routineLabel } from './gym/exercises'
 import { getReading, loadDone, nextUnread } from './lib/bible'
 import { addDays, formatDay, fromISO, isISO, toISO } from './lib/dates'
@@ -11,19 +12,14 @@ import { deleteSession, loadDay, saveDay, saveSession } from './lib/health'
 import { formatNumber, parseNumber } from './lib/numbers'
 import { useData } from './lib/useData'
 
-const FIELDS = [
-  { key: 'weight_kg', label: 'Peso', unit: 'kg', min: 20, max: 400, decimals: 2 },
-  { key: 'kcal_in', label: 'Comido', unit: 'kcal', min: 0, max: 20000, decimals: 0 },
-  { key: 'kcal_out', label: 'Gastado', unit: 'kcal', min: 0, max: 20000, decimals: 0 },
-]
 const ROW = 'flex min-h-20 items-center gap-4 rounded-lg bg-surface px-4 py-3 transition-colors hover:bg-surface-elevated sm:px-6'
 
 /** Se guarda solo al salir del campo. */
-function DayField({ field, value, hint, onSave }) {
+function WeightField({ value, hint, onSave }) {
   const [draft, setDraft] = useState(null)
-  const text = draft ?? (value == null ? '' : formatNumber(value, field.decimals).replace(/\./g, ''))
+  const text = draft ?? (value == null ? '' : formatNumber(value, 2))
   const number = parseNumber(text)
-  const valid = number === null || (number >= field.min && number <= field.max && (field.decimals > 0 || Number.isInteger(number)))
+  const valid = number === null || (number >= 20 && number <= 400)
 
   async function commit() {
     if (draft === null || !valid) return
@@ -31,17 +27,17 @@ function DayField({ field, value, hint, onSave }) {
   }
 
   return (
-    <label className="text-sm text-muted-foreground">
-      {field.label}
+    <label className="flex items-center gap-4 font-semibold">
+      <span className="flex-1">Peso</span>
       <input
-        inputMode={field.decimals ? 'decimal' : 'numeric'}
-        placeholder={hint ?? field.unit}
+        inputMode="decimal"
+        placeholder={hint ?? 'kg'}
         value={text}
         aria-invalid={!valid}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        className={`mt-1 text-center ${FIELD} ${valid ? '' : 'border-red-500'}`}
+        className={`max-w-28 text-center font-normal ${FIELD} ${valid ? '' : 'border-red-500'}`}
       />
     </label>
   )
@@ -145,15 +141,14 @@ export default function Dashboard() {
       return false
     }
   }
-  const saveField = (key, value) => attempt(async () => {
-    const day = await saveDay(date, { [key]: value })
+  const saveWeight = (value) => attempt(async () => {
+    const day = await saveDay(date, { weight_kg: value })
     setData((d) => ({ ...d, day }))
   })
 
   const day = data?.day
   const weight = day?.weight_kg ?? data?.lastWeight ?? goal?.from.weight
   const daysLeft = goal ? daysBetween(date, goal.date) : -1
-  const balance = day?.kcal_in != null && day?.kcal_out != null ? day.kcal_in - day.kcal_out : null
   const done = bible.data
   const readToday = done && [...done].findLast(([id, on]) => on === today && getReading(id))?.[0]
   const reading = done && getReading(readToday ?? nextUnread(done))
@@ -174,23 +169,14 @@ export default function Dashboard() {
         {data && (
           <>
             <Training date={date} data={data} onChange={async (action) => { await attempt(action); reload() }} />
+            <FoodCard key={`food-${date}`} date={date} weight={weight} goal={goal} />
             <section className={CARD}>
-              <div className="grid grid-cols-3 gap-2">
-                {FIELDS.map((field) => (
-                  <DayField
-                    key={`${date}-${field.key}`}
-                    field={field}
-                    value={day?.[field.key]}
-                    hint={field.key === 'weight_kg' && data.lastWeight != null ? formatNumber(data.lastWeight, 2) : undefined}
-                    onSave={(value) => saveField(field.key, value)}
-                  />
-                ))}
-              </div>
-              {balance !== null && (
-                <p className="mt-4 text-center text-sm text-muted-foreground">
-                  Balance <span className="text-base font-semibold tabular-nums text-foreground">{balance > 0 ? '+' : ''}{formatNumber(balance, 0)} kcal</span>
-                </p>
-              )}
+              <WeightField
+                key={date}
+                value={day?.weight_kg}
+                hint={data.lastWeight != null ? formatNumber(data.lastWeight, 2) : undefined}
+                onSave={saveWeight}
+              />
               {daysLeft >= 0 && (
                 <p className="mt-4 text-center text-sm text-muted-foreground">
                   {goal.name}: <span className="font-semibold text-foreground">{daysLeft === 0 ? 'hoy' : `${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}`}</span>

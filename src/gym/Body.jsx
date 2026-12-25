@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, XAxis } from 'recharts'
+import { Bar, BarChart, ReferenceLine, ResponsiveContainer, XAxis } from 'recharts'
 import TrendChart from '../components/TrendChart'
 import { CARD, QUIET, Segmented } from '../components/ui'
 import { addDays, fromISO, toISO } from '../lib/dates'
+import { estimateSpend, totals } from '../lib/energy'
+import { loadFood } from '../lib/food'
 import { formatNumber } from '../lib/numbers'
 import { loadGoal, projectWeight, weeklyRate } from '../lib/goal'
 import { useData } from '../lib/useData'
@@ -18,7 +20,6 @@ const RANGES = [
 
 const kg = (value) => `${formatNumber(value, 1)} kg`
 const signed = (value) => `${value > 0 ? '+' : ''}${formatNumber(value, 0)}`
-const balanceOf = (day) => (day?.kcal_in != null && day?.kcal_out != null ? day.kcal_in - day.kcal_out : null)
 
 const dateText = (iso) => fromISO(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })
 
@@ -87,12 +88,19 @@ function WeightCard({ days }) {
   )
 }
 
-function WeekCard({ days, date = toISO() }) {
-  const byDate = new Map(days.map((d) => [d.log_date, d]))
+const loadToday = () => loadFood(toISO())
+
+/** Lo comido menos lo gastado, solo en los días con comidas apuntadas. */
+function WeekCard({ date = toISO() }) {
+  const { data } = useData(`food-${date}`, loadToday)
+  const energy = data && estimateSpend(data.weights, data.meals, date)
+  if (!energy) return null
   const monday = addDays(date, -((fromISO(date).getDay() + 6) % 7))
   const week = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((label, i) => {
     const iso = addDays(monday, i)
-    return { iso, label, balance: balanceOf(byDate.get(iso)) }
+    const meals = data.meals.filter((m) => m.log_date === iso)
+    // El día de hoy aún no ha terminado: no cuenta.
+    return { iso, label, balance: meals.length && iso !== date ? totals(meals).kcal - energy.spend : null }
   })
   const known = week.filter((d) => d.balance !== null)
   if (!known.length) return null
@@ -111,12 +119,13 @@ function WeekCard({ days, date = toISO() }) {
           <BarChart data={week} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
             <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }} />
             <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" />
-            <Bar dataKey="balance" radius={3} isAnimationActive={false}>
-              {week.map((d) => <Cell key={d.iso} fill="hsl(var(--link))" fillOpacity={d.iso === date ? 1 : 0.45} />)}
-            </Bar>
+            <Bar dataKey="balance" radius={3} isAnimationActive={false} fill="hsl(var(--link))" />
           </BarChart>
         </ResponsiveContainer>
       </div>
+      <p className="mt-3 text-sm text-muted-foreground">
+        Gastas unas {formatNumber(energy.spend, 0)} kcal al día{energy.measured ? ', según tu peso y lo que comes.' : '. Se ajustará a ti tras 2 o 3 semanas apuntando.'}
+      </p>
     </section>
   )
 }
@@ -127,7 +136,7 @@ export default function Body({ days }) {
     <>
       <WeightCard days={days} />
       <Photos days={days} />
-      <WeekCard days={days} />
+      <WeekCard />
     </>
   )
 }

@@ -1,0 +1,61 @@
+/** Comidas: guardarlas, repetirlas y calcularlas con una foto o una frase. */
+import { supabase } from '../supabaseClient'
+import { addDays } from './dates'
+import { fetchAll, unwrap, userId } from './db'
+import { shrink } from './photos'
+
+/** Un cazo de 30 g de proteína en polvo con un 86 % de proteína. */
+const SCOOP = { name: 'Proteína en polvo', kcal: 115, protein_g: 26 }
+
+const ERRORS = {
+  'no-key': 'Falta poner la clave GEMINI_API_KEY en Supabase. Mientras tanto, apúntalo a mano.',
+  'bad-key': 'Google no acepta la clave GEMINI_API_KEY. Revísala en Supabase.',
+  quota: 'Se ha acabado el cupo gratuito por hoy. Apúntalo a mano.',
+  'no-food': 'No veo comida. Prueba con otra foto o descríbelo.',
+}
+
+/** Comidas y pesos de los últimos 60 días hasta `date`. */
+export async function loadFood(date) {
+  const from = addDays(date, -60)
+  const [meals, weights] = await Promise.all([
+    fetchAll(() => supabase.from('meals').select('id, log_date, name, kcal, protein_g').gte('log_date', from).lte('log_date', date).order('created_at').order('id')),
+    unwrap(supabase.from('daily_log').select('log_date, weight_kg').not('weight_kg', 'is', null).gte('log_date', from).lte('log_date', date).order('log_date')),
+  ])
+  return { meals, weights: weights.map((w) => ({ date: w.log_date, weight: Number(w.weight_kg) })) }
+}
+
+export async function saveMeal({ id, log_date, name, kcal, protein_g }) {
+  const row = { log_date, name, kcal, protein_g }
+  const query = id ? supabase.from('meals').update(row).eq('id', id) : supabase.from('meals').insert({ user_id: await userId(), ...row })
+  return unwrap(query.select('id, log_date, name, kcal, protein_g').single())
+}
+
+export const deleteMeal = (id) => unwrap(supabase.from('meals').delete().eq('id', id))
+
+/** La proteína en polvo y lo que más repites, con los últimos valores que guardaste. */
+export function usualMeals(meals) {
+  const byName = new Map([[SCOOP.name.toLowerCase(), { ...SCOOP, count: Infinity }]])
+  for (const { name, kcal, protein_g } of meals) {
+    const key = name.toLowerCase()
+    byName.set(key, { name, kcal, protein_g, count: (byName.get(key)?.count ?? 0) + 1 })
+  }
+  return [...byName.values()].filter((m) => m.count > 1).sort((a, b) => (a.count === b.count ? 0 : b.count - a.count)).slice(0, 6)
+}
+
+const toBase64 = (blob) => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(reader.result.split(',')[1])
+  reader.onerror = () => reject(reader.error)
+  reader.readAsDataURL(blob)
+})
+
+/** Prepara la foto para enviarla: pequeña y sin datos ocultos. */
+export const preparePhoto = async (file) => toBase64(await shrink(file, 1024))
+
+/** Devuelve { name, kcal, protein_g, detail } o lanza un error con el texto para enseñar. */
+export async function estimateMeal(request) {
+  const { data, error } = await supabase.functions.invoke('food-estimate', { body: request })
+  if (error) console.error('Cálculo:', error)
+  if (error || data.code) throw new Error(ERRORS[data?.code] ?? 'No se ha podido calcular. Inténtalo de nuevo o apúntalo a mano.')
+  return data
+}

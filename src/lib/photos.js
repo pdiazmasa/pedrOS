@@ -7,9 +7,9 @@ const bucket = () => supabase.storage.from('body-photos')
 const MAX_SIDE = 1600
 
 /** La reduce y la vuelve a crear: pesa poco y pierde los datos ocultos, como la ubicación. */
-async function shrink(file) {
+export async function shrink(file, maxSide = MAX_SIDE) {
   const image = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height))
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(image.width * scale)
   canvas.height = Math.round(image.height * scale)

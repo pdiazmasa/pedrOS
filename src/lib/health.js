@@ -1,4 +1,4 @@
-/** Acceso a los datos de entrenamiento, peso y calorías. RLS limita cada consulta al usuario. */
+/** Acceso a los datos de entrenamiento, peso. RLS limita cada consulta al usuario. */
 import { supabase } from '../supabaseClient'
 
 import { fetchAll, unwrap, userId } from './db'

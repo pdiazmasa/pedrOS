@@ -4,7 +4,7 @@ ERP personal: una aplicación web en producción que reúne en un solo sitio las
 
 ## Pantallas
 
-- **Hoy** (`Dashboard`): entreno que toca, peso, calorías, lectura.
+- **Hoy** (`Dashboard`): entreno que toca, comida (calorías y proteína), peso, lectura.
 - **Salud** (`Gym`): fuerza por series, carrera, calendario, peso, calorías y récords.
 - **Finanzas** (`Finanzas`): inversiones y gastos; se actualizan solos (función `finance-sync`).
 - **Biblia** (`Bible`): lectura diaria y progreso.
