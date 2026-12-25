@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { Check } from 'lucide-react'
 import { CARD, ErrorNote, LoadError, PRIMARY, SAVE_ERROR, SECONDARY } from '../components/ui'
 import { toISO } from '../lib/dates'
 import { dailyTarget, estimateSpend, totals } from '../lib/energy'
@@ -9,34 +10,29 @@ import MealSheet from './MealSheet'
 
 const EVENING = 20 // hora a partir de la que se propone completar con polvo
 
-/** `reserved`: tramo final de la barra que se guarda para el polvo. */
-function Meter({ label, value, target, unit, reserved = 0, children }) {
+/** Una barra con un solo número: lo que queda. `reserved`: tramo final que se guarda para el polvo. `minimum`: llegar es lo bueno. */
+function Meter({ label, value, target, unit = '', reserved = 0, minimum = false }) {
+  const left = target ? target - value - reserved : value
+  const word = !target ? '' : left > 0 ? (minimum ? 'faltan' : 'quedan') : left < 0 ? 'de más' : ''
   return (
     <div>
-      <p className="flex items-baseline justify-between gap-2">
-        <span className="font-semibold">{label}</span>
-        <span className="tabular-nums text-muted-foreground">
-          <span className="text-xl font-semibold text-foreground">{formatNumber(value, 0)}</span>{target ? ` de ${formatNumber(target, 0)}` : ''} {unit}
-        </span>
+      <p className="flex items-baseline gap-1.5">
+        <span className="flex-1 font-semibold">{label}</span>
+        {minimum && target && left < 5 ? <Check className="h-6 w-6 text-link" aria-label="Completa" /> : (
+          <>
+            <span className="text-sm text-muted-foreground">{word}</span>
+            <span className="text-xl font-semibold tabular-nums">{formatNumber(Math.abs(left), 0)}{unit}</span>
+          </>
+        )}
       </p>
       {target > 0 && (
-        <span className="relative mt-2 block h-2 overflow-hidden rounded-full bg-border">
+        <span role="img" aria-label={`${formatNumber(value, 0)} de ${formatNumber(target, 0)}`} className="relative mt-2 block h-2 overflow-hidden rounded-full bg-border">
           <span className="absolute inset-y-0 right-0 bg-primary/35 transition-[width] duration-500" style={{ width: `${Math.min(100, (reserved / target) * 100)}%` }} />
           <span className="relative block h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.min(100, (value / target) * 100)}%` }} />
         </span>
       )}
-      {children && <p className="mt-2 text-sm text-muted-foreground">{children}</p>}
     </div>
   )
-}
-
-/** Lo que queda por comer, guardando sitio para el polvo de la noche. */
-function CaloriesLeft({ eaten, target, reserved }) {
-  const left = target.kcal - eaten - reserved
-  const amount = <span className="font-semibold text-foreground">{formatNumber(Math.abs(left), 0)} kcal</span>
-  if (left >= 0) return <>Te quedan {amount}{reserved > 0 && ` y ${reserved} para el polvo`}</>
-  const stillLosing = eaten + reserved < target.spend
-  return <>{reserved > 0 ? 'Con el polvo te pasas' : 'Te has pasado'} {amount}{stillLosing && ', pero sigues en déficit'}</>
 }
 
 /** Calorías y proteína del día. `weight`: el que acabas de apuntar o el último conocido. */
@@ -84,32 +80,26 @@ export default function FoodCard({ date, weight, goal }) {
     <section className={CARD}>
       <ErrorNote>{error}</ErrorNote>
       <div className="space-y-4">
-        <Meter label="Calorías" value={eaten.kcal} target={target?.kcal} unit="kcal" reserved={reserved}>
-          {isToday && target && <CaloriesLeft eaten={eaten.kcal} target={target} reserved={reserved} />}
-        </Meter>
-        <Meter label="Proteína" value={eaten.protein} target={target?.protein} unit="g">
-          {isToday && target && (missing >= 5 ? <>Te faltan <span className="font-semibold text-foreground">{missing} g</span></> : 'Completa')}
-        </Meter>
+        <Meter label="Calorías" value={eaten.kcal} target={target?.kcal} reserved={reserved} />
+        <Meter label="Proteína" value={eaten.protein} target={target?.protein} unit=" g" minimum />
       </div>
-      {!target && <p className="mt-3 text-sm text-muted-foreground">Apunta tu peso y te digo cuánto te toca.</p>}
+      {!target && <p className="mt-3 text-sm text-muted-foreground">Apunta tu peso para ver tu objetivo.</p>}
       {today.length > 0 && (
         <ul className="mt-3 divide-y divide-border">
           {today.map((meal) => (
             <li key={meal.id}>
               <button type="button" onClick={() => setOpen(meal)} className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-sm">
                 <span className="min-w-0 flex-1 truncate">{meal.name}</span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">{formatNumber(meal.kcal, 0)} kcal · {meal.protein_g} g</span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">{formatNumber(meal.kcal, 0)}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      {dose && (
-        <button type="button" disabled={saving} onClick={takeDose} className={`mt-4 w-full ${SECONDARY}`}>
-          Tomar {dose.grams} g de polvo <span className="text-sm">(+{dose.meal.protein_g} g)</span>
-        </button>
-      )}
-      <button type="button" onClick={() => setOpen('new')} className={`mt-4 w-full ${PRIMARY}`}>He comido…</button>
+      <div className="mt-4 flex gap-2">
+        <button type="button" onClick={() => setOpen('new')} className={`flex-1 ${PRIMARY}`}>He comido</button>
+        {dose && <button type="button" disabled={saving} onClick={takeDose} className={`flex-1 ${SECONDARY}`}>{dose.grams} g de polvo</button>}
+      </div>
       {open && (
         <MealSheet
           date={date}

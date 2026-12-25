@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
 import { Camera } from 'lucide-react'
 import { deletePhoto, photoUrls, savePhoto } from '../lib/photos'
-import { DANGER, ErrorNote, QUIET, SAVE_ERROR, SECONDARY, Sheet } from './ui'
+import { DANGER, ErrorNote, SAVE_ERROR, SECONDARY, Sheet } from './ui'
 
 /** Foto del cuerpo de un día: añadir, ver, cambiar o borrar. */
-export default function PhotoButton({ date, path, onSaved }) {
+export default function PhotoButton({ date, path, onSaved, onError }) {
   const input = useRef(null)
   const [busy, setBusy] = useState(false)
   const [url, setUrl] = useState(null)
@@ -13,11 +13,13 @@ export default function PhotoButton({ date, path, onSaved }) {
   async function run(action) {
     setBusy(true)
     setError('')
+    onError('')
     try {
       await action()
     } catch (e) {
       console.error('Foto:', e)
       setError(SAVE_ERROR)
+      if (!url) onError(SAVE_ERROR)
     } finally {
       setBusy(false)
     }
@@ -33,9 +35,8 @@ export default function PhotoButton({ date, path, onSaved }) {
 
   return (
     <>
-      {error && !url && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
-      <button type="button" disabled={busy} onClick={path ? view : () => input.current.click()} className={`mt-3 flex w-full items-center justify-center gap-2 ${QUIET}`}>
-        <Camera className="h-5 w-5" strokeWidth={1.75} />{busy ? 'Un momento…' : path ? 'Ver foto' : 'Añadir foto'}
+      <button type="button" disabled={busy} onClick={path ? view : () => input.current.click()} aria-label={path ? 'Ver foto' : 'Añadir foto'} className={`rounded-full p-3 text-link transition-colors hover:bg-link/5 ${busy ? 'animate-pulse' : ''}`}>
+        <Camera className="h-6 w-6" strokeWidth={1.75} fill={path ? 'currentColor' : 'none'} fillOpacity={0.25} />
       </button>
       {/* Con estos tipos, el iPhone convierte sus fotos HEIC a JPEG. */}
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Foto" onChange={handleFile} className="hidden" />

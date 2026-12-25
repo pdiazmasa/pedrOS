@@ -12,7 +12,7 @@ import { deleteSession, loadDay, saveDay, saveSession } from './lib/health'
 import { formatNumber, parseNumber } from './lib/numbers'
 import { useData } from './lib/useData'
 
-const ROW = 'flex min-h-20 items-center gap-4 rounded-lg bg-surface px-4 py-3 transition-colors hover:bg-surface-elevated sm:px-6'
+const ROW = 'flex min-h-16 items-center gap-4 rounded-lg bg-surface px-4 py-3 transition-colors hover:bg-surface-elevated sm:px-6'
 
 /** Se guarda solo al salir del campo. */
 function WeightField({ value, hint, onSave }) {
@@ -27,7 +27,7 @@ function WeightField({ value, hint, onSave }) {
   }
 
   return (
-    <label className="flex items-center gap-4 font-semibold">
+    <label className="flex min-w-0 flex-1 items-center gap-4 font-semibold">
       <span className="flex-1">Peso</span>
       <input
         inputMode="decimal"
@@ -74,7 +74,7 @@ function Training({ date, data, onChange }) {
   const rested = !strength && !run && data.day?.went_gym === false
   const open = () => navigate('/salud', { state: { date } })
 
-  const title = strength ? routineLabel(strength.routine) : run ? 'Correr' : rested ? 'Descanso' : `Toca ${routineLabel(routine).toLowerCase()}`
+  const title = strength ? routineLabel(strength.routine) : run ? 'Correr' : rested ? 'Descanso' : routineLabel(routine)
   const detail = [strength && run && 'Correr', sets > 0 && `${sets} ${sets === 1 ? 'serie' : 'series'}`, run && `${formatNumber(run.distance_km, 2)} km`].filter(Boolean).join(' · ')
 
   const mark = (went) => onChange(async () => {
@@ -171,29 +171,29 @@ export default function Dashboard() {
             <Training date={date} data={data} onChange={async (action) => { await attempt(action); reload() }} />
             <FoodCard key={`food-${date}`} date={date} weight={weight} goal={goal} />
             <section className={CARD}>
-              <WeightField
-                key={date}
-                value={day?.weight_kg}
-                hint={data.lastWeight != null ? formatNumber(data.lastWeight, 2) : undefined}
-                onSave={saveWeight}
-              />
+              <div className="flex items-center gap-1">
+                <WeightField
+                  key={date}
+                  value={day?.weight_kg}
+                  hint={data.lastWeight != null ? formatNumber(data.lastWeight, 2) : undefined}
+                  onSave={saveWeight}
+                />
+                <PhotoButton key={date} date={date} path={day?.photo_path} onError={setError} onSaved={(saved) => setData((d) => ({ ...d, day: saved }))} />
+              </div>
               {daysLeft >= 0 && (
                 <p className="mt-4 text-center text-sm text-muted-foreground">
                   {goal.name}: <span className="font-semibold text-foreground">{daysLeft === 0 ? 'hoy' : `${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}`}</span>
                   {Math.abs(weight - goal.weight) >= 0.1 && <> · a <span className="font-semibold text-foreground">{formatNumber(Math.abs(weight - goal.weight), 1)} kg</span></>}
                 </p>
               )}
-              <PhotoButton key={date} date={date} path={day?.photo_path} onSaved={(saved) => setData((d) => ({ ...d, day: saved }))} />
             </section>
           </>
         )}
 
         {date === today && reading && (
           <Link to="/biblia" className={ROW}>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold">{reading.place}</span>
-              <span className="block truncate text-sm text-muted-foreground">{reading.minutes} min{reading.title && ` · ${reading.title}`}</span>
-            </span>
+            <span className="min-w-0 flex-1 truncate font-semibold">{reading.place}</span>
+            <span className="text-sm text-muted-foreground">{reading.minutes} min</span>
             {readToday ? <Done /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
           </Link>
         )}

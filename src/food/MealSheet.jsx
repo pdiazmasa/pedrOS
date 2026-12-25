@@ -53,7 +53,7 @@ export default function MealSheet({ date, meal, usual, onSaved, onDeleted, onClo
   const describe = (event) => { event.preventDefault(); if (text.trim()) calculate(image) }
 
   return (
-    <Sheet title={meal ? 'Cambiar comida' : 'He comido…'} onClose={onClose}>
+    <Sheet title={meal ? 'Cambiar comida' : 'He comido'} onClose={onClose}>
       <ErrorNote>{error}</ErrorNote>
       {image && <img src={`data:image/jpeg;base64,${image}`} alt="" className="mb-4 h-40 w-full rounded-lg object-cover" />}
 
