@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>pedrOS</title>
+  <rect width="512" height="512" rx="96" fill="#0b1b3f"/>
+  <g transform="translate(256 256) scale(0.92)">
+    <rect x="-178" y="-178" width="356" height="356" rx="0" fill="#ffffff"/>
+    <rect x="-189" y="-189" width="378" height="378" rx="90" fill="#ffffff" transform="rotate(45)"/>
+    <rect x="-140" y="-140" width="280" height="280" rx="0" fill="#0b1b3f"/>
+    <rect x="-162" y="-162" width="324" height="324" rx="63" fill="#0b1b3f" transform="rotate(45)"/>
+    <rect x="-148" y="-148" width="296" height="296" rx="49" fill="#ffffff" transform="rotate(45)"/>
+    <rect x="-116" y="-116" width="232" height="232" rx="28" fill="#0b1b3f" transform="rotate(45)"/>
+    <circle r="91" fill="none" stroke="#ffffff" stroke-width="20"/>
+    <polygon points="0.00,-128.00 19.90,-48.04 46.67,-46.67 48.04,-19.90 128.00,0.00 48.04,19.90 46.67,46.67 19.90,48.04 0.00,128.00 -19.90,48.04 -46.67,46.67 -48.04,19.90 -128.00,0.00 -48.04,-19.90 -46.67,-46.67 -19.90,-48.04" fill="#0b1b3f" stroke="#0b1b3f" stroke-width="22" stroke-linejoin="round"/>
+    <polygon points="0.00,-128.00 19.90,-48.04 46.67,-46.67 48.04,-19.90 128.00,0.00 48.04,19.90 46.67,46.67 19.90,48.04 0.00,128.00 -19.90,48.04 -46.67,46.67 -48.04,19.90 -128.00,0.00 -48.04,-19.90 -46.67,-46.67 -19.90,-48.04" fill="#ffffff"/>
+    <polygon points="0.00,-48.00 11.10,-26.79 28.28,-28.28 26.79,-11.10 48.00,0.00 26.79,11.10 28.28,28.28 11.10,26.79 0.00,48.00 -11.10,26.79 -28.28,28.28 -26.79,11.10 -48.00,0.00 -26.79,-11.10 -28.28,-28.28 -11.10,-26.79" fill="#0b1b3f"/>
+  </g>
+</svg>

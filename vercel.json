@@ -1,0 +1,4 @@
+{
+  "installCommand": "npm ci --legacy-peer-deps",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}

@@ -15,16 +15,15 @@ const ILoader = (p) => <Ic {...p} d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.4
 
 const ROUTE_CONTEXT = {
   '/': 'Dashboard',
-  '/notas': 'Notas',
-  '/trellos': 'Trellos',
-  '/calendarios': 'Calendarios',
   '/finanzas': 'Finanzas',
   '/chronopath': 'Chronopath',
   '/contactos': 'Contactos',
   '/peliculas': 'Películas',
+  '/gimnasio': 'Gimnasio',
+  '/comida': 'Comida',
+  '/biblia': 'Biblia',
+  '/tema': 'Tema',
 }
-
-const HIDDEN_ROUTES = ['/contraseñas']
 
 function normalizePedritoResponse(data) {
   return {
@@ -126,7 +125,7 @@ function PedritoDashboard({ onAction }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKey}
-          placeholder="Pregunta a Pedrito… (agenda, contactos, películas…)"
+          placeholder="Pregunta a Pedrito… (contactos, películas…)"
           disabled={loading}
           className="w-full pl-12 pr-14 py-3.5 rounded-2xl bg-slate-800/80 border border-slate-700 hover:border-slate-600 focus:border-violet-500 focus:ring-1 focus:ring-violet-500/50 text-white placeholder-slate-500 text-sm transition-all duration-200 outline-none disabled:opacity-60"
         />
@@ -360,7 +359,6 @@ export function PedritoGlobalWrapper({ onAction }) {
   const path = location.pathname
   const context = ROUTE_CONTEXT[path] ?? 'pedrOS'
 
-  if (HIDDEN_ROUTES.includes(path)) return null
   if (path === '/') return null
 
   return <PedritoGlobal context={context} onAction={onAction} />
@@ -369,8 +367,6 @@ export function PedritoGlobalWrapper({ onAction }) {
 export default function PedritoUI({ onAction }) {
   const location = useLocation()
   const path = location.pathname
-
-  if (HIDDEN_ROUTES.includes(path)) return null
 
   if (path === '/') {
     return <PedritoDashboard onAction={onAction} />

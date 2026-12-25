@@ -1,4 +1,171 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+
+/* ── Tokens de diseño ────────────────────────────────────────────
+   Canales HSL (sin "hsl()"), para usarlos como hsl(var(--token)).
+   El editor de tema (/tema) sobrescribe algunos en <html>.
+──────────────────────────────────────────────────────────────── */
+:root {
+  --background: 0 0% 100%;
+  --surface: 240 11% 96.5%;         /* #f5f5f7 */
+  --surface-elevated: 240 5% 89%;   /* #e2e2e5 */
+  --primary: 210 100% 44.5%;        /* #0071e3: solo rellenos y foco */
+  --primary-foreground: 0 0% 100%;
+  --link: 210 100% 40%;             /* #0066cc: texto, bordes y líneas */
+  --foreground: 240 3% 11.8%;       /* #1d1d1f */
+  --foreground-secondary: 0 0% 27.8%; /* #474747 */
+  --muted-foreground: 0 0% 42.5%;
+  --border: 240 6% 83%;             /* #d2d2d7 */
+  --radius: 8px;
+  --font-app: "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Geist Variable", Geist, sans-serif;
+  --app-padding: 24px;
+  --app-margin: 12px;
+}
+
+@theme inline {
+  --font-sans: var(--font-app);
+
+  /* Escala tipográfica: el interletraje cambia con el tamaño */
+  --text-xs: 0.75rem;     --text-xs--line-height: 1.33;   --text-xs--letter-spacing: -0.01em;
+  --text-sm: 0.875rem;    --text-sm--line-height: 1.29;   --text-sm--letter-spacing: -0.016em;
+  --text-base: 1.0625rem; --text-base--line-height: 1.47; --text-base--letter-spacing: -0.016em;
+  --text-lg: 1.3125rem;   --text-lg--line-height: 1.24;   --text-lg--letter-spacing: -0.005em;
+  --text-xl: 1.3125rem;   --text-xl--line-height: 1.24;   --text-xl--letter-spacing: -0.005em;
+  --text-2xl: 1.75rem;    --text-2xl--line-height: 1.18;  --text-2xl--letter-spacing: -0.01em;
+  --text-3xl: 2.5rem;     --text-3xl--line-height: 1.14;  --text-3xl--letter-spacing: -0.01em;
+  --text-4xl: 2.75rem;    --text-4xl--line-height: 1.18;  --text-4xl--letter-spacing: -0.01em;
+  --text-5xl: 3.5rem;     --text-5xl--line-height: 1.07;  --text-5xl--letter-spacing: -0.01em;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
+  --font-weight-black: 600;
+
+  /* Sin sombras: la jerarquía la dan las superficies y las líneas finas */
+  --shadow-sm: 0 0 #0000;
+  --shadow: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
+
+  --color-background: hsl(var(--background));
+  --color-surface: hsl(var(--surface));
+  --color-surface-elevated: hsl(var(--surface-elevated));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-link: hsl(var(--link));
+  --text-color-primary: hsl(var(--link));
+  --color-foreground: hsl(var(--foreground));
+  --color-foreground-secondary: hsl(var(--foreground-secondary));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+
+  /* Los módulos usan la paleta de Tailwind (slate, blue…). Aquí se
+     redirige a los tokens para que toda la app comparta un tema. */
+  --text-color-white: hsl(var(--foreground));
+  --color-slate-50: hsl(var(--foreground));
+  --color-slate-100: hsl(var(--foreground));
+  --color-slate-200: hsl(var(--foreground-secondary));
+  --color-slate-300: hsl(var(--foreground-secondary));
+  --color-slate-400: hsl(var(--muted-foreground));
+  --color-slate-500: hsl(var(--muted-foreground));
+  --color-slate-600: color-mix(in srgb, hsl(var(--border)) 85%, hsl(var(--foreground)));
+  --color-slate-700: hsl(var(--border));
+  --color-slate-800: hsl(var(--surface));
+  --color-slate-900: hsl(var(--background));
+  --color-slate-950: hsl(var(--background));
+  --background-color-slate-700: hsl(var(--surface-elevated));
+  --text-color-slate-600: hsl(var(--muted-foreground));
+  --text-color-slate-700: hsl(var(--muted-foreground));
+  --text-color-slate-900: hsl(var(--primary-foreground));
+  --color-blue-200: hsl(var(--primary));
+  --text-color-blue-200: hsl(var(--link));
+  --color-blue-300: hsl(var(--primary));
+  --text-color-blue-300: hsl(var(--link));
+  --color-blue-400: hsl(var(--primary));
+  --text-color-blue-400: hsl(var(--link));
+  --color-blue-500: hsl(var(--primary));
+  --text-color-blue-500: hsl(var(--link));
+  --color-indigo-200: hsl(var(--primary));
+  --text-color-indigo-200: hsl(var(--link));
+  --color-indigo-300: hsl(var(--primary));
+  --text-color-indigo-300: hsl(var(--link));
+  --color-indigo-400: hsl(var(--primary));
+  --text-color-indigo-400: hsl(var(--link));
+  --color-indigo-500: hsl(var(--primary));
+  --text-color-indigo-500: hsl(var(--link));
+  --color-violet-200: hsl(var(--primary));
+  --text-color-violet-200: hsl(var(--link));
+  --color-violet-300: hsl(var(--primary));
+  --text-color-violet-300: hsl(var(--link));
+  --color-violet-400: hsl(var(--primary));
+  --text-color-violet-400: hsl(var(--link));
+  --color-violet-500: hsl(var(--primary));
+  --text-color-violet-500: hsl(var(--link));
+  --color-yellow-200: hsl(var(--primary));
+  --text-color-yellow-200: hsl(var(--link));
+  --color-yellow-300: hsl(var(--primary));
+  --text-color-yellow-300: hsl(var(--link));
+  --color-yellow-400: hsl(var(--primary));
+  --text-color-yellow-400: hsl(var(--link));
+  --color-yellow-500: hsl(var(--primary));
+  --text-color-yellow-500: hsl(var(--link));
+  --text-color-red-300: #c5000f;
+  --text-color-red-400: #c5000f;
+  --text-color-red-500: #c5000f;
+  --text-color-red-600: #c5000f;
+  --text-color-emerald-300: #00703a;
+  --text-color-emerald-400: #00703a;
+  --text-color-green-600: #00703a;
+  --text-color-amber-300: #855000;
+  --text-color-amber-400: #855000;
+  --text-color-orange-400: #a84300;
+  --text-color-rose-400: #c4004a;
+  --color-blue-600: hsl(var(--primary));
+  --color-blue-700: color-mix(in srgb, hsl(var(--primary)) 85%, black);
+  --color-indigo-600: hsl(var(--primary));
+  --color-indigo-700: color-mix(in srgb, hsl(var(--primary)) 85%, black);
+  --color-violet-600: hsl(var(--primary));
+  --color-violet-700: color-mix(in srgb, hsl(var(--primary)) 85%, black);
+  --color-yellow-600: hsl(var(--primary));
+  --color-yellow-700: color-mix(in srgb, hsl(var(--primary)) 85%, black);
+}
+
+/* Texto legible sobre botones de color sólido */
+.text-white:is(.bg-blue-500, .bg-blue-600, .bg-indigo-500, .bg-indigo-600, .bg-violet-500, .bg-violet-600, .bg-yellow-500),
+.text-white:is(.from-violet-600, .from-violet-500),
+:is(.from-violet-500, .from-violet-600) > .text-white {
+  color: hsl(var(--primary-foreground));
+}
+.text-white:is(.bg-red-500, .bg-red-600, .bg-green-500, .bg-emerald-500, .bg-emerald-600, .bg-cyan-600, .bg-amber-600, .bg-orange-600, .bg-rose-600) {
+  color: #fff;
+}
+
+html {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  letter-spacing: -0.016em;
+  overflow-x: clip; /* las barras de navegación van de borde a borde */
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Con una ventana abierta, la página de detrás no se desplaza */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
 
 /* ── Safe area insets (iPhone notch / Dynamic Island) ───────────
    viewport-fit=cover lets the app go edge-to-edge.
@@ -25,4 +192,10 @@
 /* Bottom padding for FABs / navigation bars */
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Fondo del mapa mientras cargan las imágenes */
+.leaflet-container.leaflet-container {
+  background: hsl(var(--background));
+  font-family: var(--font-app);
 }

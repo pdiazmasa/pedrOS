@@ -10,13 +10,13 @@ export default defineConfig({
     tailwindcss(),   // ← CRÍTICO: Tailwind CSS v4 vía plugin de Vite
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
+      includeAssets: ['logo.svg', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
       manifest: {
         name: 'pedrOS',
         short_name: 'pedrOS',
         description: 'Tu sistema operativo personal',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#ffffff',
+        background_color: '#ffffff',
         display: 'standalone',
         orientation: 'portrait-primary',
         scope: '/',
@@ -43,9 +43,16 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['push-sw.js'],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
+            urlPattern: ({ url }) => url.pathname.startsWith('/bible/'),
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'bible' },
+          },
+          {
+            // Todo menos las fotos: son privadas y no se guardan en el dispositivo.
+            urlPattern: ({ url }) => url.hostname.endsWith('.supabase.co') && !url.pathname.startsWith('/storage/'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'supabase-cache',

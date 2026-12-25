@@ -1,71 +1,53 @@
-
-import { useState, useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { supabase } from './supabaseClient'
-import Login from './Login'
-import Dashboard from './Dashboard'
-import Notes from './Notes'
-import Trellos from './Trellos'
-import Calendars from './Calendars'
-import Passwords from './Passwords'
-import Finanzas from './Finanzas'
+import { clearData } from './lib/useData'
+import TabBar from './components/TabBar'
+import Bible from './Bible'
 import Chronopath from './Chronopath'
-import Contacts from './Contacts'
-import Movies from './Movies'
+import Dashboard from './Dashboard'
+import Finanzas from './Finanzas'
 import Gym from './Gym'
-import { PedritoGlobalWrapper } from './PedritoUI'
-import './App.css'
+import Login from './Login'
+import More from './More'
+import Movies from './Movies'
+import ThemePage from './ThemePage'
+
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  return null
+}
 
 export default function App() {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [user, setUser] = useState(undefined) // undefined: todavía no se sabe
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setUser(session?.user ?? null)
-        setLoading(false)
-      }
-    )
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) clearData()
       setUser(session?.user ?? null)
-      setLoading(false)
     })
-
-    return () => subscription?.unsubscribe()
+    return () => subscription.unsubscribe()
   }, [])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center gap-4 text-white font-sans">
-        <p className="animate-pulse text-slate-500 text-sm">Cargando pedrOS...</p>
-        <div className="w-10 h-10 rounded-lg border-2 border-slate-600 border-t-blue-500 animate-spin" />
-      </div>
-    )
-  }
-
-  if (!user) {
-    return <Login />
-  }
+  if (user === undefined) return <div className="min-h-screen bg-background" />
+  if (!user) return <Login />
 
   return (
     <BrowserRouter>
+      <ScrollToTop />
+      <TabBar />
       <Routes>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/notas" element={<Notes />} />
-        <Route path="/trellos" element={<Trellos />} />
-        <Route path="/calendarios" element={<Calendars />} />
-        <Route path="/contraseñas" element={<Passwords />} />
+        <Route path="/salud" element={<Gym />} />
         <Route path="/finanzas" element={<Finanzas />} />
-        <Route path="/chronopath" element={<Chronopath />} />
-        <Route path="/contactos" element={<Contacts />} />
+        <Route path="/biblia" element={<Bible />} />
+        <Route path="/mas" element={<More />} />
         <Route path="/peliculas" element={<Movies />} />
-        <Route path="/gimnasio" element={<Gym />} />
+        <Route path="/viajes" element={<Chronopath />} />
+        <Route path="/tema" element={<ThemePage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-
-      <PedritoGlobalWrapper />
     </BrowserRouter>
   )
 }
