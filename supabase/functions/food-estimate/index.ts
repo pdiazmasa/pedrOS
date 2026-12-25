@@ -15,8 +15,10 @@ const json = (body: unknown, status = 200) =>
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const API = Deno.env.get('GEMINI_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/models'
-// Si el primero ha gastado su cupo gratuito, está saturado o tarda, se prueba el siguiente.
-const MODELS = [{ model: 'gemini-3.8-flash', seconds: 15 }, { model: 'gemini-3.5-flash-lite', seconds: 30 }]
+// Importa más acertar que ir rápido: se insiste con el modelo bueno y el sencillo queda de reserva.
+// En total, menos de los 150 s que Supabase deja a una función.
+const TRIES = ['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']
+const SECONDS = 45
 
 const PROMPT = `Eres nutricionista en España. Calcula las calorías y la proteína de lo que ha comido una persona, a partir de una foto, de una descripción o de las dos.
 - Si dice cantidades, úsalas. Si no, supón una ración normal de adulto; en la foto, calcula el tamaño comparando con el plato y los cubiertos.
@@ -33,7 +35,10 @@ async function ask(parts: Part[]) {
   const key = Deno.env.get('GEMINI_API_KEY')
   if (!key) return { code: 'no-key' }
   let status = 0
-  for (const { model, seconds } of MODELS) {
+  let spent = '' // modelo sin cupo: no tiene sentido insistir
+  for (const [i, model] of TRIES.entries()) {
+    if (model === spent) continue
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 2000))
     try {
       const response = await fetch(`${API}/${model}:generateContent`, {
         method: 'POST',
@@ -43,7 +48,7 @@ async function ask(parts: Part[]) {
           contents: [{ role: 'user', parts }],
           generationConfig: { responseMimeType: 'application/json' },
         }),
-        signal: AbortSignal.timeout(seconds * 1000),
+        signal: AbortSignal.timeout(SECONDS * 1000),
       })
       if (response.ok) {
         const body = await response.json()
@@ -54,6 +59,7 @@ async function ask(parts: Part[]) {
       status = response.status
       console.error('gemini', model, status, (await response.text()).slice(0, 300))
       if (status === 401 || status === 403) return { code: 'bad-key' }
+      if (status === 429) spent = model
     } catch (e) {
       status = 0
       console.error('gemini', model, (e as Error).message)
