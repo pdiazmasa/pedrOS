@@ -9,7 +9,8 @@ import MealSheet from './MealSheet'
 
 const EVENING = 20 // hora a partir de la que se propone completar con polvo
 
-function Meter({ label, value, target, unit }) {
+/** `reserved`: tramo final de la barra que se guarda para el polvo. */
+function Meter({ label, value, target, unit, reserved = 0, children }) {
   return (
     <div>
       <p className="flex items-baseline justify-between gap-2">
@@ -19,12 +20,23 @@ function Meter({ label, value, target, unit }) {
         </span>
       </p>
       {target > 0 && (
-        <span className="mt-2 block h-2 overflow-hidden rounded-full bg-border">
-          <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (value / target) * 100)}%` }} />
+        <span className="relative mt-2 block h-2 overflow-hidden rounded-full bg-border">
+          <span className="absolute inset-y-0 right-0 bg-primary/35 transition-[width] duration-500" style={{ width: `${Math.min(100, (reserved / target) * 100)}%` }} />
+          <span className="relative block h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.min(100, (value / target) * 100)}%` }} />
         </span>
       )}
+      {children && <p className="mt-2 text-sm text-muted-foreground">{children}</p>}
     </div>
   )
+}
+
+/** Lo que queda por comer, guardando sitio para el polvo de la noche. */
+function CaloriesLeft({ eaten, target, reserved }) {
+  const left = target.kcal - eaten - reserved
+  const amount = <span className="font-semibold text-foreground">{formatNumber(Math.abs(left), 0)} kcal</span>
+  if (left >= 0) return <>Te quedan {amount}{reserved > 0 && ` y ${reserved} para el polvo`}</>
+  const stillLosing = eaten + reserved < target.spend
+  return <>{reserved > 0 ? 'Con el polvo te pasas' : 'Te has pasado'} {amount}{stillLosing && ', pero sigues en déficit'}</>
 }
 
 /** Calorías y proteína del día. `weight`: el que acabas de apuntar o el último conocido. */
@@ -51,7 +63,10 @@ export default function FoodCard({ date, weight, goal }) {
   const add = (saved) => change((meals) => (meals.some((m) => m.id === saved.id) ? meals.map((m) => (m.id === saved.id ? saved : m)) : [...meals, saved]))
 
   const missing = target ? target.protein - eaten.protein : 0
-  const dose = date === toISO() && new Date().getHours() >= EVENING ? powderFor(data.meals, missing) : null
+  const isToday = date === toISO()
+  const powder = isToday ? powderFor(data.meals, missing) : null
+  const reserved = powder?.meal.kcal ?? 0
+  const dose = new Date().getHours() >= EVENING ? powder : null
   async function takeDose() {
     setSaving(true)
     setError('')
@@ -69,14 +84,13 @@ export default function FoodCard({ date, weight, goal }) {
     <section className={CARD}>
       <ErrorNote>{error}</ErrorNote>
       <div className="space-y-4">
-        <Meter label="Calorías" value={eaten.kcal} target={target?.kcal} unit="kcal" />
-        <Meter label="Proteína" value={eaten.protein} target={target?.protein} unit="g" />
+        <Meter label="Calorías" value={eaten.kcal} target={target?.kcal} unit="kcal" reserved={reserved}>
+          {isToday && target && <CaloriesLeft eaten={eaten.kcal} target={target} reserved={reserved} />}
+        </Meter>
+        <Meter label="Proteína" value={eaten.protein} target={target?.protein} unit="g">
+          {isToday && target && (missing >= 5 ? <>Te faltan <span className="font-semibold text-foreground">{missing} g</span></> : 'Completa')}
+        </Meter>
       </div>
-      {target && (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {missing >= 5 ? <>Te faltan <span className="font-semibold text-foreground">{missing} g</span> de proteína</> : 'Proteína completa'}
-        </p>
-      )}
       {!target && <p className="mt-3 text-sm text-muted-foreground">Apunta tu peso y te digo cuánto te toca.</p>}
       {today.length > 0 && (
         <ul className="mt-3 divide-y divide-border">

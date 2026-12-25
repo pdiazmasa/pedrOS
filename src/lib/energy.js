@@ -48,6 +48,7 @@ export function estimateSpend(weights, meals, date) {
 export function dailyTarget({ weight, spend }, goal) {
   const losing = !goal || weight > goal.weight
   return {
+    spend,
     kcal: Math.round((losing ? spend - DEFICIT : spend) / 50) * 50,
     protein: Math.round((weight * PROTEIN_PER_KG) / 10) * 10,
   }
