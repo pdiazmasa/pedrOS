@@ -4,7 +4,7 @@ import { DANGER, ErrorNote, FIELD, PRIMARY, QUIET, SAVE_ERROR, SECONDARY, Sheet 
 import { deleteMeal, estimateMeal, preparePhoto, saveMeal } from '../lib/food'
 import { formatNumber, parseNumber } from '../lib/numbers'
 
-const toForm = (meal) => ({ name: meal?.name ?? '', kcal: String(meal?.kcal ?? ''), protein: String(meal?.protein_g ?? ''), detail: meal?.detail ?? '' })
+const toForm = (meal) => ({ name: meal?.name ?? '', kcal: String(meal?.kcal ?? ''), protein: String(meal?.protein_g ?? ''), detail: meal?.detail ?? '', margin: meal?.margin })
 const whole = (text, max) => { const n = parseNumber(text); return n !== null && n >= 0 && n <= max ? Math.round(n) : null }
 
 /** Añadir una comida (foto, frase, habitual o a mano) o cambiar una ya apuntada (`meal`). */
@@ -29,7 +29,7 @@ export default function MealSheet({ date, meal, usual, onSaved, onDeleted, onClo
   }
 
   const calculate = (photo) => run('calc', async () => {
-    const previous = form && { name: form.name, kcal: whole(form.kcal, 10000), protein_g: whole(form.protein, 1000) }
+    const previous = form && { name: form.name, kcal: whole(form.kcal, 10000), protein_g: whole(form.protein, 1000), margin: form.margin }
     setForm(toForm(await estimateMeal({ image: photo, text, previous })))
     setText('')
     setBusy(null)

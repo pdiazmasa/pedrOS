@@ -52,7 +52,7 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 /** Prepara la foto para enviarla: pequeña y sin datos ocultos. */
 export const preparePhoto = async (file) => toBase64(await shrink(file, 1024))
 
-/** Devuelve { name, kcal, protein_g, detail } o lanza un error con el texto para enseñar. */
+/** Devuelve { name, kcal, protein_g, detail, margin } o lanza un error con el texto para enseñar. */
 export async function estimateMeal(request) {
   const { data, error } = await supabase.functions.invoke('food-estimate', { body: request })
   if (error) console.error('Cálculo:', error)
