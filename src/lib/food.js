@@ -26,6 +26,7 @@ export function powderFor(meals, missing) {
 const ERRORS = {
   'no-key': 'Falta poner la clave GEMINI_API_KEY en Supabase. Mientras tanto, apúntalo a mano.',
   'bad-key': 'Google no acepta la clave GEMINI_API_KEY. Revísala en Supabase.',
+  busy: 'Google está saturado. Prueba en unos minutos o apúntalo a mano.',
   quota: 'Se ha acabado el cupo gratuito por hoy. Apúntalo a mano.',
   'no-food': 'No veo comida. Prueba con otra foto o descríbelo.',
 }

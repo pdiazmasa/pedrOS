@@ -15,10 +15,12 @@ const json = (body: unknown, status = 200) =>
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const API = Deno.env.get('GEMINI_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/models'
-// Importa más acertar que ir rápido: se insiste con el modelo bueno y el sencillo queda de reserva.
-// En total, menos de los 150 s que Supabase deja a una función.
-const TRIES = ['gemini-3.8-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']
-const SECONDS = 45
+// Todos gratuitos, del mejor al más sencillo. Cuando Google satura uno, otro suele responder:
+// se prueban por orden y, si fallan todos, se vuelve a empezar tras una pausa.
+const MODELS = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+const SECONDS = 40 // lo que se espera a cada uno
+const LIMIT = 130 // en total: Supabase corta la función a los 150 s
+const PAUSE = Number(Deno.env.get('GEMINI_PAUSE') ?? 8)
 // Con una foto las calorías suelen quedarse cortas (aceite, salsas, raciones grandes).
 // Si no se dan pesos, se suma este margen. La proteína no se toca.
 const MARGIN = 1.1
@@ -35,41 +37,54 @@ Responde solo con un objeto JSON:
 
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
 
+async function callModel(model: string, key: string, parts: Part[], seconds: number) {
+  const response = await fetch(`${API}/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: PROMPT }] },
+      contents: [{ role: 'user', parts }],
+      generationConfig: { responseMimeType: 'application/json' },
+    }),
+    signal: AbortSignal.timeout(seconds * 1000),
+  })
+  const raw = await response.text()
+  if (!response.ok) {
+    console.error('gemini', model, response.status, raw.slice(0, 300))
+    return { status: response.status, badKey: response.status === 401 || /api.key/i.test(raw) }
+  }
+  const body = JSON.parse(raw)
+  const text = (body.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('')
+  return { answer: JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) }
+}
+
 async function ask(parts: Part[]) {
   const key = Deno.env.get('GEMINI_API_KEY')
   if (!key) return { code: 'no-key' }
-  let status = 0
-  let spent = '' // modelo sin cupo: no tiene sentido insistir
-  for (const [i, model] of TRIES.entries()) {
-    if (model === spent) continue
-    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 2000))
-    try {
-      const response = await fetch(`${API}/${model}:generateContent`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: PROMPT }] },
-          contents: [{ role: 'user', parts }],
-          generationConfig: { responseMimeType: 'application/json' },
-        }),
-        signal: AbortSignal.timeout(SECONDS * 1000),
-      })
-      if (response.ok) {
-        const body = await response.json()
-        const text = (body.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('')
-        const answer = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
-        return { answer }
+  const started = Date.now()
+  const left = () => LIMIT - (Date.now() - started) / 1000
+  let models = MODELS
+  let quota = 0
+
+  while (models.length) {
+    for (const model of models) {
+      if (left() < 5) return { code: 'busy' }
+      try {
+        const { answer, status, badKey } = await callModel(model, key, parts, Math.min(SECONDS, left()))
+        if (answer) return { answer }
+        if (badKey) return { code: 'bad-key' }
+        // Sin cupo o no disponible para esta cuenta: insistir no sirve. Los 5xx son pasajeros.
+        if (status! < 500) {
+          models = models.filter((m) => m !== model)
+          if (status === 429) quota++
+        }
+      } catch (e) {
+        console.error('gemini', model, (e as Error).message)
       }
-      status = response.status
-      console.error('gemini', model, status, (await response.text()).slice(0, 300))
-      if (status === 401 || status === 403) return { code: 'bad-key' }
-      if (status === 429) spent = model
-    } catch (e) {
-      status = 0
-      console.error('gemini', model, (e as Error).message)
     }
+    if (models.length) await new Promise((resolve) => setTimeout(resolve, PAUSE * 1000))
   }
-  return { code: status === 429 ? 'quota' : 'failed' }
+  return { code: quota ? 'quota' : 'failed' }
 }
 
 const whole = (value: unknown, max: number) => {
