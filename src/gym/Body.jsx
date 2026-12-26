@@ -4,7 +4,7 @@ import { Bar, BarChart, ReferenceLine, ResponsiveContainer, XAxis } from 'rechar
 import TrendChart from '../components/TrendChart'
 import { CARD, QUIET, Segmented } from '../components/ui'
 import { addDays, fromISO, toISO } from '../lib/dates'
-import { estimateSpend, totals } from '../lib/energy'
+import { estimateSpend, totals, unknown } from '../lib/energy'
 import { loadFood } from '../lib/food'
 import { formatNumber } from '../lib/numbers'
 import { loadGoal, projectWeight } from '../lib/goal'
@@ -98,7 +98,7 @@ function WeekCard({ date = toISO() }) {
     const iso = addDays(monday, i)
     const meals = data.meals.filter((m) => m.log_date === iso)
     // El día de hoy aún no ha terminado: no cuenta.
-    return { iso, label, balance: meals.length && iso !== date ? totals(meals).kcal - energy.spend : null }
+    return { iso, label, balance: meals.length && !meals.some(unknown) && iso !== date ? totals(meals).kcal - energy.spend : null }
   })
   const known = week.filter((d) => d.balance !== null)
   if (!known.length) return null

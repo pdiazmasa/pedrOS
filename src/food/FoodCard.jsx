@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Check } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Check, CircleAlert } from 'lucide-react'
 import { CARD, ErrorNote, LoadError, PRIMARY, SAVE_ERROR, SECONDARY } from '../components/ui'
 import { toISO } from '../lib/dates'
-import { dailyTarget, estimateSpend, totals } from '../lib/energy'
+import { dailyTarget, estimateSpend, totals, unknown } from '../lib/energy'
 import { loadFood, powderFor, saveMeal, usualMeals } from '../lib/food'
 import { formatNumber } from '../lib/numbers'
 import { useData } from '../lib/useData'
@@ -41,7 +41,7 @@ export default function FoodCard({ date, weight, goal }) {
   const { data, setData, reload, failed } = useData(`food-${date}`, load)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [open, setOpen] = useState(null) // 'new' o la comida que se cambia
+  const [open, setOpen] = useState(null) // 'new' o el id de la comida que se cambia
 
   const target = useMemo(() => {
     if (!data) return null
@@ -51,16 +51,27 @@ export default function FoodCard({ date, weight, goal }) {
     return energy && dailyTarget(energy, goal)
   }, [data, date, weight, goal])
 
+  // Mientras el servidor calcula, se mira cada poco; también al volver a la app.
+  const waiting = data?.meals.some((m) => m.status === 'pending') ?? false
+  useEffect(() => {
+    if (!waiting) return undefined
+    const check = () => { if (!document.hidden) reload() }
+    const timer = setInterval(check, 4000)
+    document.addEventListener('visibilitychange', check)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check) }
+  }, [waiting, reload])
+
   if (!data) return <LoadError failed={failed} onRetry={reload} />
   const today = data.meals.filter((m) => m.log_date === date)
   const eaten = totals(today)
+  const editing = today.find((m) => m.id === open) ?? null
   const change = (update) => { setData((d) => ({ ...d, meals: update(d.meals) })); setOpen(null) }
 
   const add = (saved) => change((meals) => (meals.some((m) => m.id === saved.id) ? meals.map((m) => (m.id === saved.id ? saved : m)) : [...meals, saved]))
 
   const missing = target ? target.protein - eaten.protein : 0
   const isToday = date === toISO()
-  const powder = isToday ? powderFor(data.meals, missing) : null
+  const powder = isToday && !today.some(unknown) ? powderFor(data.meals, missing) : null
   const reserved = powder?.meal.kcal ?? 0
   const dose = new Date().getHours() >= EVENING ? powder : null
   async function takeDose() {
@@ -88,9 +99,11 @@ export default function FoodCard({ date, weight, goal }) {
         <ul className="mt-3 divide-y divide-border">
           {today.map((meal) => (
             <li key={meal.id}>
-              <button type="button" onClick={() => setOpen(meal)} className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-sm">
+              <button type="button" onClick={() => setOpen(meal.id)} className="flex min-h-11 w-full items-center gap-3 py-2 text-left text-sm">
                 <span className="min-w-0 flex-1 truncate">{meal.name}</span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">{formatNumber(meal.kcal, 0)}</span>
+                {meal.status === 'pending' && <span className="shrink-0 animate-pulse text-muted-foreground">Calculando…</span>}
+                {meal.status === 'failed' && <CircleAlert aria-label="Sin calcular" className="h-5 w-5 shrink-0 text-red-500" />}
+                {meal.status === 'done' && <span className="shrink-0 tabular-nums text-muted-foreground">{formatNumber(meal.kcal, 0)}</span>}
               </button>
             </li>
           ))}
@@ -100,10 +113,11 @@ export default function FoodCard({ date, weight, goal }) {
         <button type="button" onClick={() => setOpen('new')} className={`flex-1 ${PRIMARY}`}>He comido</button>
         {dose && <button type="button" disabled={saving} onClick={takeDose} className={`flex-1 ${SECONDARY}`}>{dose.grams} g de polvo</button>}
       </div>
-      {open && (
+      {open && (open === 'new' || editing) && (
         <MealSheet
+          key={editing ? `${editing.id}-${editing.status}` : 'new'}
           date={date}
-          meal={open === 'new' ? null : open}
+          meal={editing}
           usual={usualMeals(data.meals)}
           onSaved={add}
           onDeleted={(id) => change((meals) => meals.filter((m) => m.id !== id))}

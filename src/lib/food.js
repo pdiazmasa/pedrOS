@@ -24,27 +24,30 @@ export function powderFor(meals, missing) {
 }
 
 const ERRORS = {
-  'no-key': 'Falta poner la clave GEMINI_API_KEY en Supabase. Mientras tanto, apúntalo a mano.',
+  'no-key': 'Falta poner la clave GEMINI_API_KEY en Supabase.',
   'bad-key': 'Google no acepta la clave GEMINI_API_KEY. Revísala en Supabase.',
-  busy: 'Google está saturado. Prueba en unos minutos o apúntalo a mano.',
-  quota: 'Se ha acabado el cupo gratuito por hoy. Apúntalo a mano.',
-  'no-food': 'No veo comida. Prueba con otra foto o descríbelo.',
+  'no-food': 'No veo comida. Apúntalo a mano.',
+  failed: 'Google no ha contestado. Apúntalo a mano.',
 }
+export const mealError = (meal) => (meal.status === 'failed' ? ERRORS[meal.error] ?? ERRORS.failed : '')
+
+const FIELDS = 'id, log_date, name, kcal, protein_g, status, detail, error'
 
 /** Comidas y pesos de los últimos 60 días hasta `date`. */
 export async function loadFood(date) {
   const from = addDays(date, -60)
   const [meals, weights] = await Promise.all([
-    fetchAll(() => supabase.from('meals').select('id, log_date, name, kcal, protein_g').gte('log_date', from).lte('log_date', date).order('created_at').order('id')),
+    fetchAll(() => supabase.from('meals').select(FIELDS).gte('log_date', from).lte('log_date', date).order('created_at').order('id')),
     unwrap(supabase.from('daily_log').select('log_date, weight_kg').not('weight_kg', 'is', null).gte('log_date', from).lte('log_date', date).order('log_date')),
   ])
   return { meals, weights: weights.map((w) => ({ date: w.log_date, weight: Number(w.weight_kg) })) }
 }
 
 export async function saveMeal({ id, log_date, name, kcal, protein_g }) {
-  const row = { log_date, name, kcal, protein_g }
+  // Lo que guardas a mano manda sobre un cálculo que siguiera en marcha.
+  const row = { log_date, name, kcal, protein_g, status: 'done', error: null, detail: '', margin: 1 }
   const query = id ? supabase.from('meals').update(row).eq('id', id) : supabase.from('meals').insert({ user_id: await userId(), ...row })
-  return unwrap(query.select('id, log_date, name, kcal, protein_g').single())
+  return unwrap(query.select(FIELDS).single())
 }
 
 export const deleteMeal = (id) => unwrap(supabase.from('meals').delete().eq('id', id))
@@ -52,8 +55,8 @@ export const deleteMeal = (id) => unwrap(supabase.from('meals').delete().eq('id'
 /** Un cazo de proteína en polvo y lo que más repites, con los últimos valores que guardaste. */
 export function usualMeals(meals) {
   const byName = new Map()
-  for (const { name, kcal, protein_g } of meals) {
-    if (name === POWDER) continue
+  for (const { name, kcal, protein_g, status } of meals) {
+    if (name === POWDER || status !== 'done') continue
     const key = name.toLowerCase()
     byName.set(key, { name, kcal, protein_g, count: (byName.get(key)?.count ?? 0) + 1 })
   }
@@ -71,10 +74,13 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 /** Prepara la foto para enviarla: pequeña y sin datos ocultos. */
 export const preparePhoto = async (file) => toBase64(await shrink(file, 1024))
 
-/** Devuelve { name, kcal, protein_g, detail, margin } o lanza un error con el texto para enseñar. */
-export async function estimateMeal(request) {
+/**
+ * Pide el cálculo y devuelve la comida enseguida, en estado `pending`: el servidor la completa solo.
+ * `request`: { log_date, image?, text? } para una nueva o { meal_id, text } para corregir.
+ */
+export async function requestMeal(request) {
   const { data, error } = await supabase.functions.invoke('food-estimate', { body: request })
   if (error) console.error('Cálculo:', error)
-  if (error || data.code) throw new Error(ERRORS[data?.code] ?? 'No se ha podido calcular. Inténtalo de nuevo o apúntalo a mano.')
-  return data
+  if (!data?.meal) throw new Error(ERRORS[data?.code] ?? 'No se ha podido enviar. Revisa la conexión.')
+  return data.meal
 }

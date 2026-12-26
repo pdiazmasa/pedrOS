@@ -1,7 +1,9 @@
 // Calcula calorías y proteína de una comida a partir de una foto, una frase o las dos.
-//   { image?: base64 JPEG, text?: string, previous?: { name, kcal, protein_g, margin } }
-//   → { name, kcal, protein_g, detail, margin }
-// Secreto necesario: GEMINI_API_KEY. La foto no se guarda.
+//   { log_date, image?: base64 JPEG, text? }   Comida nueva.
+//   { meal_id, text }                          Corrige una comida ya calculada.
+//   { action: "retry" }                        El cron repite lo pendiente (x-cron-secret).
+// Contesta enseguida con { meal } en estado `pending` y sigue calculando por detrás: se puede cerrar la app.
+// Secreto necesario: GEMINI_API_KEY. La foto se borra al terminar (disparador meals_drop_photo).
 // Para cambiar de proveedor basta con reescribir `ask`.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -19,11 +21,14 @@ const API = Deno.env.get('GEMINI_URL') ?? 'https://generativelanguage.googleapis
 // se prueban por orden y, si fallan todos, se vuelve a empezar tras una pausa.
 const MODELS = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 const SECONDS = 40 // lo que se espera a cada uno
-const LIMIT = 130 // en total: Supabase corta la función a los 150 s
+const LIMIT = 120 // en total: Supabase corta la función a los 150 s
 const PAUSE = Number(Deno.env.get('GEMINI_PAUSE') ?? 8)
 // Con una foto las calorías suelen quedarse cortas (aceite, salsas, raciones grandes).
 // Si no se dan pesos, se suma este margen. La proteína no se toca.
 const MARGIN = 1.1
+const MARGIN_NOTE = 'Incluye un 10 % de margen.'
+const GIVE_UP = 24 * 3600000 // se reintenta durante un día
+const COLUMNS = 'id, log_date, name, kcal, protein_g, status, detail, error'
 const HAS_WEIGHT = /\d\s*(g|gr|grs|gramos?|kg|ml|cl)\b/i
 
 const PROMPT = `Eres nutricionista en España. Calcula las calorías y la proteína de lo que ha comido una persona, a partir de una foto, de una descripción o de las dos.
@@ -92,43 +97,105 @@ const whole = (value: unknown, max: number) => {
   return Number.isFinite(n) && n >= 0 && n <= max ? n : null
 }
 
+// deno-lint-ignore no-explicit-any
+type Row = Record<string, any>
+const inMinutes = (n: number) => new Date(Date.now() + n * 60000).toISOString()
+
+/** Calcula una comida pendiente y guarda el resultado, salvo que mientras tanto la hayas cambiado o borrado. */
+async function work(id: string, attempts: number) {
+  // Se reserva: si otra llamada se ha adelantado, no hace nada.
+  const { data: meal, error } = await admin.from('meals')
+    .update({ attempts: attempts + 1, next_try_at: inMinutes(4) })
+    .eq('id', id).eq('status', 'pending').eq('attempts', attempts).select('*').maybeSingle()
+  if (error) throw error
+  if (!meal) return
+  const mine = attempts + 1
+  const finish = async (values: Row) => {
+    const { error } = await admin.from('meals').update(values).eq('id', id).eq('status', 'pending').eq('attempts', mine)
+    if (error) throw error
+  }
+
+  const { data: photo, error: photoError } = await admin.from('meal_photos').select('data').eq('meal_id', id).maybeSingle()
+  if (photoError) throw photoError
+  const note = meal.note ?? ''
+  const parts: Part[] = []
+  if (photo) parts.push({ inlineData: { mimeType: 'image/jpeg', data: photo.data } })
+  if (meal.kcal > 0) {
+    // Es una corrección. Se le devuelve su cálculo sin el margen, para no sumarlo dos veces.
+    const kcal = Math.round(meal.kcal / Number(meal.margin))
+    parts.push({ text: `Cálculo anterior: ${JSON.stringify({ name: meal.name, kcal, protein_g: meal.protein_g, detail: meal.detail.replace(MARGIN_NOTE, '') })}` })
+  }
+  parts.push({ text: note ? `La persona dice: «${note}»` : 'Solo hay foto.' })
+
+  const { answer, code } = await ask(parts)
+  if (answer?.food === false) return finish({ status: 'failed', error: 'no-food' })
+  // En una corrección sin foto se conserva el margen que ya tenía, salvo que ahora dé pesos.
+  const margin = HAS_WEIGHT.test(note) ? 1 : photo ? MARGIN : Number(meal.margin)
+  const kcal = answer && whole(answer.kcal * margin, 10000)
+  const protein = answer && whole(answer.protein_g, 1000)
+  if (answer && kcal !== null && protein !== null) {
+    return finish({
+      status: 'done', error: null, note: null, next_try_at: null, margin,
+      name: String(answer.name || 'Comida').slice(0, 80), kcal, protein_g: protein,
+      detail: [String(answer.detail ?? '').slice(0, 200), margin > 1 && MARGIN_NOTE].filter(Boolean).join(' · '),
+    })
+  }
+  if (code === 'no-key' || code === 'bad-key') return finish({ status: 'failed', error: code })
+  if (Date.now() - Date.parse(meal.requested_at) > GIVE_UP) return finish({ status: 'failed', error: 'failed' })
+  // 5, 10, 20, 40 y luego cada 60 minutos.
+  return finish({ next_try_at: inMinutes(Math.min(60, 5 * 2 ** attempts)) })
+}
+
+/** Sigue trabajando después de contestar. */
+function background(task: Promise<unknown>) {
+  const safe = task.catch((e) => console.error('food-estimate', e))
+  // deno-lint-ignore no-explicit-any
+  ;(globalThis as any).EdgeRuntime?.waitUntil(safe)
+}
+
+async function retry() {
+  const { data, error } = await admin.from('meals').select('id, attempts').eq('status', 'pending').lte('next_try_at', new Date().toISOString()).order('next_try_at').limit(5)
+  if (error) throw error
+  for (const meal of data) background(work(meal.id, meal.attempts))
+  return data.length
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
+    const { action, image, text, log_date, meal_id } = await req.json().catch(() => ({}))
+    if (action === 'retry') {
+      const { data: config } = await admin.from('push_config').select('cron_secret').eq('id', 1).single()
+      if (!config || req.headers.get('x-cron-secret') !== config.cron_secret) return json({ code: 'auth' }, 401)
+      return json({ retried: await retry() })
+    }
+
     const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '')
     const { data, error } = await admin.auth.getUser(token)
     if (error || !data.user) return json({ code: 'auth' }, 401)
+    if (!Deno.env.get('GEMINI_API_KEY')) return json({ code: 'no-key' })
 
-    const { image, text, previous } = await req.json().catch(() => ({}))
     const note = typeof text === 'string' ? text.trim().slice(0, 500) : ''
-    const photo = typeof image === 'string' && image ? image : null
+    const photo = typeof image === 'string' && image && !meal_id ? image : null
     if (!photo && !note) return json({ code: 'empty' }, 400)
     if (photo && photo.length > 3_000_000) return json({ code: 'too-big' }, 413)
 
-    const parts: Part[] = []
-    if (photo) parts.push({ inlineData: { mimeType: 'image/jpeg', data: photo } })
-    if (previous) {
-      // Se le devuelve su cálculo sin el margen, para no sumarlo dos veces.
-      const kcal = Math.round(Number(previous.kcal) / (previous.margin === MARGIN ? MARGIN : 1))
-      parts.push({ text: `Cálculo anterior: ${JSON.stringify({ name: String(previous.name ?? '').slice(0, 80), kcal, protein_g: previous.protein_g })}` })
+    const user = data.user.id
+    const request = { status: 'pending', error: null, note, attempts: 0, requested_at: new Date().toISOString(), next_try_at: inMinutes(4) }
+    const query = meal_id
+      ? admin.from('meals').update(request).eq('id', meal_id).eq('user_id', user)
+      : admin.from('meals').insert({ ...request, user_id: user, log_date, name: note.slice(0, 80) || 'Foto', kcal: 0, protein_g: 0 })
+    const { data: meal, error: mealError } = await query.select(COLUMNS).single()
+    if (mealError) throw mealError
+    if (photo) {
+      const { error } = await admin.from('meal_photos').insert({ meal_id: meal.id, data: photo })
+      if (error) {
+        await admin.from('meals').delete().eq('id', meal.id)
+        throw error
+      }
     }
-    parts.push({ text: note ? `La persona dice: «${note}»` : 'Solo hay foto.' })
-
-    const { answer, code } = await ask(parts)
-    // Con estado 200 para que la app pueda leer el motivo.
-    if (code) return json({ code })
-    if (answer.food === false) return json({ code: 'no-food' })
-    const margin = photo && !HAS_WEIGHT.test(note) ? MARGIN : 1
-    const kcal = whole(answer.kcal * margin, 10000)
-    const protein = whole(answer.protein_g, 1000)
-    if (kcal === null || protein === null) return json({ code: 'failed' })
-    return json({
-      name: String(answer.name || 'Comida').slice(0, 80),
-      kcal,
-      protein_g: protein,
-      detail: [String(answer.detail ?? '').slice(0, 200), margin > 1 && 'Incluye un 10 % de margen.'].filter(Boolean).join(' · '),
-      margin,
-    })
+    background(work(meal.id, 0))
+    return json({ meal })
   } catch (e) {
     console.error('food-estimate', e)
     return json({ code: 'failed' }, 500)

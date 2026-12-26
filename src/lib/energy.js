@@ -13,6 +13,9 @@ const dayNumber = (iso) => Math.round(fromISO(iso) / 86400000)
 
 export const totals = (meals) => meals.reduce((sum, m) => ({ kcal: sum.kcal + m.kcal, protein: sum.protein + m.protein_g }), { kcal: 0, protein: 0 })
 
+/** Aún sin calcular: ese día no se sabe cuánto has comido. */
+export const unknown = (meal) => meal.status !== 'done' && !meal.kcal
+
 /**
  * Empieza con la fórmula y, cuando hay al menos 14 días apuntados y pesos suficientes,
  * la corrige con lo que has comido y cómo ha cambiado tu peso. `weights`: [{ date, weight }] por fecha.
@@ -27,8 +30,9 @@ export function estimateSpend(weights, meals, date) {
   const formula = weight * PER_KG
   const result = { weight, spend: Math.round(formula / 10) * 10, measured: false }
 
+  const incomplete = new Set(meals.filter(unknown).map((m) => m.log_date))
   const byDay = new Map()
-  for (const m of meals) if (m.log_date >= from && m.log_date < date) byDay.set(m.log_date, (byDay.get(m.log_date) ?? 0) + m.kcal)
+  for (const m of meals) if (m.log_date >= from && m.log_date < date && !incomplete.has(m.log_date)) byDay.set(m.log_date, (byDay.get(m.log_date) ?? 0) + m.kcal)
   // Un día con menos de la mitad de lo que gastas casi seguro que está a medio apuntar.
   const full = [...byDay.values()].filter((kcal) => kcal >= formula / 2)
   if (full.length < MIN_DAYS || recent.length < 7) return result
