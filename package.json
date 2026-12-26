@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@supabase/supabase-js": "^2.99.1",
+    "chess.js": "^1.4.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.96.0",
     "react": "^19.2.4",

@@ -21,6 +21,8 @@
   --danger: #c5000f;
   --success: #00703a;
   --map-land: #d2d2d7;
+  --board-light: #eef1f5;
+  --board-dark: #9fb3c8;
   --chart-tint: black; /* oscurece los colores de las gráficas para que se vean sobre claro */
   color-scheme: light;
 }
@@ -37,12 +39,15 @@
   --danger: #ff6961;
   --success: #30d158;
   --map-land: #48484a;
+  --board-light: #c3ccd6;
+  --board-dark: #6f8296;
   --chart-tint: white;
   color-scheme: dark;
 }
 
 @theme inline {
   --animate-appear: appear 0.5s ease-out;
+  --animate-shake: shake 0.3s ease-out;
   --animate-beat: beat 2.4s ease-out infinite;
   --font-sans: var(--font-app);
 
@@ -218,6 +223,7 @@ html:has(dialog[open]) {
 }
 
 @keyframes appear { from { opacity: 0 } }
+@keyframes shake { 25% { transform: translateX(-6px) } 75% { transform: translateX(6px) } }
 @keyframes beat {
   from { transform: scale(1); opacity: 0.5 }
   70%, to { transform: scale(3.4); opacity: 0 }

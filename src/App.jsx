@@ -6,6 +6,7 @@ import { clearData } from './lib/useData'
 import TabBar from './components/TabBar'
 import Bible from './Bible'
 import Books from './Books'
+import Chess from './Chess'
 import Chronopath from './Chronopath'
 import Dashboard from './Dashboard'
 import Finanzas from './Finanzas'
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/salud" element={<Gym />} />
         <Route path="/finanzas" element={<Lock title="Finanzas"><Finanzas /></Lock>} />
         <Route path="/biblia" element={<Bible />} />
+        <Route path="/ajedrez" element={<Chess />} />
         <Route path="/mas" element={<More />} />
         <Route path="/peliculas" element={<Movies />} />
         <Route path="/libros" element={<Books />} />

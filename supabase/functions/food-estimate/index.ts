@@ -17,12 +17,10 @@ const json = (body: unknown, status = 200) =>
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const API = Deno.env.get('GEMINI_URL') ?? 'https://generativelanguage.googleapis.com/v1beta/models'
-// Todos gratuitos, del mejor al más sencillo. Cuando Google satura uno, otro suele responder:
-// se prueban por orden y, si fallan todos, se vuelve a empezar tras una pausa.
+// Todos gratuitos, del mejor al más sencillo. Cuando Google satura uno, otro suele responder.
 const MODELS = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
-const SECONDS = 40 // lo que se espera a cada uno
-const LIMIT = 120 // en total: Supabase corta la función a los 150 s
-const PAUSE = Number(Deno.env.get('GEMINI_PAUSE') ?? 8)
+const STAGGER = Number(Deno.env.get('GEMINI_STAGGER') ?? 20) // s que se da a uno antes de lanzar también el siguiente
+const LIMIT = Number(Deno.env.get('GEMINI_LIMIT') ?? 125) // s en total: Supabase corta la función a los 150
 // Con una foto las calorías suelen quedarse cortas (aceite, salsas, raciones grandes).
 // Si no se dan pesos, se suma este margen. La proteína no se toca.
 const MARGIN = 1.1
@@ -40,6 +38,8 @@ const PROMPT = `Eres nutricionista en España. Calcula las calorías y la prote�
 Responde solo con un objeto JSON:
 {"food": true si hay comida o bebida y si no false, "name": nombre corto en español (máximo 40 caracteres), "kcal": entero, "protein_g": entero, "detail": cantidades que has supuesto, en una línea (máximo 120 caracteres)}`
 
+// deno-lint-ignore no-explicit-any
+type Row = Record<string, any>
 type Part = { text: string } | { inlineData: { mimeType: string; data: string } }
 
 async function callModel(model: string, key: string, parts: Part[], seconds: number) {
@@ -63,33 +63,40 @@ async function callModel(model: string, key: string, parts: Part[], seconds: num
   return { answer: JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) }
 }
 
-async function ask(parts: Part[]) {
+/**
+ * Empieza con el mejor modelo. Si falla o tarda, lanza el siguiente sin cortar los anteriores,
+ * y se queda con la primera respuesta que llegue.
+ */
+async function ask(parts: Part[]): Promise<{ answer?: Row; code?: string }> {
   const key = Deno.env.get('GEMINI_API_KEY')
   if (!key) return { code: 'no-key' }
-  const started = Date.now()
-  const left = () => LIMIT - (Date.now() - started) / 1000
-  let models = MODELS
-  let quota = 0
-
-  while (models.length) {
-    for (const model of models) {
-      if (left() < 5) return { code: 'busy' }
-      try {
-        const { answer, status, badKey } = await callModel(model, key, parts, Math.min(SECONDS, left()))
-        if (answer) return { answer }
-        if (badKey) return { code: 'bad-key' }
-        // Sin cupo o no disponible para esta cuenta: insistir no sirve. Los 5xx son pasajeros.
-        if (status! < 500) {
-          models = models.filter((m) => m !== model)
-          if (status === 429) quota++
-        }
-      } catch (e) {
-        console.error('gemini', model, (e as Error).message)
+  const ends = Date.now() + LIMIT * 1000
+  return await new Promise((resolve) => {
+    let next = 0
+    let running = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = (result: { answer?: Row; code?: string }) => { clearTimeout(timer); resolve(result) }
+    const launch = () => {
+      clearTimeout(timer)
+      const left = (ends - Date.now()) / 1000
+      if (next === MODELS.length || left < 5) {
+        if (!running) stop({ code: 'busy' })
+        return
       }
+      const model = MODELS[next++]
+      running++
+      timer = setTimeout(launch, STAGGER * 1000)
+      callModel(model, key, parts, left)
+        .catch((e) => { console.error('gemini', model, (e as Error).message); return {} as Awaited<ReturnType<typeof callModel>> })
+        .then(({ answer, badKey }) => {
+          running--
+          if (answer) stop({ answer })
+          else if (badKey) stop({ code: 'bad-key' })
+          else launch()
+        })
     }
-    if (models.length) await new Promise((resolve) => setTimeout(resolve, PAUSE * 1000))
-  }
-  return { code: quota ? 'quota' : 'failed' }
+    launch()
+  })
 }
 
 const whole = (value: unknown, max: number) => {
@@ -97,8 +104,6 @@ const whole = (value: unknown, max: number) => {
   return Number.isFinite(n) && n >= 0 && n <= max ? n : null
 }
 
-// deno-lint-ignore no-explicit-any
-type Row = Record<string, any>
 const inMinutes = (n: number) => new Date(Date.now() + n * 60000).toISOString()
 
 /** Calcula una comida pendiente y guarda el resultado, salvo que mientras tanto la hayas cambiado o borrado. */

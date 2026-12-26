@@ -6,6 +6,7 @@ import { CARD, ErrorNote, FIELD, LoadError, Page, PRIMARY, SAVE_ERROR, SECONDARY
 import FoodCard from './food/FoodCard'
 import { nextRoutine, routineLabel } from './gym/exercises'
 import { getReading, loadDone, nextUnread } from './lib/bible'
+import { getLesson, lessonFor, loadLessons } from './lib/chess'
 import { addDays, formatDay, fromISO, isISO, toISO } from './lib/dates'
 import { daysBetween, loadGoal } from './lib/goal'
 import { deleteSession, loadDay, saveDay, saveSession } from './lib/health'
@@ -127,6 +128,7 @@ export default function Dashboard() {
   const load = useCallback(() => loadDay(date), [date])
   const { data, setData, reload, failed } = useData(`day-${date}`, load)
   const bible = useData('bible', loadDone)
+  const chess = useData('chess', loadLessons)
   const goal = useData('goal', loadGoal).data?.goal
   const [error, setError] = useState('')
 
@@ -152,6 +154,8 @@ export default function Dashboard() {
   const done = bible.data
   const readToday = done && [...done].findLast(([id, on]) => on === today && getReading(id))?.[0]
   const reading = done && getReading(readToday ?? nextUnread(done))
+
+  const lesson = chess.data && lessonFor(chess.data, today)
 
   return (
     <Page>
@@ -195,6 +199,13 @@ export default function Dashboard() {
             <span className="min-w-0 flex-1 truncate font-semibold">{reading.place}</span>
             <span className="text-sm text-muted-foreground">{reading.minutes} min</span>
             {readToday ? <Done /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
+          </Link>
+        )}
+        {date === today && lesson && (
+          <Link to="/ajedrez" className={ROW}>
+            <span className="min-w-0 flex-1 truncate font-semibold">{getLesson(lesson).title}</span>
+            <span className="text-sm text-muted-foreground">Ajedrez</span>
+            {chess.data.has(lesson) ? <Done /> : <ChevronRight className="h-5 w-5 text-muted-foreground" />}
           </Link>
         )}
       </div>

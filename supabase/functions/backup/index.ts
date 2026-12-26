@@ -10,7 +10,7 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
 const KEEP = 8
 // Todo lo tuyo. Fuera quedan las claves (push_config, finance_settings) y los dispositivos.
 const TABLES = [
-  'bible_readings', 'books', 'chronopath_data', 'daily_log', 'finance_investments', 'finance_movements', 'finance_subscriptions', 'finance_trades',
+  'bible_readings', 'books', 'chess_lessons', 'chronopath_data', 'daily_log', 'finance_investments', 'finance_movements', 'finance_subscriptions', 'finance_trades',
   'gym_routines', 'gym_sessions', 'gym_sets', 'meals', 'media_items',
   // De versiones anteriores
   'calendars', 'events', 'finance_category_rules', 'finance_history', 'finance_transactions', 'gym_logs', 'notes', 'trellos_boards', 'trellos_cards', 'trellos_columns',
@@ -23,7 +23,7 @@ async function dump(user: string) {
     const all: unknown[] = []
     for (let from = 0; ; from += 1000) {
       // Sin un orden fijo, las páginas podrían repetir o saltarse filas.
-      const order = name === 'daily_log' ? 'log_date' : name === 'bible_readings' ? 'reading_id' : name === 'gym_routines' ? 'routine' : name === 'finance_trades' ? 'external_id' : 'id'
+      const order = name === 'daily_log' ? 'log_date' : name === 'bible_readings' ? 'reading_id' : name === 'chess_lessons' ? 'lesson' : name === 'gym_routines' ? 'routine' : name === 'finance_trades' ? 'external_id' : 'id'
       const { data, error } = await admin.from(name).select('*').eq('user_id', user).order(order).range(from, from + 999)
       if (error && MISSING.includes(error.code)) break
       if (error) throw new Error(`${name}: ${error.message}`)
