@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Camera } from 'lucide-react'
+import { PersonStanding } from 'lucide-react'
 import { deletePhoto, photoUrls, savePhoto } from '../lib/photos'
 import { DANGER, ErrorNote, SAVE_ERROR, SECONDARY, Sheet } from './ui'
 
@@ -35,13 +35,13 @@ export default function PhotoButton({ date, path, onSaved, onError }) {
 
   return (
     <>
-      <button type="button" disabled={busy} onClick={path ? view : () => input.current.click()} aria-label={path ? 'Ver foto' : 'Añadir foto'} className={`rounded-full p-3 text-link transition-colors hover:bg-link/5 ${busy ? 'animate-pulse' : ''}`}>
-        <Camera className="h-6 w-6" strokeWidth={1.75} fill={path ? 'currentColor' : 'none'} fillOpacity={0.25} />
+      <button type="button" disabled={busy} onClick={path ? view : () => input.current.click()} aria-label={path ? 'Ver foto del cuerpo' : 'Añadir foto del cuerpo'} className={`rounded-full p-3 text-link transition-colors hover:bg-link/5 ${busy ? 'animate-pulse' : ''}`}>
+        <PersonStanding className="h-6 w-6" strokeWidth={1.75} fill={path ? 'currentColor' : 'none'} fillOpacity={0.25} />
       </button>
       {/* Con estos tipos, el iPhone convierte sus fotos HEIC a JPEG. */}
-      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Foto" onChange={handleFile} className="hidden" />
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Foto del cuerpo" onChange={handleFile} className="hidden" />
       {url && (
-        <Sheet title="Foto" onClose={() => setUrl(null)}>
+        <Sheet title="Foto del cuerpo" onClose={() => setUrl(null)}>
           <ErrorNote>{error}</ErrorNote>
           <img src={url} alt="" className="mx-auto max-h-[60dvh] rounded-lg" />
           <div className="mt-4 grid grid-cols-2 gap-2">
