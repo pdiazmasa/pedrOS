@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { supabase } from './supabaseClient'
+import { forgetLock } from './lib/lock'
 import { clearData } from './lib/useData'
 import TabBar from './components/TabBar'
 import Bible from './Bible'
@@ -9,6 +10,7 @@ import Chronopath from './Chronopath'
 import Dashboard from './Dashboard'
 import Finanzas from './Finanzas'
 import Gym from './Gym'
+import Lock from './Lock'
 import Login from './Login'
 import More from './More'
 import Movies from './Movies'
@@ -23,7 +25,8 @@ export default function App() {
   const [user, setUser] = useState(undefined) // undefined: todavía no se sabe
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') forgetLock() // para volver a entrar hace falta la contraseña
       if (!session) clearData()
       setUser(session?.user ?? null)
     })
@@ -40,7 +43,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/salud" element={<Gym />} />
-        <Route path="/finanzas" element={<Finanzas />} />
+        <Route path="/finanzas" element={<Lock title="Finanzas"><Finanzas /></Lock>} />
         <Route path="/biblia" element={<Bible />} />
         <Route path="/mas" element={<More />} />
         <Route path="/peliculas" element={<Movies />} />
