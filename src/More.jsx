@@ -7,7 +7,10 @@ import { DANGER, ErrorNote, Page } from './components/ui'
 import { disableReminder, enableReminder, isReminderOn } from './lib/push'
 import { isDark, setDark } from './theme'
 
+const Cow = () => <span aria-hidden="true" className="w-6 text-center text-xl leading-none">🐮</span>
+
 const LINKS = [
+  { to: '/trellos', label: 'Trellos', icon: Cow },
   { to: '/peliculas', label: 'Películas', icon: Clapperboard },
   { to: '/libros', label: 'Libros', icon: Library },
   { to: '/viajes', label: 'Viajes', icon: MapIcon },

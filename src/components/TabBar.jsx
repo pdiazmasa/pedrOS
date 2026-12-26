@@ -6,7 +6,7 @@ const TABS = [
   { to: '/salud', label: 'Salud', icon: Dumbbell },
   { to: '/finanzas', label: 'Finanzas', icon: ChartLine },
   { to: '/biblia', label: 'Biblia', icon: BookOpen },
-  { to: '/mas', label: 'Más', icon: Ellipsis, also: ['/peliculas', '/libros', '/viajes'] },
+  { to: '/mas', label: 'Más', icon: Ellipsis, also: ['/peliculas', '/libros', '/viajes', '/trellos'] },
 ]
 
 /** Navegación: abajo en el móvil, arriba en el ordenador. */
