@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { supabase } from './supabaseClient'
 import { forgetLock } from './lib/lock'
@@ -15,6 +15,8 @@ import Lock from './Lock'
 import Login from './Login'
 import More from './More'
 import Movies from './Movies'
+
+const Video = lazy(() => import('./Video')) // pesa: solo se carga al entrar
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -51,6 +53,7 @@ export default function App() {
         <Route path="/peliculas" element={<Movies />} />
         <Route path="/libros" element={<Books />} />
         <Route path="/viajes" element={<Chronopath />} />
+        <Route path="/video" element={<Suspense fallback={null}><Video /></Suspense>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
