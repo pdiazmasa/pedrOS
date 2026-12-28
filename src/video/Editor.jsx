@@ -3,11 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Copy, Film, Music, Pause, Play, Redo2, Scissors, Snowflake, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError, PRIMARY, SECONDARY, Segmented } from '../components/ui'
 import Guard from '../components/Guard'
+import { touch } from './background'
 import { disk } from './disk'
 import { ACCEPT, canPick, folderOf, importFiles, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, unlock } from './library'
 import { describe, guide, operate, serve, sheet } from './remote'
 import { canTranscribe } from './speech'
 import { useCaptions } from './useCaptions'
+import { createClock, useTime } from './useTime'
 import { addMedia, addText, clamp, dropMedia, duplicate, durationOf, find, FORMATS, freeze, importMedia, layout, paste, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
 import { Player } from './player'
 import { loadFonts, placeClip } from './render'
@@ -19,7 +21,12 @@ import MediaPanel from './MediaPanel'
 import Timeline from './Timeline'
 
 const TOOL = 'flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-lg px-2 text-xs text-link transition-colors hover:bg-link/5 disabled:opacity-30'
-const clock = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) / 10 % 60).toFixed(1).padStart(4, '0').replace('.', ',')}`
+const minutes = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) / 10 % 60).toFixed(1).padStart(4, '0').replace('.', ',')}`
+
+/** El segundo actual. Va aparte para que solo se pinte esto mientras se reproduce. */
+function Elapsed({ clock }) {
+  return <span className="w-16 text-right text-sm tabular-nums">{useTime(clock, minutes)}</span>
+}
 
 function Tool({ icon, label, ...props }) {
   const Icon = icon
@@ -34,7 +41,7 @@ export default function Editor() {
   const player = useRef(null)
   const inputs = { video: useRef(null), audio: useRef(null), lut: useRef(null), relink: useRef(null) }
   const drag = useRef(null)
-  const [time, setTime] = useState(0)
+  const [clock] = useState(createClock)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState(null)
   const [px, setPx] = useState(null)
@@ -58,12 +65,19 @@ export default function Editor() {
 
   useEffect(() => {
     if (!ready) return undefined
-    const current = new Player(canvas.current, setTime, setPlaying)
+    const current = new Player(canvas.current, clock.set, setPlaying)
     player.current = current
     current.onProblem = setError
     loadFonts().then(() => { if (!current.playing && current.project) current.seek(current.time) })
     return () => { current.close(); player.current = null }
-  }, [ready])
+  }, [clock, ready])
+
+  // El trabajo de fondo espera mientras haces algo.
+  useEffect(() => {
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel']
+    for (const name of events) window.addEventListener(name, touch, { passive: true })
+    return () => { for (const name of events) window.removeEventListener(name, touch) }
+  }, [])
 
   useEffect(() => { if (project) player.current?.setProject(project) }, [project, ready])
   const mediaKey = project && Object.keys(project.media).join()
@@ -74,7 +88,8 @@ export default function Editor() {
   useEffect(() => { if (disk) folderOf(id).then((path) => path && setFolder(path)) }, [id])
   useEffect(() => {
     if (!folder) return undefined
-    const look = () => scan(folder).then(setFiles).catch((e) => console.error('Carpeta:', e))
+    const names = (list) => list.map((f) => f.id).join()
+    const look = () => scan(folder).then((next) => setFiles((now) => (names(now) === names(next) ? now : next))).catch((e) => console.error('Carpeta:', e))
     look()
     window.addEventListener('focus', look)
     return () => window.removeEventListener('focus', look)
@@ -106,7 +121,7 @@ export default function Editor() {
   const scale = px ?? fit(duration)
   const zoom = (factor) => setPx(clamp(scale * factor, 2, 300))
 
-  const seek = useCallback((t) => player.current?.seek(t), [])
+  const seek = useCallback((t, rough) => player.current?.seek(t, rough), [])
   const toggle = useCallback(() => { const p = player.current; if (p) { if (p.playing) p.pause(); else p.play() } }, [])
   const cut = useCallback(() => edit((p) => split(p, player.current.time, selected)), [edit, selected])
   const erase = useCallback(() => { if (selected) { edit((p) => remove(p, selected)); setSelected(null) } }, [edit, selected])
@@ -344,9 +359,10 @@ export default function Editor() {
   const drop = () => { drag.current = null; endGroup() }
 
   const captions = useMemo(() => (project ? placeCaptions(project) : []), [project])
-  const caption = captions.findLast((c) => time >= c.at && time < c.end)?.id
+  const caption = useTime(clock, (time) => captions.findLast((c) => time >= c.at && time < c.end)?.id)
   const ratio = useMemo(() => (project ? FORMATS[project.format] : [9, 16]), [project])
-  const under = project && layout(project).some((p) => time > p.start && time < p.end)
+  const places = useMemo(() => (project ? layout(project) : []), [project])
+  const under = useTime(clock, (time) => places.some((p) => time > p.start && time < p.end))
 
   return (
     <main className="min-h-screen bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] font-sans text-foreground lg:h-dvh lg:min-h-0 lg:overflow-hidden lg:pb-3">
@@ -384,8 +400,8 @@ export default function Editor() {
                   onFolder={chooseFolder}
                   onPick={importFrom}
                   onAdd={(item) => add([{ file: item.file }])}
-                  onText={(style) => { const [next, textId] = addText(project, time, style); edit(() => next); setSelected(textId) }}
-                  onTransition={(type) => edit((p) => setTransition(p, type, time, selected))}
+                  onText={(style) => { const [next, textId] = addText(project, clock.get(), style); edit(() => next); setSelected(textId) }}
+                  onTransition={(type) => edit((p) => setTransition(p, type, clock.get(), selected))}
                   tab={tab}
                   onTab={setTab}
                 >
@@ -407,11 +423,11 @@ export default function Editor() {
                 />
                 </div>
                 <div className="flex items-center justify-center gap-4 py-2">
-                  <span className="w-16 text-right text-sm tabular-nums">{clock(time)}</span>
+                  <Elapsed clock={clock} />
                   <button type="button" aria-label={playing ? 'Pausar' : 'Reproducir'} disabled={!duration} onClick={toggle} className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40">
                     {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 translate-x-px fill-current" />}
                   </button>
-                  <span className="w-16 text-sm tabular-nums text-muted-foreground">{clock(duration)}</span>
+                  <span className="w-16 text-sm tabular-nums text-muted-foreground">{minutes(duration)}</span>
                 </div>
               </div>
               <aside className="mb-3 md:mb-0 lg:overflow-y-auto lg:rounded-lg lg:bg-surface lg:p-4">
@@ -425,7 +441,7 @@ export default function Editor() {
               <span className="flex items-center gap-1 lg:hidden">
               <Tool icon={Film} label="Vídeo" disabled={busy} onClick={() => choose('video')} />
               <Tool icon={Music} label="Audio" disabled={busy} onClick={() => choose('audio')} />
-              <Tool icon={Type} label="Texto" onClick={() => { const [next, textId] = addText(project, time); edit(() => next); setSelected(textId) }} />
+              <Tool icon={Type} label="Texto" onClick={() => { const [next, textId] = addText(project, clock.get()); edit(() => next); setSelected(textId) }} />
               <span className="mx-1 h-8 w-px shrink-0 bg-border" />
               </span>
               <Tool icon={Scissors} label="Cortar" disabled={!under && !found} onClick={cut} />
@@ -438,7 +454,7 @@ export default function Editor() {
               <button type="button" aria-label="Alejar" onClick={() => zoom(1 / 1.5)} className={TOOL}><ZoomOut className="h-5 w-5" /></button>
               <button type="button" aria-label="Acercar" onClick={() => zoom(1.5)} className={TOOL}><ZoomIn className="h-5 w-5" /></button>
             </div>
-            <Guard><Timeline project={project} missing={missing} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} /></Guard>
+            <Guard><Timeline project={project} missing={missing} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} clock={clock} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} /></Guard>
           </>
         )}
       </div>

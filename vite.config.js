@@ -9,7 +9,7 @@ export default defineConfig({
     react(),
     tailwindcss(),   // ← CRÍTICO: Tailwind CSS v4 vía plugin de Vite
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['logo.svg', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
       manifest: {
         name: 'pedrOS',

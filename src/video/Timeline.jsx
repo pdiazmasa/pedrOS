@@ -1,27 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { clamp, clipsEnd, durationOf, layout, lengthOf, moveClip, speedOf, trim, update } from './model'
-import { card, PEAKS, thumbnails, waveform } from './library'
+import { useTime } from './useTime'
+import { card, PEAKS, stepFor, thumbnail, waveform } from './library'
 
 const PAD = 16 // px a cada lado
 const SNAP = 8 // px
 const HEIGHT = { texts: 32, overlays: 40, clips: 60, audio: 40 }
 
-/** Fila de miniaturas del trozo que se ve. */
+/** Miniaturas del trozo que se ve. */
 function Strip({ media, info, from, width, px, speed, height = HEIGHT.clips }) {
-  const [strip, setStrip] = useState(null)
+  const [images, setImages] = useState({})
+  const tile = Math.max(24, height * (info.width / info.height))
+  const count = Math.ceil(width / tile)
+  const step = stepFor((width * speed) / px)
+  const last = Math.max(0, Math.floor((info.duration - 0.1) / step))
+  const slots = Array.from({ length: count }, (_, i) => clamp(Math.round((from + ((i + 0.5) * tile * speed) / px) / step), 0, last) * step)
+  const wanted = [...new Set(slots)].join()
   useEffect(() => {
     let alive = true
-    thumbnails(media, info.duration).then((s) => alive && setStrip(s)).catch(() => {})
+    for (const slot of wanted.split(',').map(Number)) thumbnail(media, slot).then((url) => alive && url && setImages((now) => (now[slot] ? now : { ...now, [slot]: url }))).catch(() => {})
     return () => { alive = false }
-  }, [media, info.duration])
-  if (!strip) return null
-  const tile = Math.max(24, height * (info.width / info.height))
+  }, [media, wanted])
+  const near = (slot) => images[slot] ?? images[Object.keys(images).reduce((best, key) => (Math.abs(key - slot) < Math.abs(best - slot) ? key : best), Infinity)]
   return (
     <span className="absolute inset-0 flex overflow-hidden rounded-md" aria-hidden="true">
-      {Array.from({ length: Math.ceil(width / tile) }, (_, i) => {
-        const url = strip.urls[clamp(Math.floor((from + ((i + 0.5) * tile * speed) / px) / strip.step), 0, strip.urls.length - 1)]
-        return url && <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} />
-      })}
+      {slots.map((slot, i) => { const url = near(slot); return url && <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} /> })}
     </span>
   )
 }
@@ -58,6 +61,16 @@ function Wave({ media, kind, from, to }) {
   return <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 h-full w-full"><path d={path} stroke="currentColor" strokeWidth="0.8" opacity="0.5" /></svg>
 }
 
+function Playhead({ clock, px }) {
+  const time = useTime(clock)
+  return <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 top-0 z-30 w-0.5 bg-red-500" style={{ transform: `translateX(${PAD + time * px - 1}px)` }}><span className="absolute -left-1 top-0 h-2.5 w-2.5 rounded-full bg-red-500" /></div>
+}
+
+function Ruler({ clock, ...props }) {
+  const time = useTime(clock, Math.floor)
+  return <div role="slider" tabIndex={0} aria-valuenow={time} aria-valuetext={minutes(time)} {...props} />
+}
+
 /** Reparte en filas lo que se solapa. */
 function rows(items) {
   const ends = []
@@ -69,9 +82,9 @@ function rows(items) {
   })
 }
 
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Timeline({ project, missing, captions, onCaption, time, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
+export default function Timeline({ project, missing, captions, onCaption, clock, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
   const scroller = useRef(null)
   const drag = useRef(null)
   const [moving, setMoving] = useState(null) // clip que se está recolocando: { id, dx }
@@ -84,10 +97,13 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
 
   // Al reproducir, la línea de tiempo acompaña.
   useEffect(() => {
-    const view = scroller.current
-    const x = PAD + time * px
-    if (playing && (x > view.scrollLeft + view.clientWidth * 0.8 || x < view.scrollLeft)) view.scrollLeft = x - view.clientWidth * 0.2
-  }, [playing, px, time])
+    if (!playing) return undefined
+    return clock.subscribe(() => {
+      const view = scroller.current
+      const x = PAD + clock.get() * px
+      if (x > view.scrollLeft + view.clientWidth * 0.8 || x < view.scrollLeft) view.scrollLeft = x - view.clientWidth * 0.2
+    })
+  }, [clock, playing, px])
 
   const timeAt = (event) => clamp((event.clientX - scroller.current.getBoundingClientRect().left + scroller.current.scrollLeft - PAD) / px, 0, duration)
 
@@ -102,7 +118,7 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
 
   /** Ajusta `t` al cabezal, a los cortes o al principio si está cerca. */
   function snap(t, skip) {
-    const points = [0, time, ...places.flatMap((p) => [p.start, p.end]), ...[...project.audio, ...project.texts, ...project.overlays].filter((i) => i.id !== skip).flatMap((i) => [i.at, i.at + lengthOf(i)])]
+    const points = [0, clock.get(), ...places.flatMap((p) => [p.start, p.end]), ...[...project.audio, ...project.texts, ...project.overlays].filter((i) => i.id !== skip).flatMap((i) => [i.at, i.at + lengthOf(i)])]
     const near = points.reduce((best, p) => (Math.abs(p - t) < Math.abs(best - t) ? p : best), Infinity)
     return Math.abs(near - t) * px < SNAP ? near : t
   }
@@ -134,7 +150,7 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
       edit(() => next, key)
       if (d.list === 'clips') {
         const place = layout(next).find((p) => p.clip.id === d.item.id)
-        onSeek(d.mode === 'in' ? place.start + place.overlap : place.end - 0.03)
+        onSeek(d.mode === 'in' ? place.start + place.overlap : place.end - 0.03, true)
       }
     } else if (d.list === 'clips') {
       setMoving({ id: d.item.id, dx })
@@ -205,20 +221,17 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
   return (
     <div ref={scroller} data-timeline onDragOver={(e) => { if (e.dataTransfer.types.includes('text/editator')) e.preventDefault() }} onDrop={dropMedia} className="relative overflow-x-auto lg:max-h-[38vh] overscroll-x-contain rounded-lg bg-surface">
       <div className="relative select-none" style={{ width: total * px + PAD * 2 + 80, height: topAudio + audioRows * HEIGHT.audio + 12 }} onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect(null) }}>
-        <div
-          role="slider"
-          tabIndex={0}
+        <Ruler
+          clock={clock}
           aria-label="Posición"
           aria-valuemin={0}
           aria-valuemax={Math.round(duration)}
-          aria-valuenow={Math.round(time)}
-          aria-valuetext={clock(time)}
           className="absolute inset-x-0 top-0 h-7 cursor-pointer touch-none text-[11px] tabular-nums text-muted-foreground"
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onSeek(timeAt(e)) }}
-          onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(timeAt(e)) }}
+          onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(timeAt(e), true) }}
         >
-          {Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => <span key={i} className="absolute top-1.5 border-l border-border pl-1" style={{ left: PAD + i * step * px }}>{clock(i * step)}</span>)}
-        </div>
+          {Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => <span key={i} className="absolute top-1.5 border-l border-border pl-1" style={{ left: PAD + i * step * px }}>{minutes(i * step)}</span>)}
+        </Ruler>
         {captions.map((c) => (
           <button key={c.key} type="button" aria-label={`Subtítulo: ${c.words.map((w) => w.w).join(' ')}`} onClick={() => onCaption(c.at)} className="absolute top-7 h-[22px] touch-manipulation overflow-hidden truncate rounded bg-[#ff9f0a]/25 px-1 text-left text-[11px]" style={{ left: PAD + c.at * px, width: Math.max(3, (c.end - c.at) * px - 1) }}>
             {c.words.map((w) => w.w).join(' ')}
@@ -252,7 +265,7 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
             <span className="relative block truncate px-2 py-0.5">{project.media[item.media].name}</span>
           </>
         )))}
-        <div aria-hidden="true" className="pointer-events-none absolute bottom-0 top-0 z-30 w-0.5 -translate-x-1/2 bg-red-500" style={{ left: PAD + time * px }}><span className="absolute -left-1 top-0 h-2.5 w-2.5 rounded-full bg-red-500" /></div>
+        <Playhead clock={clock} px={px} />
       </div>
     </div>
   )

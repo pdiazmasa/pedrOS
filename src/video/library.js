@@ -5,7 +5,8 @@
  * - En el programa Editator se leen directamente del ordenador, de la carpeta de cada proyecto.
  * - Las copias y los audios se guardan en el disco privado del navegador.
  */
-import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, StreamTarget } from 'mediabunny'
+import { ALL_FORMATS, AudioBufferSink, CanvasSink, EncodedPacketSink, Input, StreamTarget } from 'mediabunny'
+import { calm, quick } from './background'
 import { disk, DiskFile, sourceOf } from './disk'
 import { convert, openAudio, openVideo, readsFast } from './media'
 
@@ -33,6 +34,11 @@ async function kv(mode, action) {
 const recall = (key) => kv('readonly', (s) => s.get(key)).catch(() => undefined)
 const remember = (key, value) => kv('readwrite', (s) => s.put(value, key))
 const forgetKey = (key) => kv('readwrite', (s) => s.delete(key))
+/* Lo último de cada proyecto, guardado al momento en este ordenador: { id, name, updated_at, rev, project, dirty }. */
+export const keepDraft = (draft) => remember(`draft:${draft.id}`, draft)
+export const draftOf = (id) => recall(`draft:${id}`)
+export const allDrafts = () => kv('readonly', (s) => s.getAll(IDBKeyRange.bound('draft:', 'draft:\uffff')))
+export const dropDraft = (id) => forgetKey(`draft:${id}`)
 const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('video', { create: true })
 
 /* ── Estado: qué hay de cada archivo ── */
@@ -84,10 +90,9 @@ export async function scan(path) {
   return files
 }
 
-/** Ficha de un archivo para el panel: miniatura y duración. De una en una, para no saturar. */
-let cards = Promise.resolve()
+/** Ficha de un archivo para el panel: miniatura y duración. */
 export function card({ id, file, kind }) {
-  const next = cards.then(async () => {
+  return quick(async () => {
     const known = await recall(`card:${id}`)
     if (known) return known
     let value
@@ -99,15 +104,14 @@ export function card({ id, file, kind }) {
       value = { url: shrink(await bitmap(file)) }
     } else {
       const video = await openVideo(file)
-      const frame = video.decodable && (await new CanvasSink(video.track, { height: 160 }).getCanvas(Math.min(1, video.duration / 2)))
+      const packet = video.decodable && (await new EncodedPacketSink(video.track).getKeyPacket(Math.min(1, video.duration / 2), { metadataOnly: true }))
+      const frame = packet && (await new CanvasSink(video.track, { height: 160 }).getCanvas(packet.timestamp))
       value = { duration: video.duration, url: frame ? frame.canvas.toDataURL('image/jpeg', 0.7) : null, broken: !video.decodable }
       video.input.dispose()
     }
     await remember(`card:${id}`, value).catch(() => {})
     return value
   })
-  cards = next.catch(() => {})
-  return next
 }
 
 const bitmap = async (file) => createImageBitmap(file instanceof DiskFile ? new Blob([await file.bytes()]) : file)
@@ -212,7 +216,7 @@ export async function prepare(media) {
     if (kind !== 'video') {
       setStatus(id, { ready: 'original' })
       if (!disk) saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Archivo sin guardar:', e))
-    } else if (canPick() && (await fast(id, file))) {
+    } else if (canPick() && (await fast(file))) {
       setStatus(id, { ready: 'original' })
     } else {
       setStatus(id, { ready: 'original', progress: 0 })
@@ -222,15 +226,25 @@ export async function prepare(media) {
   work()
 }
 
-async function fast(id, file) {
-  const known = await recall(`fast:${id}`)
-  if (known !== undefined) return known
+async function fast(file) {
   try {
-    const video = await openVideo(file)
-    const result = await readsFast(video)
-    video.input.dispose()
-    await remember(`fast:${id}`, result)
-    return result
+    // Sin nada más en marcha: si no, un equipo rápido parece lento.
+    return await quick(async () => {
+      const video = await openVideo(file)
+      try {
+        // Los vídeos de la misma cámara y ajustes se leen igual: basta con medir uno.
+        const { codecString, width, height, fps } = video.info
+        const key = `soltura:${codecString}|${width}x${height}|${Math.round(fps)}`
+        let result = await recall(key)
+        if (result === undefined) {
+          result = await readsFast(video)
+          await remember(key, result)
+        }
+        return result
+      } finally {
+        video.input.dispose()
+      }
+    })
   } catch (e) {
     console.warn('Velocidad sin medir:', e)
     return false
@@ -248,7 +262,7 @@ async function work() {
     const target = new StreamTarget(await handle.createWritable(), { chunked: true })
     let shown = 0
     await convert(video, {
-      ...PROXY, target, signal: control.signal,
+      ...PROXY, target, signal: control.signal, pace: calm,
       onProgress: (progress) => { if (progress - shown >= 0.01) { shown = progress; setStatus(id, { ready: 'original', progress }) } },
     })
     video.input.dispose()
@@ -271,8 +285,10 @@ export async function forget(ids) {
     const index = queue.indexOf(id)
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()
-    originals.delete(id); sources.delete(id); status.delete(id); thumbs.delete(id); pictures.delete(id); peaks.delete(id)
-    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`fast:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    originals.delete(id); sources.delete(id); status.delete(id); pictures.delete(id); peaks.delete(id)
+    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    for (const key of thumbs.keys()) if (key.startsWith(`${id}/`)) thumbs.delete(key)
+    await kv('readwrite', (store) => store.delete(IDBKeyRange.bound(`thumb:${id}/`, `thumb:${id}/\uffff`))).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})
   }
 }
@@ -302,23 +318,29 @@ export async function full(id, kind) {
 }
 
 /* ── Dibujos de la línea de tiempo ── */
-const thumbs = new Map()
-/** Miniaturas repartidas por el vídeo: { step, urls }. */
-export function thumbnails(id, duration) {
-  if (!thumbs.has(id)) {
-    const step = Math.max(1, duration / 60)
+const thumbs = new Map() // `id/segundo` → promesa con la imagen
+/** Segundos entre miniaturas para un trozo de `length` segundos: 1, 2, 4… hasta que salgan pocas. */
+export const stepFor = (length) => 2 ** Math.max(0, Math.ceil(Math.log2(length / 30)))
+/** Miniatura cerca de `time`. Usa el fotograma clave más próximo, que se lee sin pasar por los demás. */
+export function thumbnail(id, time) {
+  const key = `${id}/${time}`
+  if (!thumbs.has(key)) {
     const promise = (async () => {
-      const source = await preview(id, 'video')
-      const sink = new CanvasSink(source.video, { height: 96, poolSize: 1 })
-      const urls = []
-      const times = Array.from({ length: Math.ceil(duration / step) }, (_, i) => i * step)
-      for await (const frame of sink.canvasesAtTimestamps(times)) urls.push(frame ? frame.canvas.toDataURL('image/jpeg', 0.6) : urls.at(-1) ?? null)
-      return { step, urls }
+      const known = await recall(`thumb:${key}`)
+      if (known) return known
+      return quick(async () => {
+        const source = await preview(id, 'video')
+        const packet = await new EncodedPacketSink(source.video).getKeyPacket(time, { metadataOnly: true })
+        const frame = await new CanvasSink(source.video, { height: 96 }).getCanvas(packet?.timestamp ?? time)
+        const url = frame?.canvas.toDataURL('image/jpeg', 0.6) ?? null
+        if (url) remember(`thumb:${key}`, url).catch(() => {})
+        return url
+      })
     })()
-    thumbs.set(id, promise)
-    promise.catch(() => thumbs.delete(id))
+    thumbs.set(key, promise)
+    promise.catch(() => thumbs.delete(key))
   }
-  return thumbs.get(id)
+  return thumbs.get(key)
 }
 
 const peaks = new Map()

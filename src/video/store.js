@@ -4,9 +4,18 @@ import { supabase } from '../supabaseClient'
 import { unwrap } from '../lib/db'
 import { emptyProject, tidy } from './model'
 import { disk } from './disk'
-import { folderOf, forget, setFolder } from './library'
+import { allDrafts, draftOf, dropDraft, folderOf, forget, keepDraft, setFolder } from './library'
 
-export const loadProjects = () => unwrap(supabase.from('video_projects').select('id, name, updated_at, media:data->media').is('data->test', null).order('updated_at', { ascending: false }))
+export async function loadProjects() {
+  try {
+    return await unwrap(supabase.from('video_projects').select('id, name, updated_at, media:data->media').is('data->test', null).order('updated_at', { ascending: false }))
+  } catch (e) {
+    // Sin conexión: los que ya se han abierto en este ordenador.
+    const drafts = navigator.onLine ? [] : await allDrafts().catch(() => [])
+    if (!drafts.length) throw e
+    return drafts.map(({ id, name, updated_at, project }) => ({ id, name, updated_at, media: project.media })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+  }
+}
 export const createProject = async (name) => (await unwrap(supabase.from('video_projects').insert({ name, data: emptyProject() }).select('id').single())).id
 /** Abre en este ordenador un archivo de proyecto. Si no está en tu cuenta, lo añade. */
 export async function adoptProject({ folder, project }) {
@@ -19,6 +28,7 @@ export const renameProject = (id, name) => unwrap(supabase.from('video_projects'
 /** Borra el proyecto y las copias que ya no use ningún otro. Los originales no se tocan. */
 export async function deleteProject(project, others) {
   await unwrap(supabase.from('video_projects').delete().eq('id', project.id))
+  await dropDraft(project.id).catch(() => {})
   const used = new Set(others.flatMap((p) => Object.keys(p.media ?? {})))
   await forget(Object.keys(project.media ?? {}).filter((id) => !used.has(id)))
 }
@@ -35,7 +45,18 @@ export function useProject(id) {
   const saving = useRef(false)
   const group = useRef(null)
 
-  const apply = useCallback((next) => { current.current = next.project; setState(next) }, [])
+  const title = useRef('')
+  const draft = useRef(null) // guardado local pendiente
+
+  const apply = useCallback((next) => { current.current = next.project; title.current = next.name; setState(next) }, [])
+
+  /** Guarda en este ordenador lo que hay ahora. `dirty`: aún no está en la nube. */
+  const keep = useCallback(() => {
+    clearTimeout(draft.current)
+    draft.current = null
+    if (!saved.current || !current.current) return
+    keepDraft({ id, name: title.current, updated_at: new Date().toISOString(), rev: saved.current.rev, project: current.current, dirty: current.current !== saved.current.project }).catch((e) => console.warn('Copia local:', e))
+  }, [id])
 
   /** Pone la versión de fuera; la que había se recupera con Deshacer. */
   const accept = useCallback((row) => {
@@ -48,25 +69,6 @@ export function useProject(id) {
     })
   }, [])
 
-  const load = useCallback(async () => {
-    try {
-      const row = await unwrap(supabase.from('video_projects').select('name, data, rev').eq('id', id).single())
-      const data = tidy(row.data)
-      saved.current = { rev: row.rev, project: data }
-      apply({ project: data, name: row.name, past: [], future: [], failed: false })
-    } catch (e) {
-      console.error('Proyecto:', e)
-      // Sin conexión, el programa sigue con el archivo que hay en la carpeta.
-      const folder = disk && (await folderOf(id))
-      const file = folder && (await disk.findProject(folder, id).catch(() => null))
-      if (file) {
-        const data = tidy(file.data)
-        saved.current = { rev: file.rev, project: data }
-        apply({ project: data, name: file.name, past: [], future: [], failed: false })
-      } else setState((s) => ({ ...s, failed: true }))
-    }
-  }, [apply, id])
-
   const save = useCallback(async () => {
     clearTimeout(timer.current)
     const project = current.current
@@ -77,6 +79,7 @@ export function useProject(id) {
       if (rows.length) saved.current = { rev: rows[0].rev, project }
       else accept(await unwrap(supabase.from('video_projects').select('name, data, rev').eq('id', id).single()))
       setUnsaved(false)
+      keep()
     } catch (e) {
       console.error('Guardar proyecto:', e)
       setUnsaved(true)
@@ -85,7 +88,40 @@ export function useProject(id) {
       saving.current = false
     }
     if (current.current !== project && saved.current.project === project) timer.current = setTimeout(save, DELAY)
-  }, [accept, id])
+  }, [accept, id, keep])
+
+  const load = useCallback(async () => {
+    try {
+      const row = await unwrap(supabase.from('video_projects').select('name, data, rev').eq('id', id).single())
+      const data = tidy(row.data)
+      const local = await draftOf(id)
+      const mine = local && tidy(local.project)
+      // Lo de este ordenador es más nuevo si se cerró de golpe antes de subirlo, o si la respuesta es una guardada de antes.
+      if (mine && (local.rev > row.rev || (local.dirty && local.rev === row.rev))) {
+        saved.current = { rev: local.rev, project: local.dirty ? data : mine }
+        apply({ project: mine, name: row.name, past: local.dirty ? [data] : [], future: [], failed: false })
+        if (local.dirty) timer.current = setTimeout(save, DELAY)
+      } else {
+        // Si se ha cambiado en otro sitio después, manda lo último; lo que no se subió se recupera con Deshacer.
+        saved.current = { rev: row.rev, project: data }
+        apply({ project: data, name: row.name, past: local?.dirty ? [mine] : [], future: [], failed: false })
+        if (!local?.dirty) keep()
+      }
+    } catch (e) {
+      console.error('Proyecto:', e)
+      // Sin conexión se sigue con lo que hay en este ordenador o en la carpeta del proyecto.
+      const local = await draftOf(id)
+      const folder = disk && !local && (await folderOf(id))
+      const file = local ? { ...local, data: local.project } : folder && (await disk.findProject(folder, id).catch(() => null))
+      if (file) {
+        const data = tidy(file.data)
+        // Con cambios sin subir, se vuelve a intentar en cuanto haya red.
+        saved.current = { rev: file.rev, project: local?.dirty ? null : data }
+        apply({ project: data, name: file.name, past: [], future: [], failed: false })
+        if (local?.dirty) timer.current = setTimeout(save, DELAY)
+      } else setState((s) => ({ ...s, failed: true }))
+    }
+  }, [apply, id, keep, save])
 
   useEffect(() => {
     queueMicrotask(load)
@@ -94,14 +130,15 @@ export function useProject(id) {
       while (saving.current) await new Promise((resolve) => setTimeout(resolve, 50))
       if (saved.current && row.rev > saved.current.rev) accept(row)
     }).subscribe()
-    const flush = () => { if (document.hidden) save() }
+    const flush = () => { if (document.hidden) { keep(); save() } }
     document.addEventListener('visibilitychange', flush)
     return () => {
       document.removeEventListener('visibilitychange', flush)
       supabase.removeChannel(channel)
+      if (draft.current) keep()
       save()
     }
-  }, [accept, id, load, save])
+  }, [accept, id, keep, load, save])
 
   /** `change`: función proyecto → proyecto. Los cambios seguidos con la misma `key` se deshacen de una vez. */
   const edit = useCallback((change, key = null) => {
@@ -114,7 +151,8 @@ export function useProject(id) {
     setState((s) => ({ ...s, project, past: joined ? s.past : [...s.past, before].slice(-STEPS), future: [] }))
     clearTimeout(timer.current)
     timer.current = setTimeout(save, DELAY)
-  }, [save])
+    draft.current ??= setTimeout(keep, 250)
+  }, [keep, save])
 
   const travel = useCallback((from, to) => {
     setState((s) => {
@@ -126,12 +164,13 @@ export function useProject(id) {
     group.current = null
     clearTimeout(timer.current)
     timer.current = setTimeout(save, DELAY)
-  }, [save])
+    draft.current ??= setTimeout(keep, 250)
+  }, [keep, save])
 
   const undo = useCallback(() => travel('past', 'future'), [travel])
   const redo = useCallback(() => travel('future', 'past'), [travel])
   const endGroup = useCallback(() => { group.current = null }, [])
-  const rename = useCallback((name) => setState((s) => ({ ...s, name })), [])
+  const rename = useCallback((name) => { title.current = name; setState((s) => ({ ...s, name })) }, [])
   const revision = useCallback(() => saved.current?.rev, [])
   return { ...state, revision, unsaved, edit, undo, redo, endGroup, rename, reload: load }
 }

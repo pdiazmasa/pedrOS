@@ -73,8 +73,8 @@ export async function ensureAac() {
   if (!(await canEncodeAudio('aac'))) (await import('@mediabunny/aac-encoder')).registerAacEncoder()
 }
 
-/** Convierte el vídeo entero a MP4. `short` es el lado corto. Se cancela con `signal`. */
-export async function convert(video, { short, bitrate, target, keyFrameInterval, onProgress, signal }) {
+/** Convierte el vídeo entero a MP4. `short` es el lado corto. Se cancela con `signal`; `pace` se espera en cada fotograma, para poder parar. */
+export async function convert(video, { short, bitrate, target, keyFrameInterval, onProgress, signal, pace }) {
   const scale = short / Math.min(video.width, video.height)
   const width = even(video.width * scale)
   const height = even(video.height * scale)
@@ -92,7 +92,7 @@ export async function convert(video, { short, bitrate, target, keyFrameInterval,
     tracks: 'primary',
     video: {
       codec: encoder.codec, bitrate, keyFrameInterval, frameRate, forceTranscode: true, allowRotationMetadata: false, processedWidth: width, processedHeight: height,
-      process: (sample) => { sample.draw(context, 0, 0, width, height); return canvas },
+      process: async (sample) => { await pace(); sample.draw(context, 0, 0, width, height); return canvas },
     },
     audio: { codec: 'aac', bitrate: 256000 },
     showWarnings: false,

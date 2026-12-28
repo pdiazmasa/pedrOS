@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ErrorNote, PRIMARY, QUIET, SECONDARY, Sheet } from '../components/ui'
+import { hold } from './background'
 import { disk, diskExport } from './disk'
 import { canPickFile, chosenFile, temporaryFile } from './media'
 import { original } from './library'
@@ -23,7 +24,8 @@ export default function ExportSheet({ project, name, folder, onMissing, onClose 
     window.addEventListener('beforeunload', warn)
     let lock
     navigator.wakeLock?.request('screen').then((l) => { lock = l }).catch(() => {})
-    return () => { window.removeEventListener('beforeunload', warn); lock?.release() }
+    const release = hold()
+    return () => { window.removeEventListener('beforeunload', warn); lock?.release(); release() }
   }, [busy])
 
   async function start(short) {
