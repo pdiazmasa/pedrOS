@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { describe, guide, operate, serve, sheet } from './remote'
+import { annotate, describe, guide, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { canTranscribe } from './speech'
 import { loadProjects } from './store'
 
@@ -17,20 +17,28 @@ export function useRemote({ id, project, name, files, edit, maker }) {
     if (!ready) return undefined
     const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
     return serve({
-      ver_montaje: () => ({ ...see(), guia: guide() }),
+      ver_montaje: async () => ({ ...(await annotate(see())), guia: guide() }),
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()
         if (!projects.some((p) => p.id === wanted)) throw new Error(`No existe. Proyectos: ${JSON.stringify(projects.map((p) => ({ id: p.id, nombre: p.name })))}`)
         if (wanted !== id) navigate(`/video/${wanted}`)
         return { abierto: true }
       },
-      ver_fotogramas({ tiempos, archivo }) {
+      async ver_fotogramas({ tiempos, archivo }) {
         const { project: now, files: all } = live.current
-        const file = archivo && (all.find((f) => f.id === archivo) ?? (now.media[archivo] && { id: archivo, kind: now.media[archivo].kind }))
-        if (archivo && !file) throw new Error('No existe ese archivo.')
-        return sheet(now, tiempos, file)
+        const one = (key) => {
+          const file = all.find((f) => f.id === key) ?? (now.media[key] && { id: key, kind: now.media[key].kind })
+          if (!file) throw new Error(`No existe el archivo «${key}».`)
+          return file
+        }
+        const page = /^todos(?::(\d+))?$/.exec(archivo ?? '')
+        const seen = all.filter((f) => f.kind === 'video' || f.kind === 'image')
+        const files = page ? seen.slice(((Number(page[1]) || 1) - 1) * 8).slice(0, 8) : (archivo ?? '').split(',').map((k) => k.trim()).filter(Boolean).slice(0, 8).map(one)
+        if (page && !files.length) throw new Error('No hay más archivos.')
+        return { ...(await sheet(now, tiempos, files)), ...(files.length > 1 && { archivos: files.map((f) => ({ id: f.id, nombre: f.file?.name ?? now.media[f.id].name })), paginas: Math.ceil(seen.length / 8) }) }
       },
       async editar({ resumen, operaciones }) {
+        if (operaciones?.length && operaciones.every(isStudy)) return startStudy(operaciones, live.current.files)
         const before = live.current.project
         const next = await operate(before, operaciones, live.current.files)
         if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')

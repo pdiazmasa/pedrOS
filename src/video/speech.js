@@ -18,7 +18,23 @@ export async function transcribe(project, language, onProgress) {
     await scheduleSound(context, context.destination, source, { ...sound, volume: 1, gain: 1, keys: null, denoise: false }, 0)
   }
   if (!voices) throw new Error('Estos clips no tienen sonido.')
-  const data = (await context.startRendering()).getChannelData(0)
+  return hear(await context.startRendering(), language, onProgress)
+}
+
+/** Palabras de un archivo entero, con sus propios tiempos. */
+export async function transcribeFile(id, kind, language) {
+  if (!canTranscribe()) throw new Error('hace falta el programa de Windows')
+  const source = await preview(id, kind)
+  if (!source) throw new Error('no está en este ordenador')
+  if (!source.audio) return []
+  const duration = await source.audio.computeDuration()
+  const context = new OfflineAudioContext(1, Math.max(RATE, Math.ceil(duration * RATE)), RATE)
+  await scheduleSound(context, context.destination, source, { at: 0, in: 0, out: duration, volume: 1 }, 0)
+  return hear(await context.startRendering(), language, () => {})
+}
+
+async function hear(sound, language, onProgress) {
+  const data = sound.getChannelData(0)
   const samples = new Int16Array(data.length)
   for (let i = 0; i < data.length; i++) samples[i] = Math.max(-1, Math.min(1, data[i])) * 32767
   const off = disk.onTranscribing(onProgress)

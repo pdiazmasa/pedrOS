@@ -94,6 +94,10 @@ export async function scan(path) {
   return files
 }
 
+/* Lo que se sabe de cada archivo (catalog.js). */
+export const notesOf = (id) => recall(`notas:${id}`)
+export const writeNotes = (id, notes) => remember(`notas:${id}`, notes)
+
 /* ── Archivos comunes: los que se quieren tener a mano en todos los proyectos de este ordenador ── */
 export const commonFiles = async () => {
   const list = (await recall('comunes')) ?? []
@@ -319,7 +323,7 @@ export async function forget(ids) {
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()
     originals.delete(id); sources.delete(id); status.delete(id); pictures.delete(id); peaks.delete(id)
-    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`notas:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     for (const key of thumbs.keys()) if (key.startsWith(`${id}/`)) thumbs.delete(key)
     await kv('readwrite', (store) => store.delete(IDBKeyRange.bound(`thumb:${id}/`, `thumb:${id}/\uffff`))).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})

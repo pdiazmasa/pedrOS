@@ -2,14 +2,15 @@
 import { CanvasSink } from 'mediabunny'
 import { ANIMATIONS } from './animate'
 import { findBeats } from './beats'
+import { phrases, progress, study } from './catalog'
 import { disk } from './disk'
 import { keyTime } from './keys'
 import { normalizeGain } from './sound'
-import { importFiles, PEAKS, picture, preview, waveform } from './library'
+import { importFiles, notesOf, PEAKS, picture, preview, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
-  addMedia, addText, CAPTIONS, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
+  addMedia, addText, buildCaptions, CAPTIONS, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
   placeCaptions, placeOf, putTransition, remove, removeCaption, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, writeCaption,
 } from './model'
 import { framesAt } from './player'
@@ -47,7 +48,15 @@ const r2 = (n) => Math.round(n * 100) / 100
 const GUIDE = `Tiempos en segundos. Todo va por tiempo: «at» es dónde empieza en el montaje. in/out: trozo del archivo original. fin: dónde acaba.
 Pistas, de abajo arriba: clips (vídeo base; puede haber huecos, que se ven negros), capas (vídeo o imagen encima, con «track»), textos y subtítulos. El audio va aparte.
 Si un clip cae sobre otro, los siguientes se corren; en las demás pistas, lo que choca pasa a la pista siguiente.
+Para montar desde un guion o una idea:
+1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acabe «analizando».
+2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
+3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
+4. Si hay música, ponla primero, usa «ritmo» y haz caer los cortes en los marcadores. Con voz: duck en la música y normaliza las voces.
+5. Monta, pon textos y {op:"subtitulos_de_archivos"} si se habla, y revisa con ver_fotogramas justo antes y después de cada corte.
 Operaciones para «editar» (en orden):
+- {op:"analizar", archivos?:[ids]}   - {op:"transcribir", archivos?:[ids], idioma?:"es"|"en"}  Sin archivos, todos los vídeos.
+- {op:"subtitulos_de_archivos"}  Crea los subtítulos al momento con lo ya transcrito de los clips.
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
 - {op:"cambiar", id, valores}  Un valor null quita ese ajuste. Campos:
@@ -100,7 +109,7 @@ export const guide = () => GUIDE
 const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 
 /** Hoja con varios fotogramas y su segundo: { image (JPEG en base64), tiempos }. Sin `file`, los del montaje. */
-export async function sheet(project, times, file) {
+async function sourceOf(project, file) {
   let total = durationOf(project)
   let source = null
   if (file) {
@@ -127,27 +136,68 @@ export async function sheet(project, times, file) {
       ctx.drawImage(canvas, ...box)
     } }
   }
-  const last = Math.max(0, total - 0.04)
-  const wanted = (times?.length ? times : Array.from({ length: file?.kind === 'image' ? 1 : 9 }, (_, i) => ((i + 0.5) * total) / 9)).slice(0, 16)
-  const list = wanted.map((t) => Math.max(0, Math.min(last, Number(t) || 0)))
-  const scale = (list.length === 1 ? 900 : 420) / Math.max(source.width, source.height)
-  const [w, h] = [Math.round(source.width * scale), Math.round(source.height * scale)]
-  const columns = Math.min(list.length, w > h ? 3 : 5)
-  const out = new OffscreenCanvas(columns * (w + 6) - 6, Math.ceil(list.length / columns) * (h + 26))
+  return { ...source, total }
+}
+
+/** Hoja con fotogramas y su segundo: { image (JPEG en base64), tiempos }. Sin `files`, los del montaje; con varios, unos pocos de cada uno. */
+export async function sheet(project, times, files = []) {
+  const many = files.length > 1
+  const cells = []
+  for (const file of files.length ? files : [null]) {
+    let source
+    try { source = await sourceOf(project, file) } catch (e) { if (!many) throw e; continue }
+    const count = file?.kind === 'image' ? 1 : many ? 3 : 9
+    const wanted = !many && times?.length ? times.slice(0, 16) : Array.from({ length: count }, (_, i) => ((i + 0.5) * source.total) / count)
+    for (const t of wanted) cells.push({ source, name: many ? file.file?.name ?? project.media[file.id]?.name : '', t: Math.max(0, Math.min(Math.max(0, source.total - 0.04), Number(t) || 0)) })
+  }
+  if (!cells.length) throw new Error('No se ha podido leer ningún archivo.')
+  const scale = (cells.length === 1 ? 900 : many ? 300 : 420) / Math.max(...cells.map((c) => Math.max(c.source.width, c.source.height) / 1))
+  const fit = ({ width, height }) => { const k = many ? Math.min(300 / width, 169 / height) : scale; return [Math.round(width * k), Math.round(height * k)] }
+  const [w, h] = many ? [300, 169] : fit(cells[0].source)
+  const columns = many ? 6 : Math.min(cells.length, w > h ? 3 : 5)
+  const out = new OffscreenCanvas(columns * (w + 6) - 6, Math.ceil(cells.length / columns) * (h + 26))
   const ctx = out.getContext('2d', { alpha: false })
   ctx.fillStyle = '#222'
   ctx.fillRect(0, 0, out.width, out.height)
-  ctx.font = '600 16px sans-serif'
-  for (const [i, t] of list.entries()) {
+  ctx.font = `600 ${many ? 13 : 16}px sans-serif`
+  for (const [i, { source, name, t }] of cells.entries()) {
     const [x, y] = [(i % columns) * (w + 6), Math.floor(i / columns) * (h + 26)]
-    await source.draw(ctx, [x, y + 22, w, h], t)
+    const [dw, dh] = fit(source)
+    await source.draw(ctx, [x + (w - dw) / 2, y + 22 + (h - dh) / 2, dw, dh], t)
     ctx.fillStyle = '#fff'
-    ctx.fillText(clock(t), x + 4, y + 17)
+    ctx.fillText(`${clock(t)} ${name}`, x + 4, y + 16, w - 8)
   }
   const bytes = new Uint8Array(await (await out.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer())
   let text = ''
   for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192))
-  return { image: btoa(text), tiempos: list.map(r2) }
+  return { image: btoa(text), tiempos: cells.map((c) => r2(c.t)) }
+}
+
+/* ── Conocer los archivos ── */
+/** Añade a la lista de archivos lo que ya se sabe de cada uno. */
+export async function annotate(state) {
+  const archivos = await Promise.all(state.archivos.map(async (a) => {
+    const notes = await notesOf(a.id)
+    if (!notes) return a
+    const { duration, width, height, best, shake, light, cuts, words } = notes
+    return {
+      ...a, ...(duration && { duracion: duration, tamano: `${width}×${height}` }),
+      ...(best && { mejores_tramos: best, temblor: shake, luz: light, ...(cuts.length && { cambios_de_plano: cuts }) }),
+      ...(words && { se_dice: phrases(words) }),
+    }
+  }))
+  const working = progress()
+  return { ...state, archivos, ...(working && { analizando: working }) }
+}
+/** Operaciones que miran archivos y no tocan el montaje. */
+export const isStudy = (o) => o?.op === 'analizar' || o?.op === 'transcribir'
+export async function startStudy(operations, files) {
+  let count = 0
+  for (const { op, archivos, idioma = 'es' } of operations) {
+    const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video') : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
+    count += await study(wanted, op === 'analizar' ? ['look'] : ['listen'], idioma === 'en' ? 'en' : 'es')
+  }
+  return { en_cola: count, nota: count ? 'Trabaja por detrás. Mira «analizando» en ver_montaje hasta que termine; cada archivo se hace una sola vez.' : 'Ya estaba hecho: está en «archivos» de ver_montaje.' }
 }
 
 /* ── Editar ── */
@@ -297,6 +347,18 @@ const OPS = {
     return updateClips(await withLut(project, valores, files), clean({ color, filter, lut }, valores))
   },
   marcador: (project, { tiempo, id }) => toggleMarker(project, when(tiempo), id && need(project, id).item.id),
+  async subtitulos_de_archivos(project) {
+    const items = []
+    for (const id of new Set(project.clips.map((c) => c.media))) {
+      const words = (await notesOf(id))?.words
+      if (!words?.length) continue
+      // Se reparten como si el archivo fuera entero en el montaje: así valen para cualquier corte.
+      const whole = { ...project, clips: [{ id: 'x', media: id, at: 0, in: 0, out: project.media[id].duration }], captions: undefined }
+      items.push(...buildCaptions(whole, words).captions.items)
+    }
+    if (!items.length) throw new Error('ningún clip está transcrito; usa «transcribir» antes')
+    return { ...project, captions: { ...CAPTIONS, ...project.captions, items } }
+  },
   borrar_subtitulos: (project) => clearCaptions(project),
   proyecto: (project, { valores }) => ({ ...project, ...clean({ format: (v) => Object.hasOwn(FORMATS, v), fps: number(12, 60), short: number(240, 2160) }, valores, ['format', 'fps', 'short']) }),
   subtitulo(project, { id, texto }) {
