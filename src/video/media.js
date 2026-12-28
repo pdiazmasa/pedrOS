@@ -69,8 +69,10 @@ export async function pickEncoder(options) {
   throw new Error('Este navegador no puede crear un vídeo de este tamaño.')
 }
 
+/** Windows no codifica AAC a más de 192 kbps. */
+export const AAC = { codec: 'aac', bitrate: 192000 }
 export async function ensureAac() {
-  if (!(await canEncodeAudio('aac'))) (await import('@mediabunny/aac-encoder')).registerAacEncoder()
+  if (!(await canEncodeAudio('aac', { bitrate: AAC.bitrate, numberOfChannels: 2, sampleRate: 48000 }))) (await import('@mediabunny/aac-encoder')).registerAacEncoder()
 }
 
 /** Convierte el vídeo entero a MP4. `short` es el lado corto. Se cancela con `signal`; `pace` se espera en cada fotograma, para poder parar. */
@@ -94,11 +96,11 @@ export async function convert(video, { short, bitrate, target, keyFrameInterval,
       codec: encoder.codec, bitrate, keyFrameInterval, frameRate, forceTranscode: true, allowRotationMetadata: false, processedWidth: width, processedHeight: height,
       process: async (sample) => { await pace(); sample.draw(context, 0, 0, width, height); return canvas },
     },
-    audio: { codec: 'aac', bitrate: 256000 },
+    audio: AAC,
     showWarnings: false,
   })
   const lost = conversion.discardedTracks.map(({ track, reason }) => `${track.type}: ${reason}`)
-  if (!conversion.isValid || !conversion.utilizedTracks.some((t) => t.type === 'video')) throw new Error(`No se puede convertir (${lost.join(', ')}).`)
+  if (!conversion.isValid || !conversion.utilizedTracks.some((t) => t.type === 'video') || (video.info.audio?.decodable && !conversion.utilizedTracks.some((t) => t.type === 'audio'))) throw new Error(`No se puede convertir (${lost.join(', ')}).`)
   conversion.onProgress = onProgress
   const cancel = () => conversion.cancel()
   if (signal.aborted) throw new DOMException('', 'AbortError')

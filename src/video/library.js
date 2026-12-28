@@ -303,8 +303,13 @@ async function tracks(file) {
 export function preview(id, kind) {
   if (!sources.has(id)) {
     const promise = (async () => {
-      const file = (await readCopy(id)) ?? (await original(id, kind))
-      return file ? tracks(file) : null
+      const copy = await readCopy(id)
+      const file = copy ?? (await original(id, kind))
+      const source = file && (await tracks(file))
+      // Copias antiguas que se quedaron sin sonido: se toma del original.
+      const first = copy && !source.audio && (await original(id, kind))
+      if (first) source.audio = (await tracks(first)).audio
+      return source ?? null
     })()
     sources.set(id, promise)
     promise.then((s) => { if (!s) sources.delete(id) }, () => sources.delete(id))

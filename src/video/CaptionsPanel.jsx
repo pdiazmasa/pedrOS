@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from '../components/ui'
-import { captionText, removeCaption, styleCaptions, writeCaption } from './model'
+import { DANGER, ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from '../components/ui'
+import { captionText, clearCaptions, removeCaption, styleCaptions, writeCaption } from './model'
 import { canTranscribe, stopTranscribing } from './speech'
 
 const LANGUAGES = [{ id: 'es', label: 'Español' }, { id: 'en', label: 'Inglés' }]
@@ -57,6 +57,7 @@ export default function CaptionsPanel({ project, maker, placed, active, edit, en
           {slider('Tamaño', 'size', 0.03, 0.15)}
           {slider('Altura', 'y', 0.05, 0.95)}
           <label className="flex min-h-9 items-center justify-between text-sm">Resaltar palabra<input type="checkbox" checked={captions.highlight} onChange={(e) => edit((p) => styleCaptions(p, { highlight: e.target.checked }))} className="h-5 w-5 accent-primary" /></label>
+          <button type="button" onClick={() => edit(clearCaptions)} className={`w-full ${DANGER}`}>Quitar todos los subtítulos</button>
           <ul className="border-t border-border pt-2">
             {captions.items.map((item) => (
               <Line

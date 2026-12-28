@@ -2,7 +2,7 @@
 import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full, picture } from './library'
 import { requireLuts } from './lut'
-import { ensureAac, pickEncoder } from './media'
+import { AAC, ensureAac, pickEncoder } from './media'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
 import { drawable, scheduleSound } from './player'
 import { drawFrame, loadFonts } from './render'
@@ -54,7 +54,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target })
   const video = new CanvasSource(canvas, { codec, bitrate, keyFrameInterval: 2 })
   output.addVideoTrack(video, { frameRate: fps })
-  const audio = mixed && new AudioBufferSource({ codec: 'aac', bitrate: 256000 })
+  const audio = mixed && new AudioBufferSource(AAC)
   if (audio) output.addAudioTrack(audio)
 
   const readers = new Map() // id de clip → fotogramas en orden

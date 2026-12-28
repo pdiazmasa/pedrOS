@@ -318,6 +318,7 @@ export function buildCaptions(project, words) {
 export const captionText = (item) => item.words.map((w) => w.w).join(' ')
 export const styleCaptions = (project, values) => ({ ...project, captions: { ...project.captions, ...values } })
 export const removeCaption = (project, id) => styleCaptions(project, { items: project.captions.items.filter((i) => i.id !== id) })
+export const clearCaptions = ({ captions, ...project }) => project // eslint-disable-line no-unused-vars
 /** Corrige un subtítulo. Con las mismas palabras conserva sus tiempos; si no, las reparte por longitud. */
 export function writeCaption(project, id, text) {
   const parts = text.trim().split(/\s+/).filter(Boolean)
