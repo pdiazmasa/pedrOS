@@ -215,7 +215,8 @@ export async function health(project) {
     videos[m.name] = { codec: config?.codec ?? null, estado: statusOf(id) ?? null, ...(config && { por_grafica: (await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-hardware' }).catch(() => null))?.supported ?? null }) }
     source?.input.dispose()
   }
-  return { programa: disk?.version ?? null, grafica: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null, vista: viewNow(), videos }
+  const machine = (disk?.version ?? 0) >= 5 ? await disk.machine().catch(() => null) : null
+  return { programa: disk?.version ?? null, ...(machine && { ordenador: machine }), grafica: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null, vista: viewNow(), videos }
 }
 
 /** Operaciones que miran archivos y no tocan el montaje. */

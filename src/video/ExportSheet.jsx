@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorNote, Sheet } from '../components/ui'
 import { Toggle } from './controls'
 import { hold } from './background'
@@ -7,7 +7,7 @@ import { FIELD, PRIMARY, QUIET, SECONDARY } from './kit'
 import { canPickFile, chosenFile, temporaryFile } from './media'
 import { original } from './library'
 import { bitrateFor, exportVideo } from './exporter'
-import { durationOf, frameSize, usedMedia } from './model'
+import { durationOf, frameSize, slice, usedMedia } from './model'
 
 const clock = (s) => (s >= 60 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`)
 
@@ -21,7 +21,9 @@ function Row({ label, children }) {
 }
 
 /** Exporta el montaje. En el ordenador escribe en la carpeta; en el móvil, se guarda al terminar. */
-export default function ExportSheet({ project, name, folder: own, onMissing, onClose }) {
+export default function ExportSheet({ project: whole, range, name, folder: own, onMissing, onClose }) {
+  const [part, setPart] = useState(false) // solo la franja marcada
+  const project = useMemo(() => (part && range ? slice(whole, ...range) : whole), [part, range, whole])
   const [title, setTitle] = useState(name)
   const [folder, setFolder] = useState(own)
   const [options, setOptions] = useState(() => ({ quality: 1, codec: 'hevc', format: 'mp4', flow: false, ...saved(), short: project.short ?? 1080, fps: project.fps ?? 30 }))
@@ -110,6 +112,7 @@ export default function ExportSheet({ project, name, folder: own, onMissing, onC
           <Row label="Codificación"><select aria-label="Codificación" value={options.codec} onChange={(e) => choose({ codec: e.target.value })} className={FIELD}><option value="hevc">HEVC</option><option value="avc">H.264</option></select></Row>
           <Row label="Formato"><select aria-label="Formato del archivo" value={format} disabled={Boolean(disk) && !canSaveDirect} onChange={(e) => choose({ format: e.target.value })} className={FIELD}><option value="mp4">MP4</option><option value="mov">MOV</option></select></Row>
           <Row label="Imágenes/s"><select aria-label="Imágenes por segundo al exportar" value={options.fps} onChange={(e) => choose({ fps: Number(e.target.value) })} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, options.fps])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select></Row>
+          {range && <Toggle label="Solo la franja marcada" checked={part} onChange={setPart} />}
           <Toggle label="Flujo óptico en todo el vídeo" checked={options.flow} onChange={(flow) => choose({ flow })}><span className="ml-1 text-muted-foreground">(tarda más)</span></Toggle>
           <p className="pt-1 text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))} · unos {Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB</p>
           <button type="button" onClick={start} className={`w-full ${PRIMARY}`}>Exportar</button>

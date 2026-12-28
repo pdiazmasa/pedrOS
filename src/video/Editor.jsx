@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeftToLine, ArrowRightToLine, Bookmark, Camera, ChevronLeft, Copy, Expand, Film, FoldHorizontal, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { AudioLines, ClipboardPaste, FileCode, FileDown, FolderDown, Group, Layers, Mic, Paintbrush, PackageOpen, Rewind, Sparkles, Ungroup, X } from 'lucide-react'
 import { ErrorNote, LoadError } from '../components/ui'
 import { touch } from './background'
 import CaptionsPanel from './CaptionsPanel'
 import { disk } from './disk'
 import ExportSheet from './ExportSheet'
 import Inspector from './Inspector'
-import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
+import ChatPanel from './ChatPanel'
+import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, removeAll, setGroup, setTransition, split, swapMedia, toggleMarker, update, usedMedia, withGroups,
+  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, removeAll, setGroup, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
@@ -24,7 +26,10 @@ import Handles from './Handles'
 import { renameProject, useProject } from './store'
 import Timeline from './Timeline'
 import { useCaptions } from './useCaptions'
+import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
+import { canRecord, record, saveVoice } from './voice'
+import { toXml } from './xml'
 import { createClock, useTime } from './useTime'
 import { useWorkspace } from './useWorkspace'
 import { QUALITIES, setView, useView, viewSize } from './view'
@@ -192,6 +197,13 @@ export default function Editor() {
   }, [edit])
   const still = useCallback(() => edit((p) => freeze(p, player.current.time)), [edit])
 
+  // Franja marcada (I y O), para pedirle algo a Claude o exportar solo ese trozo.
+  const [range, setRange] = useState(null)
+  const markRange = useCallback((edge) => setRange((now) => {
+    const time = clock.get()
+    const next = edge === 'in' ? [time, now && now[1] > time ? now[1] : Math.max(time + 0.1, duration)] : [now && now[0] < time ? now[0] : 0, time]
+    return next[1] - next[0] > 0.05 ? next : null
+  }), [clock, duration])
   useEffect(() => {
     const onKey = (event) => {
       if (exporting || event.target.closest?.('input:not([type=range]), textarea, dialog')) return
@@ -199,14 +211,14 @@ export default function Editor() {
       const command = event.ctrlKey || event.metaKey
       const actions = command && event.altKey ? { c: copyLook, v: putLook } : command
         ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
-        : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: erase, backspace: erase, ...(event.target.type !== 'range' && { arrowleft: () => seek(player.current.time - 1 / (project?.fps ?? 30)), arrowright: () => seek(player.current.time + 1 / (project?.fps ?? 30)) }) }
+        : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: erase, backspace: erase, ...(event.target.type !== 'range' && { arrowleft: () => seek(player.current.time - 1 / (project?.fps ?? 30)), arrowright: () => seek(player.current.time + 1 / (project?.fps ?? 30)) }) }
       if (!actions[key]) return
       event.preventDefault()
       actions[key]()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, project?.fps, redo, seek, side, toggle, undo])
+  }, [markRange, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, project?.fps, redo, seek, side, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
   async function add(picked, place) {
@@ -231,7 +243,82 @@ export default function Editor() {
   const [common, setCommon] = useState([]) // archivos para todos los proyectos
   useEffect(() => { commonFiles().then(setCommon) }, [])
   const available = useMemo(() => [...new Map([...common.filter((f) => !f.file.missing), ...others, ...files].map((f) => [f.id, f])).values()], [common, files, others])
-  const said = useRemote({ id, project, name, files: available, edit, maker })
+  const { said, visit } = useRemote({ id, project, name, files: available, edit, maker })
+
+  // Chat con Claude
+  const [chatting, setChatting] = useState(false)
+  const chat = useChat(id, () => [
+    `Proyecto «${name}», cabezal en ${clock.get().toFixed(2)} s.`,
+    selected.length ? `Elegido: ${selected.join(', ')}.` : '',
+    range ? `Franja marcada: de ${range[0].toFixed(2)} a ${range[1].toFixed(2)} s.` : '',
+  ].filter(Boolean).join(' '))
+  const openChat = () => { if (!chatting) chat.check(); setChatting(!chatting) }
+  // Versión nueva de la web, lista para usar.
+  const [fresh, setFresh] = useState(Boolean(window.newVersion))
+  useEffect(() => { const show = () => setFresh(true); window.addEventListener('version-nueva', show); return () => window.removeEventListener('version-nueva', show) }, [])
+
+  // Voz en off: se ve el montaje sin sonido mientras hablas.
+  const [recording, setRecording] = useState(null) // { from, session }
+  async function voice() {
+    setError('')
+    try {
+      if (!recording) {
+        const session = await record()
+        const from = clock.get()
+        setRecording({ from, session })
+        if (duration - from > 0.1) player.current.play(from, true)
+        return
+      }
+      setRecording(null)
+      player.current.pause()
+      const sound = recording.session.stop()
+      if (sound.duration < 0.3) return
+      const items = await importFiles([{ file: await saveVoice(sound, folder) }])
+      edit((p) => addMedia(p, items, { time: recording.from }))
+    } catch (e) {
+      console.error('Voz en off:', e)
+      setError(e.name === 'NotAllowedError' ? 'No hay permiso para usar el micrófono. Revísalo en Windows: Configuración → Privacidad y seguridad → Micrófono.' : e.name === 'NotFoundError' ? 'No hay ningún micrófono conectado.' : e.message || 'No se ha podido grabar.')
+    }
+  }
+
+  /* Sacar el proyecto de aquí */
+  const payload = () => ({ app: 'editator', id: crypto.randomUUID(), name, data: project })
+  function download(text, file, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }))
+    Object.assign(document.createElement('a'), { href: url, download: file }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  }
+  const fileName = () => (name || 'Proyecto').replace(/[\\/:*?"<>|]/g, ' ').trim()
+  const pathsNeeded = async () => {
+    const list = await Promise.all(Object.entries(usedMedia(project)).map(async ([key, m]) => [key, m, await original(key, m.kind)]))
+    const lost = list.find(([, , file]) => !file?.path)
+    if (lost) throw new Error(`Falta el archivo ${lost[1].name}.`)
+    return new Map(list.map(([key, , file]) => [key, file.path]))
+  }
+  async function pack() {
+    setBusy(true)
+    setError('')
+    const off = disk.onPacking(({ done, total }) => setPacking(`Copiando archivos: ${done + 1} de ${total}`))
+    try {
+      const paths = await pathsNeeded()
+      const file = await disk.exportProject(name || 'Proyecto', payload(), [...new Set(paths.values())])
+      if (file) disk.show(file)
+    } catch (e) {
+      console.error('Exportar proyecto:', e)
+      setError(e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''))
+    } finally {
+      off()
+      setPacking('')
+      setBusy(false)
+    }
+  }
+  const [drive, setDrive] = useState(null) // carpeta de Google Drive
+  const [machine, setMachine] = useState(null)
+  useEffect(() => { if (canChat) { disk.driveFolder().then(setDrive); disk.machine().then(setMachine, () => {}) } }, [])
+  const [packing, setPacking] = useState('')
+  async function saveXml() {
+    try { const paths = await pathsNeeded(); download(toXml(project, name, (key) => paths.get(key)), `${fileName()}.xml`, 'application/xml') } catch (e) { setError(e.message) }
+  }
 
   /** Pone una LUT; `lut`: '' para quitarla o 'import' para elegir un archivo. */
   const target = useRef(null)
@@ -331,8 +418,8 @@ export default function Editor() {
       if (e.name !== 'AbortError') setError('No se ha podido abrir el archivo.')
     }
   }
-  async function chooseFolder() {
-    const path = await disk.pickFolder(folder)
+  async function chooseFolder(start) {
+    const path = await disk.pickFolder(typeof start === 'string' ? start : folder)
     if (!path) return
     await saveFolder(id, path)
     setFiles([])
@@ -404,6 +491,27 @@ export default function Editor() {
     setSelected([key])
   }
   const allLuts = [...new Map([...files.filter((f) => f.kind === 'lut').map((f) => [f.id, { id: f.id, name: f.file.name }]), ...Object.entries(project?.media ?? {}).filter(([, m]) => m.kind === 'lut').map(([key, m]) => [key, { id: key, name: m.name }])]).values()]
+
+  /** Acciones del botón derecho en la línea de tiempo. */
+  function contextMenu(key) {
+    const target = key && find(project, key)
+    const paste = { label: 'Pegar', icon: ClipboardPaste, hint: 'Ctrl+V', disabled: !copied.current, onClick: pasteItem }
+    const strip = [{ label: 'Marcar inicio de la franja', hint: 'I', onClick: () => markRange('in') }, { label: 'Marcar final de la franja', hint: 'O', onClick: () => markRange('out') }, ...(range ? [{ label: 'Quitar la franja', icon: X, onClick: () => setRange(null) }] : [])]
+    if (!target) return [paste, null, { label: 'Poner un marcador', icon: Bookmark, hint: 'M', onClick: mark }, { label: 'Juntar los clips', icon: FoldHorizontal, onClick: () => edit(closeGaps) }, null, ...strip]
+    const { list, item } = target
+    const kind = project.media[item.media]?.kind
+    const moving = kind === 'video' && !item.hold
+    return [
+      { label: 'Cortar aquí', icon: Scissors, hint: 'S', onClick: cut }, { label: 'Copiar', icon: Copy, hint: 'Ctrl+C', onClick: copyItem }, paste, { label: 'Duplicar', icon: Copy, hint: 'Ctrl+D', onClick: double }, null,
+      { label: 'Copiar el aspecto', icon: Paintbrush, hint: 'Ctrl+Alt+C', onClick: copyLook }, { label: 'Pegar el aspecto', icon: Paintbrush, hint: 'Ctrl+Alt+V', disabled: !look.current, onClick: putLook },
+      ...(moving || list === 'clips' ? [null] : []),
+      ...(list === 'clips' && moving ? [{ label: 'Separar el audio', icon: AudioLines, onClick: () => edit((p) => detachAudio(p, key)) }] : []),
+      ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
+      ...(list === 'clips' ? [{ label: 'Poner encima', icon: Layers, onClick: () => edit((p) => toOverlay(p, key)) }] : list === 'overlays' ? [{ label: 'Pasar al montaje', icon: Layers, onClick: () => edit((p) => toClip(p, key)) }] : []),
+      ...(selected.length > 1 ? [{ label: 'Agrupar', icon: Group, hint: 'Ctrl+G', onClick: () => group(true) }] : []), ...(item.group ? [{ label: 'Desagrupar', icon: Ungroup, hint: 'Ctrl+Mayús+G', onClick: () => group(false) }] : []),
+      null, ...strip, null, { label: 'Borrar', icon: Trash2, hint: 'Supr', onClick: erase },
+    ]
+  }
 
   const panels = project && {
     media: {
@@ -480,7 +588,8 @@ export default function Editor() {
                 ['Resolución', <select key="r" aria-label="Resolución" value={project.short ?? 1080} onChange={(e) => edit((p) => ({ ...p, short: Number(e.target.value) }))} className={FIELD}>{[480, 720, 1080, 1440, 2160].map((short) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${{ 480: '480p', 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K' }[short]} · ${width} × ${height}`}</option> })}</select>],
                 ['Imágenes/s', <select key="i" aria-label="Imágenes por segundo" value={project.fps ?? 30} onChange={(e) => edit((p) => ({ ...p, fps: Number(e.target.value) }))} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, project.fps ?? 30])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select>],
                 ['Fondo', <Color key="b" label="Color del fondo" value={project.background ?? '#000000'} onChange={(background) => edit((p) => ({ ...p, background }), 'background')} onEnd={endGroup} />],
-                ...(disk ? [['Carpeta', <button key="c" type="button" title={folder ?? undefined} onClick={chooseFolder} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir carpeta'}</button>]] : []),
+                ...(disk ? [['Carpeta', <span key="c" className="flex min-w-0 gap-1.5"><button type="button" title={folder ?? undefined} onClick={() => chooseFolder()} className={`min-w-0 flex-1 truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir carpeta'}</button>{drive && <button type="button" title="Elegir una carpeta de tu Google Drive" onClick={() => chooseFolder(drive)} className={`shrink-0 ${SECONDARY}`}>Drive</button>}</span>]] : []),
+                ...(canChat ? [['Gráfica', <select key="g" aria-label="Tarjeta gráfica" title="Al cambiarla se reinicia Editator" value={machine?.fast === false ? 'auto' : 'fast'} onChange={(e) => disk.setGpu(e.target.value)} className={FIELD}><option value="fast">La más potente</option><option value="auto">La que elija Windows</option></select>]] : []),
                 ['Proxies', <Toggle key="p" label={proxies.total ? `${proxies.done} de ${proxies.total} listos` : 'Al añadir vídeos en 4K'} checked={view.proxy} onChange={(proxy) => setView({ proxy })} />],
                 ['Duración', <span key="d" className="tabular-nums">{minutes(duration)}</span>],
               ].map(([label, control]) => <div key={label} className="flex min-h-8 items-center gap-2"><span className="w-20 shrink-0 text-muted-foreground">{label}</span><span className="min-w-0 flex-1">{control}</span></div>)}
@@ -511,9 +620,10 @@ export default function Editor() {
           <Icon icon={Bookmark} label="Marcador" title="Poner o quitar un marcador (M)" disabled={!duration} onClick={mark} />
           <Icon icon={Copy} label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!chosen.length} onClick={double} />
           <Icon icon={FoldHorizontal} label="Juntar los clips" title="Quitar los huecos del vídeo base" disabled={!project.clips.length} onClick={() => edit(closeGaps)} />
+          {canRecord && <Icon icon={Mic} label={recording ? 'Parar la grabación' : 'Grabar voz en off'} active={Boolean(recording)} onClick={voice} className={recording ? 'animate-pulse !text-red-500' : ''} />}
           <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
-            {said ? <span className="text-foreground">Claude: {said}</span> : busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`}
+            {said ? <span className="text-foreground">Claude: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
           </span>
           <Icon icon={Magnet} label="Imán" title="Pegarse a cortes y marcadores" active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />
@@ -524,7 +634,7 @@ export default function Editor() {
       ),
       body: (
         <Timeline
-          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
+          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={contextMenu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={(mediaId, place) => { const item = available.find((f) => f.id === mediaId); if (item) add([{ file: item.file }], place) }}
           onDropItem={dropItem}
           onJoint={(clipId) => { setSelected([clipId]); setTab('transition') }}
@@ -540,6 +650,13 @@ export default function Editor() {
         <Icon icon={ChevronLeft} label="Volver" title="Proyectos" onClick={() => navigate('/video')} />
         <Icon icon={LayoutDashboard} label="Colocar los módulos como al principio" onClick={workspace.reset} className="max-lg:hidden" />
         <input aria-label="Nombre" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="mx-auto h-8 min-w-0 flex-1 truncate rounded bg-transparent px-2 text-center text-sm font-semibold outline-none focus:bg-surface lg:max-w-md" />
+        {fresh && <button type="button" onClick={() => window.newVersion()} className="h-7 rounded-full bg-[#30d158]/20 px-3 text-xs text-[#7ee2a8] hover:bg-[#30d158]/30">Actualizar Editator</button>}
+        {canChat && <button type="button" aria-pressed={chatting} onClick={openChat} className={`flex items-center gap-1.5 ${SECONDARY} ${chatting ? '!bg-[#d97757] !text-black' : ''}`}><Sparkles className="h-3.5 w-3.5" />Claude</button>}
+        <Menu label="Sacar el proyecto" icon={PackageOpen} items={[
+          { label: 'Guardar una copia del proyecto', icon: FileDown, disabled: !project, onClick: () => download(JSON.stringify(payload()), `${fileName()}.editator`, 'application/json') },
+          ...(canChat ? [{ label: 'Guardar con todos sus archivos…', icon: FolderDown, disabled: !project, onClick: pack }] : []),
+          ...(disk ? [{ label: 'Para Premiere o DaVinci (XML)', icon: FileCode, disabled: !project?.clips.length, onClick: saveXml }] : []),
+        ]} />
         <button type="button" disabled={!project?.clips.length || busy} onClick={() => { player.current.pause(); setExporting(true) }} className={PRIMARY}>Exportar</button>
       </header>
       <LoadError failed={failed} onRetry={reload} />
@@ -553,9 +670,12 @@ export default function Editor() {
           </span>
         </div>
       )}
-      {project && <Workspace panels={panels} workspace={workspace} />}
+      <div className="flex min-h-0 gap-1.5 lg:flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">{project && <Workspace panels={panels} workspace={workspace} />}</div>
+        {chatting && project && <ChatPanel chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}
+      </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
-      {exporting && <ExportSheet project={project} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}
+      {exporting && <ExportSheet project={project} range={range} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}
     </main>
   )
 }

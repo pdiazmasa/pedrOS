@@ -41,7 +41,7 @@ const forgetKey = (key) => kv('readwrite', (s) => s.delete(key))
 export const keepDraft = (draft) => remember(`draft:${draft.id}`, draft)
 export const draftOf = (id) => recall(`draft:${id}`)
 export const allDrafts = () => kv('readonly', (s) => s.getAll(IDBKeyRange.bound('draft:', 'draft:\uffff')))
-export const dropDraft = (id) => Promise.all([forgetKey(`draft:${id}`), forgetKey(`cover:${id}`)])
+export const dropDraft = (id) => Promise.all([forgetKey(`draft:${id}`), forgetKey(`cover:${id}`), forgetKey(`chat:${id}`)])
 /* Portada de cada proyecto, para la lista. */
 export const keepCover = (id, url) => remember(`cover:${id}`, url)
 export const coverOf = (id) => recall(`cover:${id}`)
@@ -106,6 +106,10 @@ export async function scan(path) {
 export const notesOf = (id) => recall(`notas:${id}`)
 export const writeNotes = (id, notes) => remember(`notas:${id}`, notes)
 
+/* Conversación con Claude de cada proyecto. */
+export const chatOf = (id) => recall(`chat:${id}`)
+export const keepChat = (id, chat) => remember(`chat:${id}`, chat)
+
 /* Recorrido de la cámara (steady.js). */
 export const pathsOf = (id) => recall(`camino:${id}`)
 export const writePaths = (id, paths) => remember(`camino:${id}`, paths)
@@ -145,7 +149,7 @@ export async function card({ id, file, kind }) {
       const video = await openVideo(file)
       const packet = video.decodable && (await new EncodedPacketSink(video.track).getKeyPacket(Math.min(1, video.duration / 2), { metadataOnly: true }))
       const frame = packet && (await new CanvasSink(video.track, { height: 160 }).getCanvas(packet.timestamp))
-      value = { duration: video.duration, url: frame ? frame.canvas.toDataURL('image/jpeg', 0.7) : null, broken: !video.decodable }
+      value = { duration: video.duration, url: frame ? frame.canvas.toDataURL('image/jpeg', 0.7) : null, broken: !video.decodable && !canProxy }
       video.input.dispose()
     }
     await remember(`card:${id}`, value).catch(() => {})
@@ -195,7 +199,7 @@ export async function importFiles(picked) {
       items.push({ ...base, kind: 'lut' })
     } else {
       const video = await openVideo(file)
-      if (!video.decodable) throw new Error(`Este navegador no puede leer ${file.name}.`)
+      if (!video.decodable && !canProxy) throw new Error(`Este navegador no puede leer ${file.name}.`)
       items.push({ ...base, kind: 'video', duration: video.duration, width: video.width, height: video.height, fps: video.info.fps })
     }
     await keep(id, file, handle)
@@ -279,7 +283,7 @@ async function heavy(file) {
   try {
     const video = await openVideo(file)
     video.input.dispose()
-    return video.width * video.height > 1920 * 1088 * 1.05
+    return !video.decodable || video.width * video.height > 1920 * 1088 * 1.05
   } catch {
     return false
   }
@@ -356,7 +360,7 @@ export async function forget(ids) {
     if (working?.id === id) { working.control.abort(); if (canProxy) disk.stopProxy().catch(() => {}) }
     if (canProxy) disk.dropProxy(id).catch(() => {})
     originals.delete(id); sources.delete(id); status.delete(id); pictures.delete(id); peaks.delete(id)
-    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`notas:${id}`), forgetKey(`camino:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`notas:${id}`), forgetKey(`camino:${id}`), forgetKey(`path:${id}`), forgetKey(`completo:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     for (const key of thumbs.keys()) if (key.startsWith(`${id}/`)) thumbs.delete(key)
     await kv('readwrite', (store) => store.delete(IDBKeyRange.bound(`thumb:${id}/`, `thumb:${id}/\uffff`))).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})
@@ -401,10 +405,23 @@ export function proxiesOf(media) {
 }
 /** Si el proxy tiene todos los fotogramas del original, vale para medir. */
 export const wholeCopy = async (id) => Boolean((await recall(`copy:${id}`))?.whole && (await readCopy(id)))
-/** Pistas del original, para exportar. */
+/**
+ * Pistas del original, para exportar. Si la ventana no sabe leer ese tipo de vídeo, el motor hace antes una copia
+ * a tamaño completo y con mucha calidad.
+ */
 export async function full(id, kind) {
   const file = await original(id, kind)
-  return file ? tracks(file) : null
+  if (!file) return null
+  const source = await tracks(file)
+  if (!source.video || !canProxy || (await source.video.canDecode())) return source
+  source.input.dispose()
+  let master = await recall(`completo:${id}`)
+  if (!master || (await disk.stat(master.path).catch(() => null))?.size !== master.size) {
+    await proxyReady(id)
+    master = await disk.makeProxy(id, file.path, { master: true })
+    await remember(`completo:${id}`, master)
+  }
+  return tracks(new DiskFile({ ...master, name: file.name, kind: 'video' }))
 }
 
 /* ── Dibujos de la línea de tiempo ── */

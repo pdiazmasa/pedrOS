@@ -34,7 +34,7 @@ const TOOLS = [
   {
     name: 'editar',
     description: 'Aplica una lista de operaciones al proyecto abierto, en orden y todas a la vez: si una falla, no se aplica ninguna. El usuario lo ve al momento y puede deshacerlo de un paso. Las operaciones están en la guía de ver_montaje.',
-    inputSchema: object({ resumen: { type: 'string', description: 'Qué cambia, en pocas palabras. Lo ve el usuario.' }, operaciones: { type: 'array', minItems: 1, maxItems: 300, items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] } } }, ['resumen', 'operaciones']),
+    inputSchema: object({ resumen: { type: 'string', description: 'Qué cambia, en pocas palabras. Lo ve el usuario.' }, agente: { type: 'string', description: 'Si trabajan varios agentes a la vez, el nombre corto del que edita (por ejemplo «Cortes» o «Textos»). El usuario ve su puntero.' }, operaciones: { type: 'array', minItems: 1, maxItems: 300, items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] } } }, ['resumen', 'operaciones']),
     annotations: { title: 'Editar el montaje', readOnlyHint: false, destructiveHint: false },
   },
   {

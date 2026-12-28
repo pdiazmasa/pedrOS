@@ -10,10 +10,15 @@ import 'leaflet/dist/leaflet.css'
 const update = registerSW({
   immediate: true,
   onNeedRefresh: function reload() {
-    if (window.location.pathname.startsWith('/video/')) setTimeout(reload, 3000)
-    else update(true)
+    if (window.location.pathname.startsWith('/video/')) {
+      // El editor enseña un botón; si no se pulsa, se actualiza al salir del proyecto.
+      window.newVersion = () => update(true)
+      window.dispatchEvent(new Event('version-nueva'))
+      setTimeout(reload, 3000)
+    } else update(true)
   },
   onRegisteredSW(_url, registration) {
+    setInterval(() => registration?.update().catch(() => {}), 10 * 60 * 1000)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') registration?.update().catch(() => {})
     })

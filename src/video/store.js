@@ -21,7 +21,7 @@ export const createProject = async (name) => (await unwrap(supabase.from('video_
 export async function adoptProject({ folder, project }) {
   const rows = await unwrap(supabase.from('video_projects').select('id').eq('id', project.id))
   if (!rows.length) await unwrap(supabase.from('video_projects').insert({ id: project.id, name: project.name, data: project.data }))
-  await setFolder(project.id, folder)
+  if (folder) await setFolder(project.id, folder)
   return project.id
 }
 export async function copyProject({ id, name, data }) {

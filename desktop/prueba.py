@@ -50,6 +50,24 @@ with sync_playwright() as p:
         sys.exit('ERROR: lee carpetas sin permiso')
     except Exception as e:
         print('sin permiso', str(e)[-60:])
+    # Motor de vídeo: un 4K de 10 bits a proxy, y una copia completa de algo que la ventana no lee (ProRes).
+    engine = os.path.join(os.path.dirname(app), 'resources', 'ffmpeg', 'ffmpeg.exe')
+    make = lambda name, *codec: subprocess.run([engine, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=50:d=4', '-f', 'lavfi', '-i', 'sine=440:d=4', *codec, '-c:a', 'aac' if name.endswith('.mp4') else 'pcm_s16le', os.path.join(folder, name)], check=True)
+    make('cámara.mp4', '-pix_fmt', 'yuv420p10le', '-c:v', 'libsvtav1', '-preset', '12')
+    make('prores.mov', '-c:v', 'prores_ks', '-profile:v', '0')
+    print('ordenador', page.evaluate('editator.machine()'))
+    for name, short, options in [('cámara.mp4', 720, {'short': 720}), ('prores.mov', 2160, {'master': True})]:
+        start = time.time()
+        result = page.evaluate('''async ([f, o]) => { const seen = []; const off = editator.onProxy((v) => seen.push(v.progress)); const made = await editator.makeProxy('0123456789ab', f, o); off();
+          const data = await editator.read(made.path, 0, made.size); const url = URL.createObjectURL(new Blob([data], { type: 'video/mp4' })); const v = Object.assign(document.createElement('video'), { src: url, muted: true });
+          await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('no se lee')) }); return { ...made, seen: seen.length, w: v.videoWidth, h: v.videoHeight, d: v.duration } }''', [os.path.join(folder, name), options])
+        print('proxy', name, result, round(time.time() - start, 1), 's')
+        assert result['h'] == short and abs(result['d'] - 4) < 0.2 and result['seen'] > 0
+    page.evaluate("editator.dropProxy('0123456789ab')")
+    print('chat', page.evaluate('editator.chatState()'), '| drive', page.evaluate('editator.driveFolder()'))
+    # El complemento también tiene que funcionar sin Node, ejecutado por el propio programa: así lo usa el chat.
+    alone = subprocess.run([app, os.path.join(os.path.dirname(app), 'resources', 'claude', 'server', 'index.js')], input=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}) + '\n', capture_output=True, encoding='utf8', env={**os.environ, 'ELECTRON_RUN_AS_NODE': '1'}, timeout=60)
+    print('complemento sin Node', len(json.loads(alone.stdout)['result']['tools']))
     # El complemento de Claude, tal como va en el programa: una petición de ida y vuelta por el canal local.
     zipfile.ZipFile(os.path.join(os.path.dirname(app), 'resources', 'editator.mcpb')).extractall('complemento')
     page.evaluate("void editator.onRequest(({ id, name, args }) => editator.answer(id, { name, args, eñe: 'ñ' }))")

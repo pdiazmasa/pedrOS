@@ -179,6 +179,24 @@ export function toggleMarker(project, time, id) {
   if (place && place.clip.in !== undefined && !place.clip.hold && time >= place.start && time <= place.end) return update(project, id, { markers: flip(place.clip.markers, sourceAt(place, time)) })
   return { ...project, markers: flip(project.markers, time) }
 }
+/** Solo lo que hay entre dos segundos del montaje, empezando en 0. */
+export function slice(project, from, to) {
+  let next = project
+  for (const list of LISTS) {
+    for (const { id } of project[list]) {
+      const place = placeOf(next, id)
+      if (place.end <= from + 0.02 || place.start >= to - 0.02) { next = remove(next, id); continue }
+      if (place.end > to) next = trim(next, id, 'out', to - place.end)
+      if (place.start < from) next = trim(next, id, 'in', from - place.start)
+    }
+  }
+  const shift = (i) => ({ ...i, at: round(Math.max(0, i.at - from)) })
+  return { ...next, ...Object.fromEntries(LISTS.map((l) => [l, next[l].map(shift)])) }
+}
+/** Elementos nuevos o distintos entre dos versiones, en orden de tiempo. */
+export function changedIds(before, after) {
+  return LISTS.flatMap((list) => { const old = new Set(before[list]); return after[list].filter((i) => !old.has(i)) }).sort((a, b) => a.at - b.at).map((i) => i.id)
+}
 /** Dónde está un elemento: { clip, start, end }. */
 export function placeOf(project, id) {
   const found = find(project, id)

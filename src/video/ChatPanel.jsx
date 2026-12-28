@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUp, Check, LoaderCircle, Plus, Sparkles, Square, X } from 'lucide-react'
+import { Icon, PRIMARY, SECONDARY } from './kit'
+
+const TOOLS = { ver_montaje: 'Mirando el montaje', ver_fotogramas: 'Viendo fotogramas', editar: 'Editando', crear_subtitulos: 'Creando subtítulos', abrir_proyecto: 'Abriendo un proyecto', Agent: 'Repartiendo el trabajo' }
+const IDEAS = [
+  ['Montar desde un guion', 'Quiero que montes este vídeo a partir de este guion, con los archivos de la carpeta:\n\n'],
+  ['Replicar un vídeo', 'Haz un vídeo lo más parecido posible a este archivo de la carpeta, con mis clips. El vídeo de referencia es: '],
+  ['Animar la franja', 'Crea una animación para la franja que he marcado: '],
+  ['Subtítulos', 'Pon subtítulos cortos y corrige lo que se haya oído mal.'],
+]
+
+/** Negritas, listas y saltos: lo justo para leer bien las respuestas. */
+function Text({ children }) {
+  return children.split('\n').map((line, i) => {
+    const item = /^\s*[-*•]\s+/.test(line)
+    const parts = line.replace(/^\s*[-*•]\s+/, '').replace(/^#+\s*/, '').split(/(\*\*[^*]+\*\*)/).map((part, n) => (part.startsWith('**') && part.endsWith('**') && part.length > 4 ? <strong key={n}>{part.slice(2, -2)}</strong> : part))
+    return <span key={i} className={`block min-h-[0.6em] ${item ? 'relative pl-3 before:absolute before:left-0.5 before:content-["•"]' : ''}`}>{parts}</span>
+  })
+}
+
+function Setup({ state, onInstall, onSignIn, onCheck }) {
+  return (
+    <div className="space-y-3 p-3 text-sm">
+      <p>El chat usa <strong>Claude Code</strong> con tu propia cuenta de Claude. Gasta del límite de tu plan, igual que la app.</p>
+      <ol className="space-y-2">
+        <li className="flex items-center gap-2">{state.installed ? <Check className="h-4 w-4 text-[#7ee2a8]" /> : <span className="w-4 text-center">1</span>}<span className="flex-1">Instalar Claude Code</span>{!state.installed && <button type="button" onClick={onInstall} className={PRIMARY}>Instalar</button>}</li>
+        <li className="flex items-center gap-2"><span className="w-4 text-center">2</span><span className="flex-1">Entrar con tu cuenta</span>{state.installed && <button type="button" onClick={onSignIn} className={PRIMARY}>Entrar</button>}</li>
+      </ol>
+      <p className="text-xs text-muted-foreground">Se abre una ventana de Windows con el instalador oficial de Anthropic. Editator no ve tu contraseña.</p>
+      <button type="button" onClick={onCheck} className={`w-full ${SECONDARY}`}>Ya está</button>
+    </div>
+  )
+}
+
+/** Conversación con Claude al lado del montaje. `chat`: lo que devuelve useChat. */
+export default function ChatPanel({ chat, range, chosen, onClose }) {
+  const [text, setText] = useState('')
+  const end = useRef(null)
+  const input = useRef(null)
+  const { messages, busy, state, model } = chat
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages])
+  function send() {
+    if (!text.trim() || busy) return
+    chat.send(text.trim())
+    setText('')
+  }
+  const ready = state?.installed && state.signedIn
+  return (
+    <section aria-label="Claude" className="flex min-h-0 flex-col overflow-hidden rounded-md bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:w-[340px] lg:shrink-0">
+      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1">
+        <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span className="flex-1 text-sm">Claude</span>
+        <select aria-label="Modelo" value={model} onChange={(e) => chat.setModel(e.target.value)} className="h-6 rounded border border-border bg-surface px-1 text-[11px]"><option value="">Automático</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
+        <Icon icon={Plus} label="Conversación nueva" disabled={busy} onClick={chat.clear} />
+        <Icon icon={X} label="Cerrar el chat" onClick={onClose} />
+      </div>
+      {!state ? <p className="p-3 text-sm text-muted-foreground">Buscando Claude…</p> : !ready ? <Setup state={state} onInstall={chat.install} onSignIn={chat.signIn} onCheck={chat.check} /> : (
+        <>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-[13px] leading-snug">
+            {!messages.length && (
+              <div className="space-y-1.5">
+                <p className="pb-1 text-muted-foreground">Dime qué quieres y lo hago en el montaje. Lo ves al momento y se puede deshacer.</p>
+                {IDEAS.map(([label, start]) => <button key={label} type="button" onClick={() => { setText(start); input.current.focus() }} className="block w-full rounded-md border border-border px-3 py-2 text-left hover:bg-surface-elevated">{label}</button>)}
+              </div>
+            )}
+            {messages.map((m, i) => (
+              m.role === 'user' ? <div key={i} className="ml-6 whitespace-pre-wrap rounded-lg bg-surface-elevated px-3 py-2">{m.text}</div>
+                : m.role === 'tool' ? <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">{m.done ? m.failed ? <X className="h-3.5 w-3.5 shrink-0 text-red-400" /> : <Check className="h-3.5 w-3.5 shrink-0 text-[#7ee2a8]" /> : <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />}<span className="min-w-0 truncate">{m.agent ? '↳ ' : ''}{m.summary || TOOLS[m.name] || m.name}</span></div>
+                  : m.role === 'error' ? <div key={i} role="alert" className="rounded-md bg-red-500/15 px-3 py-2 text-red-300">{m.text}</div>
+                    : <div key={i}><Text>{m.text}</Text></div>
+            ))}
+            {busy && <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Trabajando…</p>}
+            <span ref={end} />
+          </div>
+          <div className="shrink-0 border-t border-border p-2">
+            {(range || chosen > 0) && <p className="flex gap-1.5 pb-1.5 text-[11px] text-muted-foreground">{range && <span className="rounded bg-[#ffd60a]/20 px-1.5 py-0.5 text-[#ffd60a]">Franja marcada</span>}{chosen > 0 && <span className="rounded bg-surface-elevated px-1.5 py-0.5">{chosen === 1 ? '1 elegido' : `${chosen} elegidos`}</span>}</p>}
+            <div className="flex items-end gap-1.5 rounded-lg border border-border bg-background p-1.5 focus-within:border-link">
+              <textarea ref={input} aria-label="Mensaje para Claude" rows={Math.min(8, Math.max(2, text.split('\n').length))} value={text} placeholder="Pídele algo a Claude…" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} className="min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] outline-none" />
+              {busy ? <Icon icon={Square} label="Parar" onClick={chat.stop} /> : <button type="button" aria-label="Enviar" disabled={!text.trim()} onClick={send} className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground disabled:opacity-35"><ArrowUp className="h-4 w-4" /></button>}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}

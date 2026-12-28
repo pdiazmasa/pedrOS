@@ -43,6 +43,27 @@ jobs:
         with:
           path: desktop/whisper
           key: whisper-${{ env.WHISPER }}-3
+      - uses: actions/cache@v4
+        id: ffmpeg
+        with:
+          path: desktop/ffmpeg
+          key: ffmpeg-lgpl-8-1
+      - name: Motor de vídeo
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Compilación LGPL: trae NVENC, Quick Sync y AMF, y no lleva partes GPL.
+          name=$(gh release view latest -R BtbN/FFmpeg-Builds --json assets --jq '[.assets[].name|select(test("^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\\.zip$"))]|sort|last')
+          echo "$name"
+          gh release download latest -R BtbN/FFmpeg-Builds -p "$name" -D ../../ff
+          mkdir -p ffmpeg ../../ff/x
+          7z x -y "../../ff/$name" -o../../ff/x > /dev/null
+          cp ../../ff/x/*/bin/ffmpeg.exe ffmpeg/
+          cp ../../ff/x/*/LICENSE.txt ffmpeg/
+          ls -la ffmpeg
+          ffmpeg/ffmpeg.exe -hide_banner -encoders | grep -i 264
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-artifact@v4

@@ -194,7 +194,9 @@ export class Player {
     }
   }
 
-  async play(from = this.time) {
+  /** `silent`: sin sonido, para grabar la voz por encima. */
+  async play(from = this.time, silent = this.silent) {
+    this.silent = silent
     this.halt()
     if (!this.duration) return
     const start = from >= this.duration - 0.05 ? 0 : Math.max(0, from)
@@ -211,7 +213,7 @@ export class Player {
     while (!run.stopped && performance.now() < limit && this.places.some((p) => start >= p.start && start < p.end && !this.readers.get(p.clip.id)?.queue.length)) await wait(10)
     if (run.stopped) return
     const origin = this.audio.currentTime + 0.08 - start
-    for (const sound of soundtrack(this.project)) {
+    for (const sound of silent ? [] : soundtrack(this.project)) {
       const kind = this.project.media[sound.media]?.kind
       const lead = async () => {
         while (!run.stopped && sound.at > this.time + 3) await wait(250)
@@ -275,6 +277,7 @@ export class Player {
   pause() {
     if (!this.playing) return
     this.playing = false
+    this.silent = false
     this.release?.()
     this.release = null
     this.halt()

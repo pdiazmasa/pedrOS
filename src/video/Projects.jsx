@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, Copy, Film, Plus, Search, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronLeft, Copy, Film, FolderOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react'
 import { ErrorNote, LoadError, SAVE_ERROR, Sheet } from '../components/ui'
 import { formatDay, toISO } from '../lib/dates'
 import { useData } from '../lib/useData'
@@ -9,7 +9,7 @@ import { DANGER, FIELD, Icon, SECONDARY } from './kit'
 import { coverOf } from './library'
 import { durationOf, tidy } from './model'
 import { canConnect, serve } from './remote'
-import { copyProject, createProject, deleteProject, loadProjects } from './store'
+import { adoptProject, copyProject, createProject, deleteProject, loadProjects } from './store'
 
 const clock = (s) => [s / 3600, (s / 60) % 60, s % 60].map(Math.floor).filter((v, i) => i || v).map((v) => String(v).padStart(2, '0')).join(':')
 const weight = (bytes) => { const steps = ['B', 'KB', 'MB', 'GB', 'TB']; const n = bytes ? Math.min(4, Math.floor(Math.log10(bytes) / 3)) : 0; return `${String(Math.round((bytes / 1000 ** n) * 10) / 10).replace('.', ',')} ${steps[n]}` }
@@ -68,6 +68,20 @@ export default function Projects() {
     }
   }
   const create = () => run(async () => navigate(`/video/${await createProject('Proyecto nuevo')}`))
+  const picker = useRef(null)
+  /** Abre un archivo .editator guardado aparte. */
+  async function openFile(file) {
+    setError('')
+    try {
+      const found = file ? { folder: null, project: JSON.parse(await file.text()) } : await disk.pickProject()
+      if (!found) return
+      if (!found.project?.id || !found.project.data) throw new Error('Ese archivo no es un proyecto de Editator.')
+      navigate(`/video/${await adoptProject({ folder: found.folder, project: { ...found.project, data: tidy(found.project.data) } })}`)
+    } catch (e) {
+      console.error('Abrir proyecto:', e)
+      setError(e instanceof SyntaxError ? 'Ese archivo no es un proyecto de Editator.' : e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''))
+    }
+  }
   const copy = (project) => run(async () => { await copyProject(project); await reload() })
   const erase = () => run(async () => {
     const others = projects.filter((p) => p.id !== deleting.id)
@@ -83,6 +97,8 @@ export default function Projects() {
         <header className="mb-4 flex min-h-10 items-center gap-2">
           {!window.editator && <Icon icon={ChevronLeft} label="Volver" onClick={() => navigate('/mas')} />}
           <span className="flex-1 text-sm font-semibold">Editator</span>
+          <button type="button" onClick={() => ((disk?.version ?? 0) >= 5 ? openFile() : picker.current.click())} className={`flex items-center gap-1.5 ${SECONDARY}`}><FolderOpen className="h-3.5 w-3.5" />Abrir proyecto</button>
+          <input ref={picker} type="file" accept=".editator" aria-label="Archivo de proyecto" onChange={(e) => { const [file] = e.target.files; e.target.value = ''; if (file) openFile(file) }} className="hidden" />
           {canConnect() && <button type="button" onClick={() => { disk.connectClaude().then(() => setConnecting(true), () => setError('No se ha podido abrir el complemento.')) }} className={`flex items-center gap-1.5 ${SECONDARY}`}><Sparkles className="h-3.5 w-3.5" />Conectar con Claude</button>}
         </header>
         <LoadError failed={failed} onRetry={reload} />

@@ -22,9 +22,24 @@ const kindOf = (file) => { const ext = path.extname(file).toLowerCase(); return 
 const MAX_READ = 64 * 1024 * 1024
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+/* ── Ajustes del programa: { gpu: 'fast' | 'auto' } ── */
+const settingsFile = () => path.join(app.getPath('userData'), 'ajustes.json')
+const settings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) } catch { return {} } }
+// En un portátil con dos gráficas, Windows daría la integrada: se pide la potente.
+if (settings().gpu !== 'auto') app.commandLine.appendSwitch('force_high_performance_gpu')
 if (!app.requestSingleInstanceLock()) app.quit()
 
 let window = null
+
+const resource = (...names) => path.join(app.isPackaged ? process.resourcesPath : __dirname, ...names)
+const send = (name, value) => window?.webContents.send(`editator:${name}`, value)
+const proxies = () => path.join(app.getPath('userData'), 'proxies')
+const video = require('./video.cjs')({ binary: resource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'), get folder() { return proxies() }, tell: (value) => send('proxy', value) })
+const chat = require('./chat.cjs')({
+  get folder() { return path.join(app.getPath('userData'), 'chat') },
+  get server() { return { command: process.execPath, args: [resource('claude', 'server', 'index.js')], env: { ELECTRON_RUN_AS_NODE: '1', EDITATOR_DATA: app.getPath('userData') } } },
+  tell: (value) => send('chat', value),
+})
 
 /* ── Qué puede leer: solo carpetas y archivos que has elegido tú ── */
 const allowedFile = () => path.join(app.getPath('userData'), 'permitido.json')
@@ -41,7 +56,7 @@ function allow(target) {
 }
 async function check(target) {
   if (typeof target !== 'string' || !path.isAbsolute(target)) throw new Error('Ruta no válida.')
-  const inside = (file) => [...permissions()].some((root) => {
+  const inside = (file) => [...permissions(), proxies()].some((root) => {
     const relative = path.relative(root, file)
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
   })
@@ -257,6 +272,69 @@ const actions = {
     return transcribe(samples, language)
   },
   async stopTranscribing() { listening?.control.abort(); listening?.child?.kill() },
+  /* Proxies */
+  async makeProxy(_, id, file, options) { return video.make(id, await check(file), options) },
+  async stopProxy() { video.stop() },
+  async dropProxy(_, id) { await video.drop(id) },
+  /** Qué hay en este ordenador, para poder explicar por qué algo va lento. */
+  async machine() {
+    const gpu = await app.getGPUInfo('basic').catch(() => null)
+    return { cores: os.cpus().length, cpu: os.cpus()[0]?.model, memory: Math.round(os.totalmem() / 1e9), encoder: video.available() ? (await video.pick().catch(() => []))[0] ?? null : null, gpus: gpu?.gpuDevice?.map((g) => ({ vendor: g.vendorId, active: g.active })) ?? [], fast: settings().gpu !== 'auto', version: app.getVersion() }
+  },
+  async setGpu(_, value) {
+    fs.writeFileSync(settingsFile(), JSON.stringify({ ...settings(), gpu: value === 'auto' ? 'auto' : 'fast' }))
+    app.relaunch()
+    app.exit(0)
+  },
+  /* Chat */
+  async chatState() { return chat.state() },
+  async chatInstall() { chat.install() },
+  async chatSignIn() { chat.signIn() },
+  async chatSend(_, message) { chat.send(message) },
+  async chatStop() { chat.stop() },
+  /** Carpeta de Google Drive de este ordenador, o null. */
+  async driveFolder() { return drive() },
+  /** Guarda un archivo creado en el editor (una grabación) en la carpeta del proyecto, sin pisar nada. */
+  async saveFile(_, folder, name, data) {
+    const root = folder ? await check(folder) : path.join(app.getPath('music'), 'Editator')
+    await fsp.mkdir(root, { recursive: true })
+    const { name: base, ext } = path.parse(cleanName(name))
+    if (!kindOf(name) || !(data instanceof Uint8Array)) throw new Error('Archivo no válido.')
+    let file = path.join(root, `${base}${ext}`)
+    for (let i = 2; fs.existsSync(file); i++) file = path.join(root, `${base} ${i}${ext}`)
+    await fsp.writeFile(file, data)
+    allow(file)
+    return { path: file, name: path.basename(file), size: data.byteLength, kind: kindOf(name) }
+  },
+  /** Copia el proyecto y todos sus archivos a una carpeta nueva, para llevarlo a otro sitio. `files`: rutas. */
+  async exportProject(_, name, project, files) {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Dónde guardar el proyecto', buttonLabel: 'Guardar aquí', properties: ['openDirectory', 'createDirectory'] })
+    if (canceled) return null
+    let root = path.join(filePaths[0], cleanName(name))
+    for (let i = 2; fs.existsSync(root); i++) root = path.join(filePaths[0], `${cleanName(name)} ${i}`)
+    const media = path.join(root, 'Archivos')
+    await fsp.mkdir(media, { recursive: true })
+    const list = await Promise.all((Array.isArray(files) ? files : []).map(check))
+    let done = 0
+    for (const file of list) {
+      send('packing', { done, total: list.length, name: path.basename(file) })
+      await fsp.copyFile(file, path.join(media, path.basename(file)), fs.constants.COPYFILE_FICLONE)
+      done++
+    }
+    await fsp.writeFile(path.join(root, cleanName(name) + PROJECT), JSON.stringify(project, null, 1))
+    allow(root)
+    return path.join(root, cleanName(name) + PROJECT)
+  },
+  /** Abre un archivo de proyecto: { folder, project }. */
+  async pickProject() {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Abrir un proyecto', defaultPath: drive() ?? undefined, filters: [{ name: 'Proyecto de Editator', extensions: [PROJECT.slice(1)] }], properties: ['openFile'] })
+    if (canceled) return null
+    const project = JSON.parse(await fsp.readFile(filePaths[0], 'utf8'))
+    if (!project?.id || !project.data) throw new Error('Ese archivo no es un proyecto de Editator.')
+    const folder = path.dirname(filePaths[0])
+    allow(folder)
+    return { folder, project }
+  },
   async pickFolder(_, start) {
     const defaultPath = start && fs.existsSync(start) ? start : drive() ?? app.getPath('videos')
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Carpeta del proyecto', buttonLabel: 'Usar esta carpeta', defaultPath, properties: ['openDirectory', 'createDirectory'] })
@@ -416,7 +494,7 @@ function createWindow() {
     if (input.key === 'F12') webContents.toggleDevTools()
     if (input.key === 'F11') window.setFullScreen(!window.isFullScreen())
   })
-  webContents.session.setPermissionRequestHandler((_, permission, done) => done(['screen-wake-lock', 'fullscreen', 'local-fonts'].includes(permission)))
+  webContents.session.setPermissionRequestHandler((_, permission, done, details) => done(['screen-wake-lock', 'fullscreen', 'local-fonts'].includes(permission) || (permission === 'media' && new URL(details.requestingUrl).origin === ORIGIN && details.mediaTypes?.every((t) => t === 'audio')))) // el micrófono, para la voz en off; nunca la cámara
   window.loadURL(`${HOME}/video`)
 }
 
@@ -433,6 +511,8 @@ function update() {
 }
 
 app.whenReady().then(() => {
+  // Proxies a medias de un cierre inesperado.
+  for (const name of fs.existsSync(proxies()) ? fs.readdirSync(proxies()) : []) if (name.endsWith('.tmp.mp4')) fs.rmSync(path.join(proxies(), name), { force: true })
   app.setAppUserModelId('es.pedros.editator')
   Menu.setApplicationMenu(null)
   openFile(process.argv)
@@ -443,6 +523,8 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => {
   listening?.child?.kill()
+  video.stop()
+  chat.stop()
   fs.rmSync(connectionFile(), { force: true })
   for (const { temporary } of exportsOpen.values()) fs.rmSync(temporary, { force: true })
 })

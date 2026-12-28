@@ -8,6 +8,8 @@ import {
 import { effectLabel } from './effects'
 import { keyTimes } from './keys'
 import { offsetOf } from './speed'
+import { MenuList } from './kit'
+import Pointers from './Pointers'
 import { useTime } from './useTime'
 
 const PAD = 16 // px a cada lado
@@ -131,13 +133,14 @@ function TrackHead({ row, state, onChange }) {
   )
 }
 
-export default function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropItem, onTransition, onJoint, edit, endGroup }) {
+export default function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
   const scroller = useRef(null)
   const heads = useRef(null)
   const drag = useRef(null)
   const anchor = useRef(null) // al hacer zoom, segundo que no se mueve de sitio: { time, x }
   const [moving, setMoving] = useState(null) // clips que se están recolocando: { ids, dx, dy, … }
   const [box, setBox] = useState(null) // marco de selección: { x0, y0, x1, y1 }
+  const [asked, setAsked] = useState(null) // menú del botón derecho: { x, y, id }
   const [blade, setBlade] = useState(null)
   const carried = useCarried()
   const [target, setTarget] = useState(null) // dónde caería lo que se trae de un panel: { time, joint? }
@@ -358,6 +361,26 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
     if (!d.moved) { onSelect(d.keep); onSeek(timeAt(event)) }
   }
 
+  /** Botón derecho sobre un elemento o en un hueco. */
+  function ask(event, id = null) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (id && !selected.includes(id)) onSelect([id])
+    setAsked({ x: Math.min(event.clientX, window.innerWidth - 240), y: event.clientY, id })
+  }
+  useEffect(() => {
+    if (!asked) return undefined
+    const away = (event) => { if (event.type === 'keydown' ? event.key === 'Escape' : !event.target.closest?.('[role=menu]')) setAsked(null) }
+    for (const name of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(name, away, true)
+    return () => { for (const name of ['pointerdown', 'keydown', 'wheel']) window.removeEventListener(name, away, true) }
+  }, [asked])
+  /** Dónde está un elemento, para el puntero de Claude. */
+  const spotOf = (id) => {
+    const found = find(project, id)
+    const row = found && rows.find((r) => r.list === found.list && (found.list === 'clips' || r.track === (found.item.track ?? 0)))
+    return row && { x: PAD + (found.item.at + lengthOf(found.item) / 2) * px, y: row.top + row.height / 2 }
+  }
+
   const block = ({ item, key = item.id, list, start, length, row, label, tint, children }) => {
     const chosen = selected.includes(item.id)
     const width = Math.max(4, length * px)
@@ -371,6 +394,7 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
           aria-label={label}
           aria-pressed={chosen}
           {...handlers('move')}
+          onContextMenu={(e) => ask(e, item.id)}
           onKeyDown={(e) => { if (e.key === 'Enter') onSelect([item.id]) }}
           className={`relative block h-full w-full overflow-hidden rounded text-left text-[11px] text-[#fff] ${tint} ${chosen ? 'touch-none' : 'touch-manipulation'} ${tool === 'cut' ? 'cursor-crosshair' : ''}`}
         >
@@ -416,7 +440,7 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
         onPointerLeave={() => setBlade(null)}
         className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
       >
-        <div className="relative min-h-full select-none" style={{ width: `max(100%, ${total * px + PAD * 2 + 240}px)`, height: bottom + 24 }} onPointerDown={startBox} onPointerMove={growBox} onPointerUp={endBox} onPointerCancel={endBox}>
+        <div className="relative min-h-full select-none" style={{ width: `max(100%, ${total * px + PAD * 2 + 240}px)`, height: bottom + 24 }} onContextMenu={(e) => ask(e)} onPointerDown={startBox} onPointerMove={growBox} onPointerUp={endBox} onPointerCancel={endBox}>
           <Ruler
             clock={clock}
             aria-label="Posición"
@@ -478,9 +502,12 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
           {box && <span aria-hidden="true" className="pointer-events-none absolute z-40 border border-link bg-link/15" style={{ left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }} />}
           {caught !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 w-px bg-[#30d5c8]" style={{ left: PAD + caught * px, top: RULER }} />}
           {tool === 'cut' && blade !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 border-l border-dashed border-[#ffd60a]" style={{ left: blade, top: RULER }} />}
+          {range && <span aria-label="Franja marcada" className="pointer-events-none absolute bottom-0 top-0 z-10 border-x-2 border-[#ffd60a] bg-[#ffd60a]/10" style={{ left: PAD + range[0] * px, width: Math.max(2, (range[1] - range[0]) * px) }} />}
+          <Pointers visit={visit} spotOf={spotOf} />
           <Playhead clock={clock} px={px} />
         </div>
       </div>
+      {asked && <MenuList items={menu(asked.id)} onDone={() => setAsked(null)} className="!fixed" style={asked.y > window.innerHeight * 0.6 ? { left: asked.x, bottom: window.innerHeight - asked.y } : { left: asked.x, top: asked.y }} />}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { annotate, describe, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { canTranscribe } from './speech'
+import { changedIds } from './model'
 import { loadProjects } from './store'
 
 /** Contesta a Claude mientras hay un proyecto abierto. Devuelve lo último que ha hecho, para enseñarlo. */
@@ -10,12 +11,29 @@ export function useRemote({ id, project, name, files, edit, maker }) {
   const ready = Boolean(project)
   const live = useRef(null)
   const [said, setSaid] = useState('')
+  const [visit, setVisit] = useState(null) // por dónde ha pasado Claude: { key, name, text, ids }
+  const line = useRef(Promise.resolve())
   const { start, job } = maker
   useEffect(() => { live.current = { project, name, files, job } })
 
   useEffect(() => {
     if (!ready) return undefined
     const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
+    async function apply({ resumen, operaciones, agente }) {
+      if (operaciones?.length && operaciones.every(isStudy)) return startStudy(operaciones, live.current.files)
+      const before = live.current.project
+      const next = await operate(before, operaciones, live.current.files)
+      if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')
+      // Al momento, sin esperar a que se pinte: puede llegar otra petición enseguida.
+      const after = edit(() => next)
+      live.current = { ...live.current, project: after }
+      const text = String(resumen ?? '').slice(0, 120)
+      const name = String(agente ?? 'Claude').slice(0, 24)
+      setSaid(agente ? `${name}: ${text}` : text)
+      setVisit({ key: performance.now(), name, text, ids: changedIds(before, after) })
+      const { archivos, ...state } = describe(after, live.current.name, []) // eslint-disable-line no-unused-vars
+      return state
+    }
     return serve({
       ver_montaje: async () => ({ ...(await annotate(see())), equipo: await health(live.current.project), guia: guide() }),
       async abrir_proyecto({ id: wanted }) {
@@ -37,17 +55,8 @@ export function useRemote({ id, project, name, files, edit, maker }) {
         if (page && !files.length) throw new Error('No hay más archivos.')
         return { ...(await sheet(now, tiempos, files)), ...(files.length > 1 && { archivos: files.map((f) => ({ id: f.id, nombre: f.file?.name ?? now.media[f.id].name })), paginas: Math.ceil(seen.length / 8) }) }
       },
-      async editar({ resumen, operaciones }) {
-        if (operaciones?.length && operaciones.every(isStudy)) return startStudy(operaciones, live.current.files)
-        const before = live.current.project
-        const next = await operate(before, operaciones, live.current.files)
-        if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')
-        // Al momento, sin esperar a que se pinte: puede llegar otra petición enseguida.
-        live.current = { ...live.current, project: edit(() => next) }
-        setSaid(String(resumen ?? '').slice(0, 120))
-        const { archivos, ...state } = describe(next, live.current.name, []) // eslint-disable-line no-unused-vars
-        return state
-      },
+      // De una en una: si hay varios agentes, cada uno edita sobre lo que ha dejado el anterior.
+      editar: (request) => { const next = line.current.then(() => apply(request)); line.current = next.catch(() => {}); return next },
       async crear_subtitulos({ idioma = 'es' }) {
         if (!canTranscribe()) throw new Error('Esta versión de Editator no puede.')
         if (!live.current.project.clips.length) throw new Error('El montaje está vacío.')
@@ -64,5 +73,5 @@ export function useRemote({ id, project, name, files, edit, maker }) {
     const timer = setTimeout(setSaid, 8000, '')
     return () => clearTimeout(timer)
   }, [said])
-  return said
+  return { said, visit }
 }
