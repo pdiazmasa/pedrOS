@@ -79,6 +79,12 @@ async function handleOf(file) {
   return entry.handle
 }
 
+/** Da permiso para esos archivos y devuelve sus datos. */
+const picked = (files) => Promise.all(files.map(async (file) => {
+  allow(file)
+  const stat = await fsp.stat(file)
+  return { path: file, name: path.basename(file), size: stat.size, modified: stat.mtimeMs, kind: kindOf(file) }
+}))
 async function list(folder, depth = 4) {
   const found = []
   for (const item of await fsp.readdir(folder, { withFileTypes: true }).catch(() => [])) {
@@ -346,12 +352,16 @@ const actions = {
     const [label, list] = { audio: ['Audio', AUDIO], video: ['Vídeo e imágenes', [...VIDEO, ...IMAGE]], lut: ['LUT', LUT] }[kind] ?? ['Archivos', [...VIDEO, ...IMAGE, ...AUDIO, ...LUT]]
     const extensions = list.map((e) => e.slice(1))
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Añadir', defaultPath: start && fs.existsSync(start) ? start : undefined, filters: [{ name: label, extensions }], properties: ['openFile', 'multiSelections'] })
-    if (canceled) return []
-    return Promise.all(filePaths.map(async (file) => {
+    return canceled ? [] : picked(filePaths)
+  },
+  /** Archivos y carpetas arrastrados desde Windows. */
+  async dropped(_, paths) {
+    const found = await Promise.all((Array.isArray(paths) ? paths : []).filter((p) => typeof p === 'string' && path.isAbsolute(p)).slice(0, 500).map(async (file) => {
+      if (!(await fsp.stat(file)).isDirectory()) return kindOf(file) ? picked([file]) : []
       allow(file)
-      const stat = await fsp.stat(file)
-      return { path: file, name: path.basename(file), size: stat.size, modified: stat.mtimeMs, kind: kindOf(file) }
+      return list(file)
     }))
+    return found.flat()
   },
   async list(_, folder) { return list(await check(folder)) },
   async stat(_, file) {

@@ -238,6 +238,21 @@ export function removeAll(project, ids) {
   return next
 }
 
+/** Borra y arrima: los clips que venían detrás ocupan el sitio de los que se quitan. */
+export function rippleDelete(project, ids) {
+  const places = layout(project)
+  const rest = places.filter((p) => !ids.includes(p.clip.id))
+  // El hueco que deja cada uno, sin contar lo que pisaba de sus vecinos por una transición.
+  const gone = places.filter((p) => ids.includes(p.clip.id)).map((p) => ({
+    start: Math.max(p.start, ...rest.filter((r) => r.start < p.start && r.end > p.start).map((r) => r.end)),
+    end: Math.min(p.end, ...rest.filter((r) => r.start > p.start && r.start < p.end).map((r) => r.start)),
+  }))
+  const next = compact(removeAll(project, ids))
+  if (!gone.length) return next
+  const shift = (at) => gone.reduce((sum, p) => (p.end <= at + 0.02 ? sum + Math.max(0, p.end - p.start) : sum), 0)
+  return { ...next, clips: next.clips.map((c) => { const by = shift(c.at); return by ? { ...c, at: round(c.at - by) } : c }) }
+}
+
 /** Archivos que salen en el montaje: { [id]: … }. En `media` puede haber más, importados y sin usar. */
 export function usedMedia(project) {
   const used = new Set([...project.clips, ...project.audio, ...project.overlays, ...project.effects].flatMap((i) => [i.media, i.lut?.id]))

@@ -480,6 +480,15 @@ export function waveform(id, kind = 'audio') {
 }
 
 /* ── Elegir archivos ── */
+/** Archivos arrastrados desde Windows. Hay que llamarla dentro del propio evento: después ya no se pueden leer. */
+export async function dropped(data) {
+  const files = [...data.files]
+  const handles = [...data.items].filter((i) => i.kind === 'file').map((i) => i.getAsFileSystemHandle?.().catch(() => null))
+  const found = (await disk?.dropped?.(files)) ?? []
+  if (found.length) return found.map((f) => ({ file: new DiskFile(f) }))
+  // En la web, o si viene de otra ventana y no es un archivo del ordenador.
+  return Promise.all(files.map(async (file, i) => ({ file, handle: (await handles[i]) ?? undefined })))
+}
 export const canPick = () => Boolean(disk) || 'showOpenFilePicker' in window
 /** Selector del programa o de Chrome, que permiten recordar dónde está el archivo. */
 export async function pick(kind, folder) {

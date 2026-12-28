@@ -22,12 +22,12 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 /** Pestañas del módulo: van en su barra. */
 export function MediaTabs({ tab, onTab }) {
   return (
-    <div role="tablist" className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+    <div role="tablist" className="@container flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
       {TABS.map(({ id, label, icon }) => {
         const Shape = icon
         return (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)} className={`flex h-12 shrink-0 flex-col items-center justify-center gap-1 px-2.5 text-[11px] leading-none ${tab === id ? 'text-link' : 'text-foreground-secondary hover:text-foreground'}`}>
-            <Shape className="h-[18px] w-[18px]" strokeWidth={1.6} />{label}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} aria-label={label} title={label} onClick={() => onTab(id)} className={`flex h-12 min-w-8 flex-auto flex-col items-center justify-center gap-1 px-1 text-[10px] leading-none @min-[34rem]:text-[11px] ${tab === id ? 'text-link' : 'text-foreground-secondary hover:text-foreground'}`}>
+            <Shape className="h-[18px] w-[18px]" strokeWidth={1.6} /><span className={tab === id ? '' : '@max-[22rem]:hidden'}>{label}</span>
           </button>
         )
       })}
@@ -66,7 +66,7 @@ function Card({ item, used, proxy, common, disabled, onAdd, onCommon }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, tab, children }) {
+export default function MediaPanel({ files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -74,7 +74,7 @@ export default function MediaPanel({ files, proxyOf, common, onCommon, folder, c
   const sfx = tab === 'audio' && canSfx && place === 'sfx'
   const shown = (place === 'common' ? common.filter((f) => !f.file.missing) : files).filter((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab) && f.file.name.toLowerCase().includes(query.trim().toLowerCase()))
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); onDropFiles(e.dataTransfer) }}>
       {isMedia && (
         <div className="flex shrink-0 items-center gap-2 p-2">
           {canFolder && !folder ? <button type="button" onClick={onFolder} className={`flex shrink-0 items-center gap-1.5 ${PRIMARY}`}><FolderOpen className="h-4 w-4" strokeWidth={1.75} />Elegir carpeta</button> : null}
@@ -83,7 +83,7 @@ export default function MediaPanel({ files, proxyOf, common, onCommon, folder, c
         </div>
       )}
       {isMedia && <div className="px-2 pb-1"><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }, ...(tab === 'audio' && canSfx ? [{ id: 'sfx', label: 'Efectos' }] : [])]} value={sfx ? 'sfx' : place === 'sfx' ? 'project' : place} onChange={setPlace} /></div>}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
+      <div key={`${tab}-${place}`} className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {isMedia && place === 'common' && !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Guarda aquí lo que uses en todos los vídeos, como un final o un logo: pulsa la estrella de un archivo o Importar.</p>}
         {sfx && [...new Set(SOUNDS.map((x) => x.group))].map((group) => (
           <section key={group} className="mb-3">
@@ -99,6 +99,12 @@ export default function MediaPanel({ files, proxyOf, common, onCommon, folder, c
             </div>
           </section>
         ))}
+        {isMedia && !sfx && place === 'project' && !files.some((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab)) && (
+          <button type="button" onClick={() => (canFolder && !folder ? onFolder() : onPick(tab))} className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground hover:border-link hover:text-foreground">
+            <FolderOpen className="h-7 w-7" strokeWidth={1.4} />
+            <span>{canFolder && !folder ? 'Elige la carpeta donde están tus vídeos. Puede ser de Google Drive.' : `Pulsa para añadir ${tab === 'audio' ? 'música o sonidos' : 'vídeos y fotos'}, o arrástralos desde Windows.`}</span>
+          </button>
+        )}
         {isMedia && !sfx && <ul className={GRID}>{shown.map((item) => <Card key={item.id} item={item} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
         {tab === 'text' && (
           <div className={GRID}>

@@ -133,7 +133,7 @@ function TrackHead({ row, state, onChange }) {
   )
 }
 
-export default function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
+export default function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
   const scroller = useRef(null)
   const heads = useRef(null)
   const drag = useRef(null)
@@ -199,7 +199,7 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
   /** La unión de clips más cercana al ratón. */
   const jointAt = (x) => joints.reduce((best, j) => (!best || Math.abs(PAD + j.time * px - x) < Math.abs(PAD + best.time * px - x) ? j : best), null)
   function dragOver(event) {
-    if (event.dataTransfer.types.includes('text/editator')) { event.preventDefault(); return }
+    if (['text/editator', 'Files'].some((type) => event.dataTransfer.types.includes(type))) { event.preventDefault(); return }
     if (!event.dataTransfer.types.includes(TYPE)) return
     event.preventDefault()
     const { x } = point(event)
@@ -217,16 +217,19 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
 
   function dropMedia(event) {
     const id = event.dataTransfer.getData('text/editator')
-    if (!id) return
+    const outside = event.dataTransfer.types.includes('Files')
+    if (!id && !outside) return
     event.preventDefault()
     const { x, y } = point(event)
     const t = Math.max(0, (x - PAD) / px)
     const row = rowAt(y)
     const main = row.list === 'clips' || !project.clips.length
-    onDropMedia(id, {
+    const place = {
       time: snap(t), main, over: !main && row.list !== 'audio',
       track: row.list === 'overlays' ? row.track : row.list === 'audio' ? row.track : undefined,
-    })
+    }
+    if (outside) onDropFiles(event.dataTransfer, place)
+    else onDropMedia(id, place)
   }
 
   /** Ajusta `t` al cabezal, a los cortes, a los marcadores o al principio si está cerca. */

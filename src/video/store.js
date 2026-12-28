@@ -44,6 +44,7 @@ const STEPS = 100
 export function useProject(id) {
   const [state, setState] = useState({ project: null, name: '', past: [], future: [], failed: false })
   const [unsaved, setUnsaved] = useState(false) // no se ha podido guardar
+  const [pending, setPending] = useState(false) // cambios de camino a la nube
   const current = useRef(null)
   const saved = useRef(null) // { rev, project }
   const timer = useRef(null)
@@ -77,13 +78,15 @@ export function useProject(id) {
   const save = useCallback(async () => {
     clearTimeout(timer.current)
     const project = current.current
-    if (saving.current || !saved.current || project === saved.current.project) return
+    if (saving.current) return
+    if (!saved.current || project === saved.current.project) { setPending(false); return }
     saving.current = true
     try {
       const rows = await unwrap(supabase.from('video_projects').update({ data: project }).eq('id', id).eq('rev', saved.current.rev).select('rev'))
       if (rows.length) saved.current = { rev: rows[0].rev, project }
       else accept(await unwrap(supabase.from('video_projects').select('name, data, rev').eq('id', id).single()))
       setUnsaved(false)
+      setPending(current.current !== saved.current.project)
       keep()
     } catch (e) {
       console.error('Guardar proyecto:', e)
@@ -150,6 +153,7 @@ export function useProject(id) {
     const before = current.current
     const project = settle(change(before), before)
     if (project === before) return before
+    setPending(true)
     const joined = key !== null && key === group.current
     group.current = key
     current.current = project
@@ -178,5 +182,5 @@ export function useProject(id) {
   const endGroup = useCallback(() => { group.current = null }, [])
   const rename = useCallback((name) => { title.current = name; setState((s) => ({ ...s, name })) }, [])
   const revision = useCallback(() => saved.current?.rev, [])
-  return { ...state, revision, unsaved, edit, undo, redo, endGroup, rename, reload: load }
+  return { ...state, revision, unsaved, pending, edit, undo, redo, endGroup, rename, reload: load }
 }

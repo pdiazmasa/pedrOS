@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeftToLine, ArrowRightToLine, Bookmark, Camera, ChevronLeft, Copy, Expand, Film, FoldHorizontal, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
-import { AudioLines, ClipboardPaste, FileCode, FileDown, FolderDown, Group, Layers, Mic, Paintbrush, PackageOpen, Rewind, Sparkles, Ungroup, X } from 'lucide-react'
+import { AudioLines, ClipboardPaste, FileCode, FileDown, FolderDown, Group, Layers, Mic, Paintbrush, PackageOpen, Rewind, SkipBack, SkipForward, Sparkles, StepBack, StepForward, Ungroup, X, Keyboard, Check, CloudOff } from 'lucide-react'
 import { ErrorNote, LoadError } from '../components/ui'
 import { touch } from './background'
 import CaptionsPanel from './CaptionsPanel'
@@ -11,10 +11,10 @@ import ExportSheet from './ExportSheet'
 import Inspector from './Inspector'
 import ChatPanel from './ChatPanel'
 import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
-import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
+import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, removeAll, setGroup, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups,
+  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, lengthOf, paste, pasteLook, removeAll, rippleDelete, setGroup, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
@@ -22,6 +22,8 @@ import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
 import { Color, Toggle } from './controls'
 import Brush from './Brush'
+import Shortcuts from './Shortcuts'
+import Together from './Together'
 import Handles from './Handles'
 import { renameProject, useProject } from './store'
 import Timeline from './Timeline'
@@ -37,17 +39,28 @@ import { QUALITIES, setView, useView, viewSize } from './view'
 import Workspace from './Workspace'
 
 const MAX_ZOOM = 400 // px por segundo
+/** Minutos, segundos y fotogramas: 1:05:12. */
+const timecode = (s, fps) => {
+  const total = Math.floor(s * fps + 0.01)
+  const [whole, rest] = [Math.floor(total / fps), Math.floor(total % fps)]
+  return [Math.floor(whole / 60), ...[whole % 60, rest].map((n) => String(n).padStart(2, '0'))].join(':')
+}
 const minutes = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) / 10 % 60).toFixed(1).padStart(4, '0').replace('.', ',')}`
 
+/** Si el trabajo está guardado. */
+function Saved({ unsaved, pending }) {
+  const Shape = unsaved ? CloudOff : Check
+  return <span role="status" className={`flex items-center gap-1 pr-1 text-[11px] max-lg:hidden ${unsaved ? 'text-[#ffd60a]' : 'text-muted-foreground'}`}><Shape className="h-3 w-3" />{unsaved ? 'Guardado solo aquí' : pending ? 'Guardando…' : 'Guardado'}</span>
+}
 /** El segundo actual. Va aparte para que solo se pinte esto mientras se reproduce. */
-function Elapsed({ clock }) {
-  return <span className="text-xs tabular-nums text-link">{useTime(clock, minutes)}</span>
+function Elapsed({ clock, fps }) {
+  return <span className="text-[13px] font-semibold tabular-nums text-link">{useTime(clock, (t) => timecode(t, fps))}</span>
 }
 
 export default function Editor() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { project, name, past, future, failed, unsaved, edit, undo, redo, endGroup, rename, reload, revision } = useProject(id)
+  const { project, name, past, future, failed, unsaved, pending, edit, undo, redo, endGroup, rename, reload, revision } = useProject(id)
   const canvas = useRef(null)
   const player = useRef(null)
   const inputs = { video: useRef(null), audio: useRef(null), lut: useRef(null), relink: useRef(null) }
@@ -205,6 +218,21 @@ export default function Editor() {
     const next = edge === 'in' ? [time, now && now[1] > time ? now[1] : Math.max(time + 0.1, duration)] : [now && now[0] < time ? now[0] : 0, time]
     return next[1] - next[0] > 0.05 ? next : null
   }), [clock, duration])
+  const step = useCallback((way) => seek(player.current.time + way / (project?.fps ?? 30)), [project?.fps, seek])
+  /** Al corte anterior o al siguiente. */
+  const jump = useCallback((way) => {
+    const now = player.current.time
+    const cuts = [0, duration, ...['clips', 'overlays', 'texts', 'effects', 'audio'].flatMap((l) => project[l].flatMap((i) => [i.at, i.at + lengthOf(i)]))].sort((a, b) => a - b)
+    const next = way > 0 ? cuts.find((t) => t > now + 0.02) : cuts.findLast((t) => t < now - 0.02)
+    if (next !== undefined) seek(next)
+  }, [duration, project, seek])
+  /** Borra lo elegido y arrima lo que venía detrás en la pista de vídeo. */
+  const ripple = useCallback(() => {
+    if (!selected.length) return
+    edit((p) => rippleDelete(p, selected))
+    setSelected([])
+  }, [edit, selected])
+  const [help, setHelp] = useState(false)
   useEffect(() => {
     const onKey = (event) => {
       if (exporting || event.target.closest?.('input:not([type=range]), textarea, dialog')) return
@@ -212,14 +240,14 @@ export default function Editor() {
       const command = event.ctrlKey || event.metaKey
       const actions = command && event.altKey ? { c: copyLook, v: putLook } : command
         ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
-        : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: erase, backspace: erase, ...(event.target.type !== 'range' && { arrowleft: () => seek(player.current.time - 1 / (project?.fps ?? 30)), arrowright: () => seek(player.current.time + 1 / (project?.fps ?? 30)) }) }
+        : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
       if (!actions[key]) return
       event.preventDefault()
       actions[key]()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [markRange, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, project?.fps, redo, seek, side, toggle, undo])
+  }, [markRange, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, side, step, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
   async function add(picked, place) {
@@ -240,6 +268,14 @@ export default function Editor() {
       setBusy(false)
     }
   }
+
+  // Soltar un archivo fuera de sitio no debe sacar del editor.
+  useEffect(() => {
+    const hold = (event) => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault() }
+    window.addEventListener('dragover', hold)
+    window.addEventListener('drop', hold)
+    return () => { window.removeEventListener('dragover', hold); window.removeEventListener('drop', hold) }
+  }, [])
 
   const [common, setCommon] = useState([]) // archivos para todos los proyectos
   useEffect(() => { commonFiles().then(setCommon) }, [])
@@ -419,6 +455,17 @@ export default function Editor() {
       if (e.name !== 'AbortError') setError('No se ha podido abrir el archivo.')
     }
   }
+  /** Archivos arrastrados desde Windows: a la línea de tiempo si hay `place`; si no, al panel. */
+  async function dropFiles(data, place) {
+    try {
+      const picked = await dropped(data)
+      if (!picked.length) setError('Ahí no hay vídeos, fotos ni sonidos que se puedan abrir.')
+      else await (place ? add(picked, place) : bring(picked))
+    } catch (e) {
+      console.error('Soltar:', e)
+      setError('No se han podido abrir esos archivos.')
+    }
+  }
   async function chooseFolder(start) {
     const path = await disk.pickFolder(typeof start === 'string' ? start : folder)
     if (!path) return
@@ -545,6 +592,7 @@ export default function Editor() {
           busy={busy}
           onFolder={chooseFolder}
           onPick={importFrom}
+          onDropFiles={dropFiles}
           onAdd={(item) => add([{ file: item.file }])}
           onText={newText}
           onTransition={(type) => edit((p) => setTransition(p, type, clock.get(), selected[0]))}
@@ -567,20 +615,29 @@ export default function Editor() {
             <div className="relative" style={{ aspectRatio: `${ratio[0]} / ${ratio[1]}`, width: `min(100cqw - 1rem, (100cqh - 1rem) * ${ratio[0] / ratio[1]})` }}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
+              {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
               {found && !brush && !playing && ['clips', 'texts', 'overlays', 'captions'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
             </div>
           </div>
-          <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 lg:h-9">
-            <span className="flex gap-1.5"><Elapsed clock={clock} /><span className="text-xs tabular-nums text-muted-foreground">/ {minutes(duration)}</span></span>
-            <button type="button" aria-label={playing ? 'Pausar' : 'Reproducir'} title="Espacio" disabled={!duration} onClick={toggle} className="flex h-10 w-10 items-center justify-center rounded-md hover:bg-surface-elevated disabled:opacity-40 lg:h-8 lg:w-8">
-              {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}
-            </button>
-            <span className="flex items-center justify-end gap-1">
-              <select aria-label="Calidad de visualización" title="Calidad de la vista previa. El vídeo exportado no cambia." value={view.quality} onChange={(e) => setView({ quality: e.target.value })} className="h-7 rounded border border-border bg-surface px-1 text-xs">{QUALITIES.map(([quality, label]) => <option key={quality} value={quality}>{label}{quality === 'auto' ? '' : ` · ${quality}p`}</option>)}</select>
-              <select aria-label="Formato" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className="h-7 rounded border border-border bg-surface px-1 text-xs">{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>
-              <Icon icon={Camera} label="Guardar fotograma" title="Guardar este fotograma como foto" disabled={!duration || busy} onClick={snap} />
-              <Icon icon={Expand} label="Pantalla completa" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : viewer.current.requestFullscreen())} />
-            </span>
+          <div className="@container shrink-0 border-t border-border/60">
+            <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
+              <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap"><Elapsed clock={clock} fps={project.fps ?? 30} /><span className="text-xs tabular-nums text-muted-foreground @max-[26rem]:hidden">/ {timecode(duration, project.fps ?? 30)}</span></span>
+              <span className="flex items-center gap-0.5">
+                <Icon icon={SkipBack} label="Ir al principio" title="Ir al principio (Inicio)" disabled={!duration} onClick={() => seek(0)} className="@max-[26rem]:hidden" />
+                <Icon icon={StepBack} label="Fotograma anterior" title="Un fotograma atrás (←)" disabled={!duration} onClick={() => step(-1)} />
+                <button type="button" aria-label={playing ? 'Pausar' : 'Reproducir'} title="Espacio" disabled={!duration} onClick={toggle} className="mx-1 flex h-9 w-9 items-center justify-center rounded-full bg-foreground text-background transition-transform hover:scale-105 active:scale-95 disabled:opacity-40">
+                  {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}
+                </button>
+                <Icon icon={StepForward} label="Fotograma siguiente" title="Un fotograma adelante (→)" disabled={!duration} onClick={() => step(1)} />
+                <Icon icon={SkipForward} label="Ir al final" title="Ir al final (Fin)" disabled={!duration} onClick={() => seek(duration)} className="@max-[26rem]:hidden" />
+              </span>
+              <span className="flex min-w-0 items-center justify-end gap-0.5">
+                <select aria-label="Calidad de visualización" title="Calidad de la vista previa. El vídeo exportado no cambia." value={view.quality} onChange={(e) => setView({ quality: e.target.value })} className="h-7 min-w-0 max-w-24 rounded bg-transparent px-0.5 text-xs text-foreground-secondary hover:bg-surface-elevated">{QUALITIES.map(([quality, label]) => <option key={quality} value={quality} className="bg-surface">{label}{quality === 'auto' ? '' : ` · ${quality}p`}</option>)}</select>
+                <select aria-label="Formato" title="Forma del vídeo" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className="h-7 rounded bg-transparent px-0.5 text-xs text-foreground-secondary hover:bg-surface-elevated">{Object.keys(FORMATS).map((f) => <option key={f} className="bg-surface">{f}</option>)}</select>
+                <Icon icon={Camera} label="Guardar fotograma" title="Guardar este fotograma como foto" disabled={!duration || busy} onClick={snap} className="@max-[30rem]:hidden" />
+                <Icon icon={Expand} label="Pantalla completa" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : viewer.current.requestFullscreen())} />
+              </span>
+            </div>
           </div>
         </div>
       ),
@@ -593,6 +650,7 @@ export default function Editor() {
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
+              <Together chosen={chosen} edit={edit} endGroup={endGroup} />
               <button type="button" title="Ctrl+G" onClick={() => group(true)} className={SECONDARY}>Agrupar</button>
               <button type="button" title="Ctrl+Mayús+G" disabled={!chosen.some((c) => c.item.group)} onClick={() => group(false)} className={SECONDARY}>Desagrupar</button>
               <p className="col-span-2 text-xs text-muted-foreground">Copiar el aspecto de un elemento: Ctrl+Alt+C. Pegarlo en los elegidos: Ctrl+Alt+V.</p>
@@ -653,6 +711,7 @@ export default function Editor() {
         <Timeline
           project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={contextMenu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={(mediaId, place) => { const item = available.find((f) => f.id === mediaId); if (item) add([{ file: item.file }], place) }}
+          onDropFiles={dropFiles}
           onDropItem={dropItem}
           onJoint={(clipId) => { setSelected([clipId]); setTab('transition') }}
           onTransition={(clipId) => { setSelected([clipId]); setSection('image') }}
@@ -667,6 +726,8 @@ export default function Editor() {
         <Icon icon={ChevronLeft} label="Volver" title="Proyectos" onClick={() => navigate('/video')} />
         <Icon icon={LayoutDashboard} label="Colocar los módulos como al principio" onClick={workspace.reset} className="max-lg:hidden" />
         <input aria-label="Nombre" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="mx-auto h-8 min-w-0 flex-1 truncate rounded bg-transparent px-2 text-center text-sm font-semibold outline-none focus:bg-surface lg:max-w-md" />
+        <Saved unsaved={unsaved} pending={pending} />
+        <Icon icon={Keyboard} label="Atajos" title="Atajos (?)" onClick={() => setHelp(true)} className="max-lg:hidden" />
         {fresh && <button type="button" onClick={() => window.newVersion()} className="h-7 rounded-full bg-[#30d158]/20 px-3 text-xs text-[#7ee2a8] hover:bg-[#30d158]/30">Actualizar Editator</button>}
         {canChat && <button type="button" aria-pressed={chatting} onClick={openChat} className={`flex items-center gap-1.5 ${SECONDARY} ${chatting ? '!bg-[#d97757] !text-black' : ''}`}><Sparkles className="h-3.5 w-3.5" />Claude</button>}
         <Menu label="Sacar el proyecto" icon={PackageOpen} items={[
@@ -677,7 +738,7 @@ export default function Editor() {
         <button type="button" disabled={!project?.clips.length || busy} onClick={() => { player.current.pause(); setExporting(true) }} className={PRIMARY}>Exportar</button>
       </header>
       <LoadError failed={failed} onRetry={reload} />
-      <ErrorNote>{error || (unsaved && 'Sin conexión: los cambios aún no se han guardado.')}</ErrorNote>
+      <ErrorNote>{error}</ErrorNote>
       {missing.length > 0 && (
         <div role="alert" className="mb-1.5 flex shrink-0 items-center justify-between gap-4 rounded-md bg-surface py-1 pl-3 pr-1 text-sm">
           <span className="min-w-0 truncate">{locked ? 'Chrome pide permiso para leer tus vídeos' : `Falta ${project.media[missing[0]].name}`}</span>
@@ -692,6 +753,7 @@ export default function Editor() {
         {chatting && project && <ChatPanel chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}
       </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
+      {help && <Shortcuts onClose={() => setHelp(false)} />}
       {exporting && <ExportSheet project={project} range={range} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}
     </main>
   )
