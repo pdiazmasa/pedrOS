@@ -1,6 +1,6 @@
 /** Abrir, medir y convertir vídeos en este dispositivo. No se sube nada. */
 import {
-  ALL_FORMATS, BlobSource, canEncodeAudio, canEncodeVideo, Conversion, Input, Mp4OutputFormat, Output, StreamTarget,
+  ALL_FORMATS, BlobSource, canEncodeAudio, canEncodeVideo, Conversion, Input, Mp4OutputFormat, Output, StreamTarget, VideoSampleSink,
 } from 'mediabunny'
 
 const even = (n) => Math.round(n / 2) * 2
@@ -46,6 +46,20 @@ export async function openAudio(file) {
   return { input, duration: await input.computeDuration([track]) }
 }
 
+/** ¿Lee este dispositivo el original con soltura? Entonces no hace falta copia ligera. */
+export async function readsFast(video) {
+  let count = 0
+  let from = 0
+  for await (const sample of new VideoSampleSink(video.track).samples()) {
+    if (!count) from = performance.now()
+    sample.close()
+    count++
+    if (count > 200 || performance.now() - from > 1000) break
+  }
+  const fps = (count - 1) / ((performance.now() - from) / 1000)
+  return count > 10 && fps > video.info.fps * 2.5 // en una transición se leen dos a la vez
+}
+
 export async function pickEncoder(options) {
   for (const codec of ['avc', 'hevc']) {
     if (await canEncodeVideo(codec, { ...options, hardwareAcceleration: 'prefer-hardware' })) return { codec, hardware: true }
@@ -63,7 +77,8 @@ export async function convert(video, { short, bitrate, target, keyFrameInterval,
   const scale = short / Math.min(video.width, video.height)
   const width = even(video.width * scale)
   const height = even(video.height * scale)
-  const frameRate = video.info.fps
+  const { fps } = video.info
+  const frameRate = fps > 35 ? fps / 2 : fps // con la mitad basta para editar y tarda mucho menos
   const encoder = await pickEncoder({ width, height, bitrate, frameRate })
   await ensureAac()
   const canvas = new OffscreenCanvas(width, height)
@@ -75,7 +90,7 @@ export async function convert(video, { short, bitrate, target, keyFrameInterval,
     trim: { start: 0 },
     tracks: 'primary',
     video: {
-      codec: encoder.codec, bitrate, keyFrameInterval, forceTranscode: true, allowRotationMetadata: false, processedWidth: width, processedHeight: height,
+      codec: encoder.codec, bitrate, keyFrameInterval, frameRate, forceTranscode: true, allowRotationMetadata: false, processedWidth: width, processedHeight: height,
       process: (sample) => { sample.draw(context, 0, 0, width, height); return canvas },
     },
     audio: { codec: 'aac', bitrate: 256000 },

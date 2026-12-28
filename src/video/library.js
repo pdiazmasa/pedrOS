@@ -1,10 +1,11 @@
 /**
  * Los archivos de vídeo y audio en este dispositivo.
  * - Los originales se quedan donde están: solo se recuerda dónde (Chrome en ordenador).
- * - Las copias ligeras de los vídeos y los audios se guardan en el disco privado del navegador.
+ * - Si el dispositivo no lee bien un vídeo, o no puede recordar dónde está (móvil), se crea una copia ligera.
+ * - Las copias y los audios se guardan en el disco privado del navegador.
  */
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, StreamTarget } from 'mediabunny'
-import { convert, openAudio, openVideo } from './media'
+import { convert, openAudio, openVideo, readsFast } from './media'
 
 const PROXY = { short: 720, bitrate: 5e6, keyFrameInterval: 0.5 }
 export const ACCEPT = { video: 'video/mp4,video/quicktime,video/*,.mkv', audio: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac' }
@@ -99,6 +100,14 @@ export async function original(id, kind, ask = false) {
   }
 }
 
+/** Pide permiso para volver a leer los archivos de un proyecto (hace falta un toque del usuario). */
+export async function unlock(media) {
+  for (const [id, { kind }] of Object.entries(media)) {
+    if (statusOf(id)?.locked && !(await original(id, kind, true))) setStatus(id, { missing: true })
+  }
+  await prepare(media)
+}
+
 /** Vuelve a enlazar archivos que faltaban. Devuelve los ids encontrados. */
 export async function relink(picked, media) {
   const found = []
@@ -120,19 +129,36 @@ let working = null // { id, control }
 export async function prepare(media) {
   for (const [id, { kind }] of Object.entries(media)) {
     const now = status.get(id)
-    if (now?.ready === 'copy' || now?.progress !== undefined) continue
+    if (now?.ready === 'copy' || now?.progress !== undefined || (now?.ready && originals.has(id))) continue
     if (await readCopy(id)) { setStatus(id, { ready: 'copy' }); continue }
     const file = await original(id, kind)
-    if (!file) { setStatus(id, { missing: true }); continue }
+    if (!file) { setStatus(id, { missing: true, locked: Boolean(await recall(`handle:${id}`)) }); continue }
     if (kind === 'audio') {
       setStatus(id, { ready: 'original' })
       saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Audio sin guardar:', e))
+    } else if (canPick() && (await fast(id, file))) {
+      setStatus(id, { ready: 'original' })
     } else {
       setStatus(id, { ready: 'original', progress: 0 })
       queue.push(id)
     }
   }
   work()
+}
+
+async function fast(id, file) {
+  const known = await recall(`fast:${id}`)
+  if (known !== undefined) return known
+  try {
+    const video = await openVideo(file)
+    const result = await readsFast(video)
+    video.input.dispose()
+    await remember(`fast:${id}`, result)
+    return result
+  } catch (e) {
+    console.warn('Velocidad sin medir:', e)
+    return false
+  }
 }
 
 async function work() {
@@ -170,7 +196,7 @@ export async function forget(ids) {
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()
     originals.delete(id); sources.delete(id); status.delete(id); thumbs.delete(id); peaks.delete(id)
-    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`fast:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})
   }
 }

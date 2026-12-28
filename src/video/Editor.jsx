@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Film, Music, Pause, Play, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError, PRIMARY, SECONDARY, Segmented } from '../components/ui'
-import { ACCEPT, canPick, importFiles, pick, prepare, relink, statusOf, subscribe } from './library'
+import { ACCEPT, canPick, importFiles, pick, prepare, relink, statusOf, subscribe, unlock } from './library'
 import { addMedia, addText, clamp, durationOf, find, FORMATS, layout, remove, split, update } from './model'
 import { Player } from './player'
 import { loadFonts, placeClip } from './render'
@@ -54,11 +54,11 @@ export default function Editor() {
   useEffect(() => { if (project) prepare(project.media).catch((e) => console.error('Copias:', e)) }, [mediaKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => subscribe((_, value) => {
     refresh((n) => n + 1)
-    if (value.ready === 'copy' && !player.current?.playing) player.current?.seek(player.current.time)
+    if (value.ready && value.progress === undefined && !player.current?.playing) player.current?.seek(player.current.time)
   }), [])
 
   // La primera vez, el montaje entero cabe en pantalla.
-  const fit = useCallback((length) => clamp((Math.min(window.innerWidth, 1152) - 110) / Math.max(length, 5), 4, 80), [])
+  const fit = useCallback((length) => clamp((Math.min(window.innerWidth, 1760) - 110) / Math.max(length, 5), 4, 80), [])
   const scale = px ?? fit(duration)
   const zoom = (factor) => setPx(clamp(scale * factor, 2, 300))
 
@@ -128,6 +128,11 @@ export default function Editor() {
     seek(player.current.time)
   }
   async function locate() {
+    if (locked) {
+      await unlock(project.media)
+      seek(player.current.time)
+      return
+    }
     if (!canPick()) { inputs.relink.current.click(); return }
     try {
       await reconnect(await pick(project.media[missing[0]].kind))
@@ -137,6 +142,7 @@ export default function Editor() {
   }
 
   const missing = project ? [...new Set([...Object.keys(project.media).filter((m) => statusOf(m)?.missing), ...needed.filter((m) => project.media[m])])] : []
+  const locked = missing.some((m) => statusOf(m)?.locked)
   const copying = project ? Object.keys(project.media).map(statusOf).filter((s) => s?.progress !== undefined) : []
 
   /* Arrastrar sobre la imagen: mueve el texto elegido o el encuadre del clip elegido. */
@@ -171,8 +177,8 @@ export default function Editor() {
   const under = project && layout(project).some((p) => time > p.start && time < p.end)
 
   return (
-    <main className="min-h-screen bg-background px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] font-sans text-foreground sm:pb-8">
-      <div className="mx-auto max-w-6xl">
+    <main className="min-h-screen bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] font-sans text-foreground">
+      <div className="mx-auto max-w-[110rem]">
         <header className="flex items-center gap-2 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <button type="button" aria-label="Volver" onClick={() => navigate('/video')} className="-ml-2 p-2 text-link"><ChevronLeft className="h-6 w-6" /></button>
           <input aria-label="Nombre" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={() => name.trim() && renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.'))} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="min-w-0 flex-1 truncate rounded-lg bg-transparent px-1 text-xl font-semibold outline-none focus:bg-surface" />
@@ -184,8 +190,8 @@ export default function Editor() {
         <ErrorNote>{error || (unsaved && 'Sin conexión: los cambios aún no se han guardado.')}</ErrorNote>
         {missing.length > 0 && (
           <div role="alert" className="mb-3 flex items-center justify-between gap-4 rounded-lg bg-surface py-1 pl-4 pr-1 text-sm">
-            <span className="min-w-0 truncate">Falta {project.media[missing[0]].name}</span>
-            <button type="button" onClick={locate} className={SECONDARY}>Buscar</button>
+            <span className="min-w-0 truncate">{locked ? 'Chrome pide permiso para leer tus vídeos' : `Falta ${project.media[missing[0]].name}`}</span>
+            <button type="button" onClick={locate} className={SECONDARY}>{locked ? 'Permitir' : 'Buscar'}</button>
           </div>
         )}
 

@@ -27,7 +27,7 @@ function Projects() {
       setBusy(false)
     }
   }
-  const create = () => run(async () => navigate(`/video/${await createProject('Vídeo nuevo')}`))
+  const create = () => run(async () => navigate(`/video/${await createProject('Proyecto nuevo')}`))
   const erase = () => run(async () => {
     const others = projects.filter((p) => p.id !== deleting.id)
     await deleteProject(deleting, others)
@@ -37,10 +37,10 @@ function Projects() {
 
   return (
     <Page>
-      <PageHeader title="Vídeo" back="/mas" />
+      <PageHeader title="Proyectos" back="/mas" />
       <LoadError failed={failed} onRetry={reload} />
       <ErrorNote>{error}</ErrorNote>
-      <button type="button" disabled={busy} onClick={create} className={`w-full ${PRIMARY}`}>Vídeo nuevo</button>
+      <button type="button" disabled={busy} onClick={create} className={`w-full ${PRIMARY}`}>Proyecto nuevo</button>
       {projects?.length > 0 && (
         <ul className="mt-4 divide-y divide-border rounded-lg bg-surface">
           {projects.map((project) => (
