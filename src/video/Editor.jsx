@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Copy, Film, Music, Pause, Play, Redo2, Scissors, Snowflake, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError, PRIMARY, SECONDARY, Segmented } from '../components/ui'
+import Guard from '../components/Guard'
 import { disk } from './disk'
 import { ACCEPT, canPick, folderOf, importFiles, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, unlock } from './library'
+import { describe, guide, operate, serve, sheet } from './remote'
+import { canTranscribe } from './speech'
+import { useCaptions } from './useCaptions'
 import { addMedia, addText, clamp, dropMedia, duplicate, durationOf, find, FORMATS, freeze, importMedia, layout, paste, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
 import { Player } from './player'
 import { loadFonts, placeClip } from './render'
-import { renameProject, useProject } from './store'
+import { loadProjects, renameProject, useProject } from './store'
 import ExportSheet from './ExportSheet'
 import CaptionsPanel from './CaptionsPanel'
 import Inspector from './Inspector'
@@ -28,7 +32,7 @@ export default function Editor() {
   const { project, name, past, future, failed, unsaved, edit, undo, redo, endGroup, rename, reload, revision } = useProject(id)
   const canvas = useRef(null)
   const player = useRef(null)
-  const inputs = { video: useRef(null), audio: useRef(null), relink: useRef(null) }
+  const inputs = { video: useRef(null), audio: useRef(null), lut: useRef(null), relink: useRef(null) }
   const drag = useRef(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -45,6 +49,8 @@ export default function Editor() {
   const [files, setFiles] = useState([]) // lo que hay en esa carpeta
   const [others, setOthers] = useState([]) // importado de otros sitios
   const [, refresh] = useState(0)
+  const maker = useCaptions(edit)
+  const [said, setSaid] = useState('') // lo último que ha hecho Claude
 
   const ready = Boolean(project)
   const duration = project ? durationOf(project) : 0
@@ -54,6 +60,7 @@ export default function Editor() {
     if (!ready) return undefined
     const current = new Player(canvas.current, setTime, setPlaying)
     player.current = current
+    current.onProblem = setError
     loadFonts().then(() => { if (!current.playing && current.project) current.seek(current.time) })
     return () => { current.close(); player.current = null }
   }, [ready])
@@ -156,6 +163,75 @@ export default function Editor() {
     }
   }
 
+  /* Claude, a través del complemento. */
+  const live = useRef(null)
+  const { start: startCaptions, job } = maker
+  useEffect(() => { live.current = { project, name, files: [...files, ...others], job } })
+  useEffect(() => {
+    if (!ready) return undefined
+    const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
+    return serve({
+      ver_montaje: () => ({ ...see(), guia: guide() }),
+      async abrir_proyecto({ id: wanted }) {
+        const projects = await loadProjects()
+        if (!projects.some((p) => p.id === wanted)) throw new Error(`No existe. Proyectos: ${JSON.stringify(projects.map((p) => ({ id: p.id, nombre: p.name })))}`)
+        if (wanted !== id) navigate(`/video/${wanted}`)
+        return { abierto: true }
+      },
+      ver_fotogramas({ tiempos, archivo }) {
+        const { project: now, files: all } = live.current
+        const file = archivo && (all.find((f) => f.id === archivo) ?? (now.media[archivo] && { id: archivo, kind: now.media[archivo].kind }))
+        if (archivo && !file) throw new Error('No existe ese archivo.')
+        return sheet(now, tiempos, file)
+      },
+      async editar({ resumen, operaciones }) {
+        const before = live.current.project
+        const next = await operate(before, operaciones, live.current.files)
+        if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')
+        edit(() => next)
+        setSaid(String(resumen ?? '').slice(0, 120))
+        const { archivos, ...state } = describe(next, live.current.name, []) // eslint-disable-line no-unused-vars
+        return state
+      },
+      async crear_subtitulos({ idioma = 'es' }) {
+        if (!canTranscribe()) throw new Error('Esta versión de Editator no puede.')
+        if (!live.current.project.clips.length) throw new Error('El montaje está vacío.')
+        const work = startCaptions(live.current.project, idioma === 'en' ? 'en' : 'es').then(() => true)
+        const done = await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 60000, false))])
+        if (!done) { work.catch(() => {}); return { en_marcha: true, nota: 'Sigue trabajando. Mira ver_montaje dentro de un rato.' } }
+        setSaid('Subtítulos creados')
+        return { hecho: true }
+      },
+    })
+  }, [edit, id, navigate, ready, startCaptions])
+  useEffect(() => {
+    if (!said) return undefined
+    const timer = setTimeout(setSaid, 8000, '')
+    return () => clearTimeout(timer)
+  }, [said])
+
+  /** Pone una LUT; `lut`: '' para quitarla o 'import' para elegir un archivo. */
+  const target = useRef(null)
+  async function chooseLut(clip, lut) {
+    const put = (key, items = []) => edit((p) => update(importMedia(p, items), clip, { lut: key ? { id: key, amount: 1 } : undefined }))
+    try {
+      if (lut === 'import') {
+        target.current = clip
+        if (!canPick()) { inputs.lut.current.click(); return }
+        await addLut(await pick('lut', folder))
+      } else {
+        const file = lut && !project.media[lut] && files.find((f) => f.id === lut)
+        put(lut, file ? await importFiles([{ file: file.file }]) : [])
+      }
+    } catch (e) {
+      if (e.name !== 'AbortError') setError(e.message || 'No se ha podido abrir la LUT.')
+    }
+  }
+  async function addLut(picked) {
+    const items = (await importFiles(picked)).filter((i) => i.kind === 'lut')
+    if (items.length) edit((p) => update(importMedia(p, items), target.current, { lut: { id: items[0].id, amount: 1 } }))
+  }
+
   async function choose(kind) {
     player.current?.pause()
     if (!canPick()) { inputs[kind].current.click(); return }
@@ -169,6 +245,7 @@ export default function Editor() {
     const chosen = [...event.target.files].map((file) => ({ file }))
     event.target.value = ''
     if (kind === 'relink') reconnect(chosen)
+    else if (kind === 'lut') addLut(chosen).catch((e) => setError(e.message))
     else if (window.innerWidth >= 1024) bring(chosen)
     else add(chosen)
   }
@@ -237,7 +314,7 @@ export default function Editor() {
   const locked = missing.some((m) => statusOf(m)?.locked)
   const copying = project ? Object.keys(project.media).map(statusOf).filter((s) => s?.progress !== undefined) : []
 
-  /* Arrastrar sobre la imagen: mueve el texto elegido o el encuadre del clip elegido. */
+  /* Arrastrar sobre la imagen: mueve el texto o la capa elegida, o el encuadre del clip elegido. */
   function grab(event) {
     if (!found || found.list === 'audio') return
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -250,10 +327,11 @@ export default function Editor() {
     const dx = (event.clientX - d.x) / box.width
     const dy = (event.clientY - d.y) / box.height
     const values = {}
-    if (found.list === 'texts') {
+    if (found.list !== 'clips') {
       values.x = clamp(d.item.x + dx, 0, 1)
       values.y = clamp(d.item.y + dy, 0, 1)
       if (Math.abs(values.x - 0.5) < 0.02) values.x = 0.5
+      if (found.list === 'overlays' && Math.abs(values.y - 0.5) < 0.015) values.y = 0.5
     } else {
       const info = project.media[d.item.media]
       const { w, h } = placeClip({ ...d.item, x: 0, y: 0 }, info.width, info.height, box.width / box.height, 1)
@@ -296,6 +374,7 @@ export default function Editor() {
           <>
             <div className="gap-4 md:grid md:grid-cols-[1fr_20rem] lg:min-h-0 lg:flex-1 lg:grid-cols-[21rem_1fr_20rem]">
               <div className="hidden min-h-0 lg:grid">
+                <Guard>
                 <MediaPanel
                   files={[...files, ...others]}
                   folder={folder}
@@ -310,8 +389,9 @@ export default function Editor() {
                   tab={tab}
                   onTab={setTab}
                 >
-                  <CaptionsPanel project={project} placed={captions} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} />
+                  <CaptionsPanel project={project} maker={maker} placed={captions} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} />
                 </MediaPanel>
+                </Guard>
               </div>
               <div className="flex min-h-0 flex-col">
                 <div className="flex h-[46vh] items-center justify-center [container-type:size] lg:h-auto lg:min-h-0 lg:flex-1">
@@ -336,7 +416,7 @@ export default function Editor() {
               </div>
               <aside className="mb-3 md:mb-0 lg:overflow-y-auto lg:rounded-lg lg:bg-surface lg:p-4">
                 {found
-                  ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} />
+                  ? <Guard key={found.item.id}><Inspector project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} onLut={chooseLut} luts={[...new Map([...files.filter((f) => f.kind === 'lut').map((f) => [f.id, { id: f.id, name: f.file.name }]), ...Object.entries(project.media).filter(([, m]) => m.kind === 'lut').map(([key, m]) => [key, { id: key, name: m.name }])]).values()]} /></Guard>
                   : <Segmented label="Formato" options={Object.keys(FORMATS).map((f) => ({ id: f, label: f }))} value={project.format} onChange={(format) => edit((p) => ({ ...p, format }))} />}
               </aside>
             </div>
@@ -353,16 +433,16 @@ export default function Editor() {
               <Tool icon={Snowflake} label="Congelar" disabled={!under} onClick={still} />
               <Tool icon={Trash2} label="Borrar" disabled={!found} onClick={erase} />
               <span className="flex-1 truncate px-2 text-right text-sm tabular-nums text-muted-foreground" role="status">
-                {busy ? 'Abriendo…' : copying.length > 0 && `Copia ligera ${Math.round((copying[0].progress ?? 0) * 100)} %${copying.length > 1 ? ` · ${copying.length}` : ''}`}
+                {said ? <span className="text-foreground">Claude: {said}</span> : busy ? 'Abriendo…' : copying.length > 0 && `Copia ligera ${Math.round((copying[0].progress ?? 0) * 100)} %${copying.length > 1 ? ` · ${copying.length}` : ''}`}
               </span>
               <button type="button" aria-label="Alejar" onClick={() => zoom(1 / 1.5)} className={TOOL}><ZoomOut className="h-5 w-5" /></button>
               <button type="button" aria-label="Acercar" onClick={() => zoom(1.5)} className={TOOL}><ZoomIn className="h-5 w-5" /></button>
             </div>
-            <Timeline project={project} missing={missing} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} />
+            <Guard><Timeline project={project} missing={missing} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} /></Guard>
           </>
         )}
       </div>
-      {['video', 'audio', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
+      {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
       {exporting && <ExportSheet project={project} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}
     </main>
   )

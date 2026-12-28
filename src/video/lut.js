@@ -1,0 +1,157 @@
+/** Tablas de color (LUT): archivos .cube y las conversiones de V-Log y S-Log3, calculadas aquí. */
+import { original } from './library'
+
+export const LOGS = [{ id: 'vlog', label: 'V-Log (Panasonic)' }, { id: 'slog3', label: 'S-Log3 (Sony)' }]
+
+const CURVES = {
+  // V-Log / V-Gamut
+  vlog: {
+    linear: (v) => (v < 0.181 ? (v - 0.125) / 5.6 : 10 ** ((v - 0.598206) / 0.241514) - 0.00873),
+    matrix: [1.806576, -0.695697, -0.110879, -0.17009, 1.305955, -0.135865, -0.025206, -0.154468, 1.179674],
+  },
+  // S-Log3 / S-Gamut3.Cine
+  slog3: {
+    linear: (v) => (v >= 171.2102946929 / 1023 ? 10 ** ((v * 1023 - 420) / 261.5) * 0.19 - 0.01 : ((v * 1023 - 95) * 0.01125) / (171.2102946929 - 95)),
+    matrix: [1.6269474, -0.5401385, -0.0868089, -0.1785155, 1.4179409, -0.2394254, -0.0444361, -0.1959199, 1.240356],
+  },
+}
+
+/** Luz → pantalla: Rec.709 con las altas luces comprimidas, para que no se quemen de golpe. */
+function display(x) {
+  const light = Math.max(0, x)
+  const knee = 0.6
+  const soft = light < knee ? light : knee + (1 - knee) * (1 - Math.exp(-(light - knee) / (1 - knee) / 1.6))
+  return Math.min(1, soft < 0.018 ? soft * 4.5 : 1.099 * soft ** 0.45 - 0.099)
+}
+
+function fromLog(id) {
+  const { linear, matrix: m } = CURVES[id]
+  const size = 33
+  const data = new Float32Array(size ** 3 * 3)
+  let i = 0
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+    const [R, G, B] = [r, g, b].map((v) => linear(v / (size - 1)))
+    data[i++] = display(m[0] * R + m[1] * G + m[2] * B)
+    data[i++] = display(m[3] * R + m[4] * G + m[5] * B)
+    data[i++] = display(m[6] * R + m[7] * G + m[8] * B)
+  }
+  return { size, data }
+}
+
+export function parseCube(text) {
+  let size = 0
+  const values = []
+  let [min, max] = [[0, 0, 0], [1, 1, 1]]
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#') || line.startsWith('TITLE')) continue
+    const parts = line.split(/\s+/)
+    if (parts[0] === 'LUT_3D_SIZE') size = Number(parts[1])
+    else if (parts[0] === 'LUT_1D_SIZE') throw new Error('Esta LUT es de una dimensión. Hace falta una 3D.')
+    else if (parts[0] === 'DOMAIN_MIN') min = parts.slice(1, 4).map(Number)
+    else if (parts[0] === 'DOMAIN_MAX') max = parts.slice(1, 4).map(Number)
+    else if (/^[-+.\d]/.test(line)) values.push(Number(parts[0]), Number(parts[1]), Number(parts[2]))
+  }
+  if (!(size >= 2 && size <= 65) || values.length !== size ** 3 * 3 || values.some(Number.isNaN)) throw new Error('Esta LUT no se puede leer.')
+  if (min.some((v) => v !== 0) || max.some((v) => v !== 1)) throw new Error('Esta LUT usa un rango de color no compatible.')
+  return { size, data: Float32Array.from(values) }
+}
+
+/* ── Se aplica en la tarjeta gráfica ── */
+const tables = new Map() // id → { size, data }
+const failed = new Map() // id → motivo
+let gpu = null
+
+/** La gráfica, lista. Si Windows la ha reiniciado, se empieza de nuevo. */
+function ready() {
+  if (!gpu || gpu.gl.isContextLost()) gpu = start()
+  return gpu
+}
+
+function start() {
+  const canvas = new OffscreenCanvas(1, 1)
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })
+  if (!gl) return null
+  gl.getExtension('OES_texture_float_linear')
+  const program = gl.createProgram()
+  const add = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(program, s) }
+  add(gl.VERTEX_SHADER, `#version 300 es
+    out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); p.y = 1. - p.y; }`)
+  add(gl.FRAGMENT_SHADER, `#version 300 es
+    precision highp float; precision highp sampler3D;
+    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount;
+    void main() { vec4 c = texture(image, p); vec3 l = texture(lut, clamp(c.rgb, 0., 1.) * (size - 1.) / size + .5 / size).rgb; o = vec4(mix(c.rgb, l, amount), 1.); }`)
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { console.error('LUT:', gl.getProgramInfoLog(program)); return null }
+  gl.useProgram(program)
+  const at = (name) => gl.getUniformLocation(program, name)
+  gl.uniform1i(at('image'), 0)
+  gl.uniform1i(at('lut'), 1)
+  const image = gl.createTexture()
+  gl.activeTexture(gl.TEXTURE0)
+  gl.bindTexture(gl.TEXTURE_2D, image)
+  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value)
+  return { canvas, gl, size: at('size'), amount: at('amount'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
+}
+
+function textureOf({ gl, textures }, id) {
+  if (textures.has(id)) return textures.get(id)
+  const { size, data } = tables.get(id)
+  const texture = gl.createTexture()
+  gl.activeTexture(gl.TEXTURE1)
+  gl.bindTexture(gl.TEXTURE_3D, texture)
+  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, name, value)
+  // 16 bits por color: con 8 se verían escalones en los cielos.
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, size, size, size, 0, gl.RGB, gl.FLOAT, data)
+  textures.set(id, texture)
+  return texture
+}
+
+/** Deja listas las LUT que usa el proyecto. Devuelve si había alguna nueva. */
+export async function loadLuts(project) {
+  const ids = new Set([...project.clips, ...project.overlays].map((c) => c.lut?.id).filter(Boolean))
+  let fresh = false
+  for (const id of ids) {
+    if (tables.has(id) || failed.has(id)) continue
+    try {
+      if (!ready()) throw new Error('Este ordenador no puede aplicar LUT.')
+      const file = !CURVES[id] && (await original(id, 'lut'))
+      if (!CURVES[id] && !file) continue // falta: ya lo avisa el editor
+      tables.set(id, CURVES[id] ? fromLog(id) : parseCube(await file.text()))
+      fresh = true
+    } catch (e) {
+      failed.set(id, e)
+      throw e
+    }
+  }
+  return fresh
+}
+/** Para exportar: mejor parar que sacar el vídeo sin su color. */
+export async function requireLuts(project) {
+  await loadLuts(project)
+  for (const { lut } of [...project.clips, ...project.overlays]) if (lut && !tables.has(lut.id)) throw failed.get(lut.id) ?? new Error('Falta una LUT.')
+}
+
+/** El fotograma con la LUT aplicada, listo para dibujar, o el mismo si no se puede. */
+export function applyLut(frame, lut, width, height) {
+  const table = lut && tables.get(lut.id)
+  if (!table || !ready()) return frame
+  const { gl, canvas, input } = gpu
+  const texture = textureOf(gpu, lut.id)
+  // Nunca se amplía antes de aplicar el color: basta el tamaño del original o el de destino.
+  const scale = Math.min(1, Math.max(width / frame.width, height / frame.height))
+  const [w, h] = [Math.max(1, Math.round(frame.width * scale)), Math.max(1, Math.round(frame.height * scale))]
+  for (const c of [canvas, input]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h }
+  const context = input.getContext('2d', { alpha: false })
+  frame.draw(context, 0, 0, w, h)
+  gl.viewport(0, 0, w, h)
+  gl.activeTexture(gl.TEXTURE0)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, input)
+  gl.activeTexture(gl.TEXTURE1)
+  gl.bindTexture(gl.TEXTURE_3D, texture)
+  gl.uniform1f(gpu.size, table.size)
+  gl.uniform1f(gpu.amount, lut.amount ?? 1)
+  gl.drawArrays(gl.TRIANGLES, 0, 3)
+  return { width: w, height: h, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) }
+}

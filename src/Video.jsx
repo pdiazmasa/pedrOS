@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
+import Guard from './components/Guard'
 import PageHeader from './components/PageHeader'
-import { DANGER, ErrorNote, LoadError, Page, PRIMARY, SAVE_ERROR, Sheet } from './components/ui'
+import { DANGER, ErrorNote, LoadError, Page, PRIMARY, SAVE_ERROR, SECONDARY, Sheet } from './components/ui'
 import { formatDay, toISO } from './lib/dates'
 import { useData } from './lib/useData'
 import Editor from './video/Editor'
 import { disk } from './video/disk'
+import { canConnect, serve } from './video/remote'
 import { adoptProject, createProject, deleteProject, loadProjects } from './video/store'
 
 function Projects() {
@@ -15,6 +17,17 @@ function Projects() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(null)
+  const [connecting, setConnecting] = useState(false)
+
+  // Claude, sin ningún proyecto abierto.
+  useEffect(() => serve({
+    ver_montaje: async () => ({ proyecto_abierto: null, proyectos: (await loadProjects()).map((p) => ({ id: p.id, nombre: p.name, cambiado: p.updated_at })) }),
+    async abrir_proyecto({ id }) {
+      if (!(await loadProjects()).some((p) => p.id === id)) throw new Error('No existe ese proyecto.')
+      navigate(`/video/${id}`)
+      return { abierto: true }
+    },
+  }), [navigate])
 
   async function run(action) {
     setBusy(true)
@@ -55,6 +68,13 @@ function Projects() {
           ))}
         </ul>
       )}
+      {canConnect() && <button type="button" onClick={() => { disk.connectClaude().then(() => setConnecting(true), () => setError('No se ha podido abrir el complemento.')) }} className={`mt-4 w-full ${SECONDARY}`}>Conectar con Claude</button>}
+      {connecting && (
+        <Sheet title="Conectar con Claude" onClose={() => setConnecting(false)}>
+          <p className="mb-3">En la ventana de Claude que se abre, pulsa «Instalar».</p>
+          <p className="text-muted-foreground">Si no se abre: en la app de Claude, Configuración → Extensiones → Configuración avanzada → Instalar extensión, y elige «Editator para Claude» en Descargas.</p>
+        </Sheet>
+      )}
       {deleting && (
         <Sheet title={`Borrar ${deleting.name}`} onClose={() => setDeleting(null)}>
           <p className="mb-4 text-muted-foreground">Se borra el montaje. Tus vídeos originales no se tocan.</p>
@@ -68,7 +88,7 @@ function Projects() {
 /** Un editor nuevo por proyecto. */
 function Fresh() {
   const { id } = useParams()
-  return <Editor key={id} />
+  return <Guard key={id}><Editor /></Guard>
 }
 
 export default function Video() {

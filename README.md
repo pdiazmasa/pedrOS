@@ -14,7 +14,7 @@ Cada domingo la función `backup` guarda una copia de todos los datos.
 
 ## Editator
 
-`desktop/` es el programa de Windows del editor de vídeo: una ventana (Electron) que carga `/video` de esta web y le da acceso a las carpetas que eliges. GitHub crea el instalador (`.github/workflows/editator.yml`) cuando cambia esa carpeta.
+`desktop/` es el programa de Windows del editor de vídeo: una ventana (Electron) que carga `/video` de esta web y le da acceso a las carpetas que eliges. GitHub crea el instalador (`.github/workflows/editator.yml`) cuando cambia esa carpeta. `desktop/claude/` es el complemento para que Claude vea y edite el montaje abierto; lo que puede hacer está en `src/video/remote.js`.
 
 ## Tecnologías
 

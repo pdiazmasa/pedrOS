@@ -10,7 +10,7 @@ import { disk, DiskFile, sourceOf } from './disk'
 import { convert, openAudio, openVideo, readsFast } from './media'
 
 const PROXY = { short: 720, bitrate: 5e6, keyFrameInterval: 0.5 }
-export const ACCEPT = { video: 'video/mp4,video/quicktime,video/*,.mkv', audio: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac' }
+export const ACCEPT = { video: 'video/mp4,video/quicktime,video/*,.mkv,image/png,image/jpeg,image/webp', lut: '.cube', audio: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac' }
 
 /* ── Memoria del navegador ── */
 let database
@@ -95,6 +95,8 @@ export function card({ id, file, kind }) {
       const { input, duration } = await openAudio(file)
       input.dispose()
       value = { duration }
+    } else if (kind === 'image') {
+      value = { url: shrink(await bitmap(file)) }
     } else {
       const video = await openVideo(file)
       const frame = video.decodable && (await new CanvasSink(video.track, { height: 160 }).getCanvas(Math.min(1, video.duration / 2)))
@@ -108,6 +110,23 @@ export function card({ id, file, kind }) {
   return next
 }
 
+const bitmap = async (file) => createImageBitmap(file instanceof DiskFile ? new Blob([await file.bytes()]) : file)
+function shrink(image, height = 160) {
+  const canvas = Object.assign(document.createElement('canvas'), { height, width: Math.max(1, Math.round((height * image.width) / image.height)) })
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, height)
+  return canvas.toDataURL('image/png')
+}
+const pictures = new Map() // id → promesa con la imagen
+/** Una foto o un logo, abierto. */
+export function picture(id) {
+  if (!pictures.has(id)) {
+    const promise = original(id, 'image').then((file) => (file ? bitmap(file) : null))
+    pictures.set(id, promise)
+    promise.then((p) => { if (!p) pictures.delete(id) }, () => pictures.delete(id))
+  }
+  return pictures.get(id)
+}
+
 /** Abre archivos nuevos. Devuelve lo que se guarda en el proyecto: [{ id, name, size, kind, duration… }]. */
 export async function importFiles(picked) {
   const items = []
@@ -117,6 +136,11 @@ export async function importFiles(picked) {
     if (file.type?.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
       const { duration } = await openAudio(file)
       items.push({ ...base, kind: 'audio', duration })
+    } else if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      const { width, height } = await bitmap(file)
+      items.push({ ...base, kind: 'image', width, height })
+    } else if (/\.cube$/i.test(file.name)) {
+      items.push({ ...base, kind: 'lut' })
     } else {
       const video = await openVideo(file)
       if (!video.decodable) throw new Error(`Este navegador no puede leer ${file.name}.`)
@@ -137,7 +161,7 @@ export async function original(id, kind, ask = false) {
     originals.set(id, new DiskFile(saved))
     return originals.get(id)
   }
-  if (kind === 'audio') return readCopy(id)
+  if (kind !== 'video') return readCopy(id)
   const handle = await recall(`handle:${id}`)
   if (!handle) return null
   try {
@@ -185,9 +209,9 @@ export async function prepare(media) {
     if (await readCopy(id)) { setStatus(id, { ready: 'copy' }); continue }
     const file = await original(id, kind)
     if (!file) { setStatus(id, { missing: true, locked: Boolean(await recall(`handle:${id}`)) }); continue }
-    if (kind === 'audio') {
+    if (kind !== 'video') {
       setStatus(id, { ready: 'original' })
-      if (!disk) saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Audio sin guardar:', e))
+      if (!disk) saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Archivo sin guardar:', e))
     } else if (canPick() && (await fast(id, file))) {
       setStatus(id, { ready: 'original' })
     } else {
@@ -247,7 +271,7 @@ export async function forget(ids) {
     const index = queue.indexOf(id)
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()
-    originals.delete(id); sources.delete(id); status.delete(id); thumbs.delete(id); peaks.delete(id)
+    originals.delete(id); sources.delete(id); status.delete(id); thumbs.delete(id); pictures.delete(id); peaks.delete(id)
     await Promise.all([forgetKey(`copy:${id}`), forgetKey(`fast:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})
   }
@@ -324,7 +348,10 @@ export const canPick = () => Boolean(disk) || 'showOpenFilePicker' in window
 /** Selector del programa o de Chrome, que permiten recordar dónde está el archivo. */
 export async function pick(kind, folder) {
   if (disk) return (await disk.pickFiles(kind, folder)).map((item) => ({ file: new DiskFile(item) }))
-  const accept = kind === 'audio' ? { 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'] } : { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v'] }
-  const handles = await window.showOpenFilePicker({ multiple: true, types: [{ description: kind === 'audio' ? 'Audio' : 'Vídeo', accept }] })
+  const accept = {
+    audio: { 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'] }, lut: { 'text/plain': ['.cube'] },
+    video: { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
+  }[kind] ?? {}
+  const handles = await window.showOpenFilePicker({ multiple: true, types: [{ description: { audio: 'Audio', lut: 'LUT' }[kind] ?? 'Vídeo e imágenes', accept }] })
   return Promise.all(handles.map(async (handle) => ({ handle, file: await handle.getFile() })))
 }

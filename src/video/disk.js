@@ -6,6 +6,10 @@ export const disk = window.editator ?? null
 /** Un archivo del ordenador. Se lee a trozos, sin cargarlo entero. */
 export class DiskFile {
   constructor({ path, name, size, kind }) { Object.assign(this, { path, name, size, kind }) }
+
+  async bytes() { return disk.read(this.path, 0, this.size) }
+
+  async text() { return new TextDecoder().decode(await this.bytes()) }
 }
 
 export const sourceOf = (file) => (file instanceof DiskFile

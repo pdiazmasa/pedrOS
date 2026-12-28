@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { unwrap } from '../lib/db'
-import { emptyProject } from './model'
+import { emptyProject, tidy } from './model'
 import { disk } from './disk'
 import { folderOf, forget, setFolder } from './library'
 
@@ -39,27 +39,30 @@ export function useProject(id) {
 
   /** Pone la versión de fuera; la que había se recupera con Deshacer. */
   const accept = useCallback((row) => {
-    saved.current = { rev: row.rev, project: row.data }
+    const data = tidy(row.data)
+    saved.current = { rev: row.rev, project: data }
     group.current = null
     setState((s) => {
-      current.current = row.data
-      return { ...s, name: row.name, project: row.data, past: s.project ? [...s.past, s.project].slice(-STEPS) : [], future: [] }
+      current.current = data
+      return { ...s, name: row.name, project: data, past: s.project ? [...s.past, s.project].slice(-STEPS) : [], future: [] }
     })
   }, [])
 
   const load = useCallback(async () => {
     try {
       const row = await unwrap(supabase.from('video_projects').select('name, data, rev').eq('id', id).single())
-      saved.current = { rev: row.rev, project: row.data }
-      apply({ project: row.data, name: row.name, past: [], future: [], failed: false })
+      const data = tidy(row.data)
+      saved.current = { rev: row.rev, project: data }
+      apply({ project: data, name: row.name, past: [], future: [], failed: false })
     } catch (e) {
       console.error('Proyecto:', e)
       // Sin conexión, el programa sigue con el archivo que hay en la carpeta.
       const folder = disk && (await folderOf(id))
       const file = folder && (await disk.findProject(folder, id).catch(() => null))
       if (file) {
-        saved.current = { rev: file.rev, project: file.data }
-        apply({ project: file.data, name: file.name, past: [], future: [], failed: false })
+        const data = tidy(file.data)
+        saved.current = { rev: file.rev, project: data }
+        apply({ project: data, name: file.name, past: [], future: [], failed: false })
       } else setState((s) => ({ ...s, failed: true }))
     }
   }, [apply, id])

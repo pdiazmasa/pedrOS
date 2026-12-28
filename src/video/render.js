@@ -1,6 +1,7 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
 import { cssFilter, lookOf, tint } from './look'
-import { layout, placeCaptions } from './model'
+import { applyLut } from './lut'
+import { layout, layoutOverlays, placeCaptions } from './model'
 
 const FONT = '"Geist Variable", Geist, -apple-system, sans-serif'
 export const loadFonts = () => Promise.all([document.fonts.load(`600 40px ${FONT}`), document.fonts.load(`700 40px ${FONT}`)]).catch(() => {})
@@ -25,11 +26,33 @@ function drawClip(ctx, W, H, place, frames, extra = 1) {
   const look = lookOf(clip)
   ctx.save()
   if (extra !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(extra, extra); ctx.translate(-W / 2, -H / 2) }
-  if (clip.fit === 'blur') drawBackdrop(ctx, W, H, clip, frame)
+  const [w, h] = clip.turn % 180 ? [box.h, box.w] : [box.w, box.h]
+  const graded = applyLut(frame, clip.lut, w, h)
+  if (clip.fit === 'blur') drawBackdrop(ctx, W, H, clip, graded)
   if (look) ctx.filter = cssFilter(look)
-  drawTurned(ctx, clip, frame, box)
+  drawTurned(ctx, clip, graded, box)
   ctx.filter = 'none'
   if (look) tint(ctx, look, box.x, box.y, box.w, box.h)
+  ctx.restore()
+}
+
+const SOFT = 0.3 // s que tarda en aparecer una capa suave
+/** Una capa: logo, foto o vídeo encima. */
+function drawOverlay(ctx, W, H, { clip, start, end }, frames, time) {
+  const source = frames.get(clip.id)
+  if (!source) return
+  const [fw, fh] = clip.turn % 180 ? [source.height, source.width] : [source.width, source.height]
+  const w = clip.size * W
+  const h = (w * fh) / fw
+  const box = { x: clip.x * W - w / 2, y: clip.y * H - h / 2, w, h }
+  const look = lookOf(clip)
+  const [iw, ih] = clip.turn % 180 ? [h, w] : [w, h]
+  ctx.save()
+  ctx.globalAlpha = (clip.opacity ?? 1) * (clip.soft ? Math.min(1, (time - start) / SOFT, (end - time) / SOFT) : 1)
+  if (look) ctx.filter = cssFilter(look)
+  drawTurned(ctx, clip, applyLut(source, clip.lut, iw, ih), box)
+  ctx.filter = 'none'
+  if (look && !source.image) tint(ctx, look, box.x, box.y, box.w, box.h)
   ctx.restore()
 }
 
@@ -228,6 +251,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     }
     ctx.globalAlpha = 1
   }
+  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawOverlay(ctx, W, H, place, frames, time)
   for (const text of project.texts) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption) drawCaption(ctx, W, H, caption, project.captions, time)

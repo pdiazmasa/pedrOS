@@ -44,7 +44,7 @@ function Card({ item, used, disabled, onAdd }) {
 
 /** Panel izquierdo del editor: lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
 export default function MediaPanel({ files, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, tab, onTab, children }) {
-  const shown = files.filter((f) => f.kind === tab)
+  const shown = files.filter((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab))
   return (
     <section aria-label="Medios" className="flex min-h-0 flex-col rounded-lg bg-surface">
       <div role="tablist" className="flex shrink-0 justify-between border-b border-border px-1.5">

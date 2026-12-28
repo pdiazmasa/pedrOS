@@ -1,14 +1,15 @@
 {
   "name": "editator",
   "productName": "Editator",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Editor de vídeo de pedrOS para Windows",
   "author": "Pedro Díaz",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win --x64 --publish never"
+    "complemento": "npx --yes @anthropic-ai/mcpb@2 pack claude editator.mcpb",
+    "build": "npm run complemento && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -19,7 +20,7 @@
     "productName": "Editator",
     "artifactName": "Instalar Editator.${ext}",
     "files": ["main.cjs", "preload.cjs", "icon.png"],
-    "extraResources": [{ "from": "whisper", "to": "whisper", "filter": ["**/*"] }],
+    "extraResources": [{ "from": "whisper", "to": "whisper", "filter": ["**/*"] }, { "from": "editator.mcpb", "to": "editator.mcpb" }],
     "electronLanguages": ["es", "en-US"],
     "directories": { "output": "dist" },
     "fileAssociations": [{ "ext": "editator", "name": "Proyecto de Editator", "icon": "icon.ico" }],

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { FlipHorizontal2, RotateCw } from 'lucide-react'
+import { FlipHorizontal2, Layers, RotateCw } from 'lucide-react'
 import { FIELD, SECONDARY, Segmented } from '../components/ui'
 import { PEAKS, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
-import { cutSilences, detachAudio, speedOf, TRANSITION, TRANSITIONS, update, updateClips } from './model'
+import { LOGS } from './lut'
+import { cutSilences, detachAudio, FORMATS, speedOf, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips } from './model'
 
 const STYLES = [{ id: 'outline', label: 'Borde' }, { id: 'box', label: 'Caja' }, { id: 'plain', label: 'Limpio' }]
 const FITS = [{ id: 'cover', label: 'Rellenar' }, { id: 'contain', label: 'Entero' }, { id: 'blur', label: 'Con fondo' }]
@@ -34,12 +35,14 @@ function Select({ label, value, options, onChange }) {
   )
 }
 
-/** Ajustes de lo que esté elegido. `section`: parte abierta de los ajustes de un clip. */
-export default function Inspector({ project, found, edit, endGroup, section, onSection }) {
+const EDGE = 0.05 // margen de las esquinas, respecto al lado corto
+
+/** Ajustes de lo que esté elegido. `section`: parte abierta de los ajustes de un clip. `luts`: archivos .cube disponibles. */
+export default function Inspector({ project, found, edit, endGroup, section: wanted, onSection, luts, onLut }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const set = (values, key = null) => edit((p) => update(p, item.id, values), key && `${key}-${item.id}`)
-  const slider = (label, key, options) => <Slider label={label} value={item[key] ?? options.value ?? 1} show={percent} onChange={(v) => set({ [key]: v }, key)} onEnd={endGroup} {...options} />
+  const slider = (label, key, options = {}) => <Slider label={label} value={item[key] ?? options.value ?? 1} show={percent} onChange={(v) => set({ [key]: v }, key)} onEnd={endGroup} {...options} />
   const speed = (
     <div className="space-y-2">
       <div className="grid grid-cols-3 gap-1.5">
@@ -80,6 +83,19 @@ export default function Inspector({ project, found, edit, endGroup, section, onS
 
   const type = item.transition?.type ?? 'none'
   const media = project.media[item.media]
+  const over = list === 'overlays'
+  const sections = media.kind === 'image' ? SECTIONS.filter((s) => s.id === 'image' || s.id === 'color' || (s.id === 'speed' && !over)) : SECTIONS
+  const section = sections.some((s) => s.id === wanted) ? wanted : 'image'
+
+  /** Lleva la capa a una esquina, un borde o el centro (`h` y `v`: 0, 1 o 2). */
+  function dock(h, v) {
+    const [W, H] = FORMATS[project.format]
+    const [w, tall] = item.turn % 180 ? [media.height, media.width] : [media.width, media.height]
+    const edge = EDGE * Math.min(W, H)
+    const half = [item.size / 2 + edge / W, (item.size * W * tall) / w / H / 2 + edge / H]
+    const spot = (n, i) => [half[i], 0.5, 1 - half[i]][n]
+    set({ x: spot(h, 0), y: spot(v, 1) })
+  }
   async function removeSilences() {
     setBusy(true)
     try {
@@ -95,18 +111,34 @@ export default function Inspector({ project, found, edit, endGroup, section, onS
   return (
     <div className="space-y-3">
       <div role="tablist" className="-mt-2 flex justify-between border-b border-border">
-        {SECTIONS.map(({ id, label }) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => onSection(id)} className={`-mb-px h-10 border-b-2 px-1 text-sm ${section === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
+        {sections.map(({ id, label }) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => onSection(id)} className={`-mb-px h-10 border-b-2 px-1 text-sm ${section === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
       {section === 'image' && (
         <>
-          <Segmented label="Encaje" options={FITS} value={item.fit ?? 'cover'} onChange={(fit) => set({ fit: fit === 'cover' ? undefined : fit, zoom: 1, x: 0, y: 0 })} />
-          {slider('Zoom', 'zoom', { min: 1, max: 4 })}
+          {over ? (
+            <>
+              {slider('Tamaño', 'size', { min: 0.05, max: 1.5 })}
+              {slider('Opacidad', 'opacity')}
+              <div className="flex items-center gap-4">
+                <span className="grid grid-cols-3 gap-1">
+                  {['arriba', 'centro', 'abajo'].flatMap((row, v) => ['izquierda', 'centro', 'derecha'].map((column, h) => <button key={`${v}${h}`} type="button" aria-label={`Colocar ${row} ${column}`} onClick={() => dock(h, v)} className="flex h-9 w-11 items-center justify-center rounded-md bg-surface-elevated hover:ring-2 hover:ring-primary"><span className="h-1.5 w-1.5 rounded-full bg-foreground" /></button>))}
+                </span>
+                <label className="flex flex-1 items-center justify-between gap-2 text-sm">Entrada suave<input type="checkbox" checked={Boolean(item.soft)} onChange={(e) => set({ soft: e.target.checked || undefined })} className="h-5 w-5 accent-primary" /></label>
+              </div>
+            </>
+          ) : (
+            <>
+              <Segmented label="Encaje" options={FITS} value={item.fit ?? 'cover'} onChange={(fit) => set({ fit: fit === 'cover' ? undefined : fit, zoom: 1, x: 0, y: 0 })} />
+              {slider('Zoom', 'zoom', { min: 1, max: 4 })}
+            </>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => set({ turn: ((item.turn ?? 0) + 90) % 360 || undefined })} className={`flex items-center justify-center gap-2 ${SECONDARY}`}><RotateCw className="h-4 w-4" />Girar</button>
             <button type="button" aria-pressed={Boolean(item.flip)} onClick={() => set({ flip: item.flip ? undefined : true })} className={`flex items-center justify-center gap-2 ${SECONDARY}`}><FlipHorizontal2 className="h-4 w-4" />Espejo</button>
           </div>
-          {index > 0 && (
+          <button type="button" onClick={() => edit((p) => (over ? toClip : toOverlay)(p, item.id))} className={`flex w-full items-center justify-center gap-2 ${SECONDARY}`}><Layers className="h-4 w-4" />{over ? 'Pasar al montaje' : 'Poner encima'}</button>
+          {!over && index > 0 && (
             <>
               <p className="pt-2 text-sm text-muted-foreground">Transición</p>
               <Select label="Transición" value={type} options={TRANSITIONS} onChange={(next) => set({ transition: next === 'none' ? undefined : { type: next, duration: item.transition?.duration ?? TRANSITION } })} />
@@ -118,6 +150,17 @@ export default function Inspector({ project, found, edit, endGroup, section, onS
 
       {section === 'color' && (
         <>
+          {media.kind === 'video' && (
+            <>
+              <select aria-label="LUT" value={item.lut?.id ?? ''} onChange={(e) => onLut(item.id, e.target.value)} className={FIELD}>
+                <option value="">Sin LUT</option>
+                {LOGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                {luts.map((l) => <option key={l.id} value={l.id}>{l.name.replace(/\.cube$/i, '')}</option>)}
+                <option value="import">Añadir LUT…</option>
+              </select>
+              {item.lut && <Slider label="Intensidad" value={item.lut.amount ?? 1} show={percent} onChange={(amount) => set({ lut: { ...item.lut, amount } }, 'lut')} onEnd={endGroup} />}
+            </>
+          )}
           <div className="grid grid-cols-3 gap-1.5">
             {[{ id: null, label: 'Ninguno' }, ...FILTERS].map(({ id, label }) => <button key={label} type="button" aria-pressed={(item.filter?.id ?? null) === id} onClick={() => set({ filter: id ? { id, amount: item.filter?.amount ?? 1 } : undefined })} className={`h-10 rounded-md text-sm ${(item.filter?.id ?? null) === id ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated'}`}>{label}</button>)}
           </div>
@@ -125,15 +168,15 @@ export default function Inspector({ project, found, edit, endGroup, section, onS
           <div className="border-t border-border pt-2">
             {ADJUST.map(({ id, label, min = -1 }) => <Slider key={id} label={label} min={min} value={item.color?.[id] ?? 0} show={(v) => Math.round(v * 100)} onChange={(v) => set({ color: { ...item.color, [id]: v } }, `color-${id}`)} onEnd={endGroup} />)}
           </div>
-          {project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
+          {!over && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
         </>
       )}
 
       {section === 'sound' && (
         <>
           {slider('Volumen', 'volume', { max: 2 })}
-          <button type="button" disabled={Boolean(item.hold)} onClick={() => edit((p) => detachAudio(p, item.id))} className={`w-full ${SECONDARY}`}>Separar audio</button>
-          <button type="button" disabled={busy || Boolean(item.hold)} onClick={removeSilences} className={`w-full ${SECONDARY}`}>{busy ? 'Escuchando…' : 'Quitar silencios'}</button>
+          {!over && <><button type="button" disabled={Boolean(item.hold)} onClick={() => edit((p) => detachAudio(p, item.id))} className={`w-full ${SECONDARY}`}>Separar audio</button>
+          <button type="button" disabled={busy || Boolean(item.hold)} onClick={removeSilences} className={`w-full ${SECONDARY}`}>{busy ? 'Escuchando…' : 'Quitar silencios'}</button></>}
         </>
       )}
 

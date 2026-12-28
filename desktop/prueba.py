@@ -1,5 +1,5 @@
 """Prueba en Windows el programa ya instalado: que abre, que lee y guarda en una carpeta y que transcribe."""
-import json, os, shutil, subprocess, sys, time, wave
+import json, os, shutil, subprocess, sys, threading, time, wave, zipfile
 from playwright.sync_api import sync_playwright
 
 app = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'editator', 'Editator.exe')
@@ -44,6 +44,24 @@ with sync_playwright() as p:
         sys.exit('ERROR: lee carpetas sin permiso')
     except Exception as e:
         print('sin permiso', str(e)[-60:])
+    # El complemento de Claude, tal como va en el programa: una petición de ida y vuelta por el canal local.
+    zipfile.ZipFile(os.path.join(os.path.dirname(app), 'resources', 'editator.mcpb')).extractall('complemento')
+    page.evaluate("void editator.onRequest(({ id, name, args }) => editator.answer(id, { name, args, eñe: 'ñ' }))")
+    calls = [{'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}}, {'method': 'tools/list'}, {'method': 'tools/call', 'params': {'name': 'ver_fotogramas', 'arguments': {'tiempos': [1.5]}}}]
+    text = ''.join(json.dumps({'jsonrpc': '2.0', 'id': i, **c}) + '\n' for i, c in enumerate(calls))
+    plugin = subprocess.Popen(['node', 'complemento/server/index.js'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf8')
+    plugin.stdin.write(text)
+    plugin.stdin.flush()
+    answers = []
+    reader = threading.Thread(target=lambda: answers.extend(plugin.stdout.readline() for _ in calls), daemon=True)
+    reader.start()
+    while reader.is_alive() and len(answers) < 3 and time.sleep(0.2) is None:
+        page.evaluate('1')
+        if plugin.poll() is not None:
+            break
+    plugin.kill()
+    print('complemento', answers[-1].strip())
+    assert 'eñe' in json.loads(answers[-1])['result']['content'][0]['text']
     with wave.open('voz.wav') as w:
         assert w.getframerate() == 16000 and w.getnchannels() == 1
         seconds = w.getnframes() / 16000

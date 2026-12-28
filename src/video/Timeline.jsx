@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { clamp, clipsEnd, durationOf, layout, lengthOf, moveClip, speedOf, trim, update } from './model'
-import { PEAKS, thumbnails, waveform } from './library'
+import { card, PEAKS, thumbnails, waveform } from './library'
 
 const PAD = 16 // px a cada lado
 const SNAP = 8 // px
-const HEIGHT = { texts: 32, clips: 60, audio: 40 }
+const HEIGHT = { texts: 32, overlays: 40, clips: 60, audio: 40 }
 
 /** Fila de miniaturas del trozo que se ve. */
-function Strip({ media, info, from, width, px, speed }) {
+function Strip({ media, info, from, width, px, speed, height = HEIGHT.clips }) {
   const [strip, setStrip] = useState(null)
   useEffect(() => {
     let alive = true
@@ -15,7 +15,7 @@ function Strip({ media, info, from, width, px, speed }) {
     return () => { alive = false }
   }, [media, info.duration])
   if (!strip) return null
-  const tile = Math.max(24, HEIGHT.clips * (info.width / info.height))
+  const tile = Math.max(24, height * (info.width / info.height))
   return (
     <span className="absolute inset-0 flex overflow-hidden rounded-md" aria-hidden="true">
       {Array.from({ length: Math.ceil(width / tile) }, (_, i) => {
@@ -24,6 +24,17 @@ function Strip({ media, info, from, width, px, speed }) {
       })}
     </span>
   )
+}
+
+/** Una foto o un logo repetido a lo largo del bloque. */
+function Still({ media, name }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    let alive = true
+    card({ id: media, kind: 'image', file: { name } }).then((c) => alive && setUrl(c.url)).catch(() => {})
+    return () => { alive = false }
+  }, [media, name])
+  return url && <span aria-hidden="true" className="absolute inset-0 bg-contain bg-repeat-x" style={{ backgroundImage: `url(${url})` }} />
 }
 
 function Wave({ media, kind, from, to }) {
@@ -68,7 +79,8 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
   const duration = durationOf(project)
   const texts = useMemo(() => rows([...project.texts].sort((a, b) => a.at - b.at)), [project.texts])
   const audio = useMemo(() => rows([...project.audio].sort((a, b) => a.at - b.at)), [project.audio])
-  const total = Math.max(duration, ...project.audio.map((a) => a.at + lengthOf(a)), 5)
+  const overlays = useMemo(() => rows([...project.overlays].sort((a, b) => a.at - b.at)), [project.overlays])
+  const total = Math.max(duration, ...[...project.audio, ...project.overlays].map((a) => a.at + lengthOf(a)), 5)
 
   // Al reproducir, la línea de tiempo acompaña.
   useEffect(() => {
@@ -90,7 +102,7 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
 
   /** Ajusta `t` al cabezal, a los cortes o al principio si está cerca. */
   function snap(t, skip) {
-    const points = [0, time, ...places.flatMap((p) => [p.start, p.end]), ...[...project.audio, ...project.texts].filter((i) => i.id !== skip).flatMap((i) => [i.at, i.at + lengthOf(i)])]
+    const points = [0, time, ...places.flatMap((p) => [p.start, p.end]), ...[...project.audio, ...project.texts, ...project.overlays].filter((i) => i.id !== skip).flatMap((i) => [i.at, i.at + lengthOf(i)])]
     const near = points.reduce((best, p) => (Math.abs(p - t) < Math.abs(best - t) ? p : best), Infinity)
     return Math.abs(near - t) * px < SNAP ? near : t
   }
@@ -164,7 +176,7 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
           aria-pressed={chosen}
           {...handlers('move')}
           onKeyDown={(e) => { if (e.key === 'Enter') onSelect(item.id) }}
-          className={`relative block h-full w-full overflow-hidden rounded-md text-left text-xs ${chosen ? 'touch-none' : 'touch-manipulation'} ${list === 'clips' ? 'bg-surface-elevated' : list === 'audio' ? 'bg-primary/15 text-link' : 'bg-foreground/10'}`}
+          className={`relative block h-full w-full overflow-hidden rounded-md text-left text-xs ${chosen ? 'touch-none' : 'touch-manipulation'} ${list === 'clips' || list === 'overlays' ? 'bg-surface-elevated' : list === 'audio' ? 'bg-primary/15 text-link' : 'bg-foreground/10'}`}
         >
           {children}
         </button>
@@ -185,7 +197,8 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
   const textRows = Math.max(0, ...texts.map((t) => t.row + 1))
   const audioRows = Math.max(0, ...audio.map((a) => a.row + 1))
   const topTexts = 28 + (captions.length ? 26 : 0)
-  const topClips = topTexts + textRows * HEIGHT.texts
+  const topOverlays = topTexts + textRows * HEIGHT.texts
+  const topClips = topOverlays + Math.max(0, ...overlays.map((o) => o.row + 1)) * HEIGHT.overlays
   const topAudio = topClips + HEIGHT.clips
   const step = [1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 56) ?? 600
 
@@ -212,13 +225,22 @@ export default function Timeline({ project, missing, captions, onCaption, time, 
           </button>
         ))}
         {texts.map(({ item, row }) => block(item, 'texts', item.at, item.duration, topTexts + row * HEIGHT.texts, `Texto: ${item.text}`, <span className="block truncate px-2">{item.text}</span>))}
+        {overlays.map(({ item, row }) => {
+          const info = project.media[item.media]
+          return block(item, 'overlays', item.at, lengthOf(item), topOverlays + row * HEIGHT.overlays, `Encima: ${info.name}`, (
+            <>
+              {info.kind === 'image' ? <Still media={item.media} name={info.name} /> : <Strip media={item.media} info={info} height={HEIGHT.overlays} from={item.in} width={lengthOf(item) * px} px={px} speed={speedOf(item)} />}
+              <span className={`absolute bottom-0.5 left-1 max-w-[calc(100%-.5rem)] truncate rounded px-1 text-[#fff] ${missing.includes(item.media) ? 'bg-red-500' : 'bg-black/70'}`}>{info.name}</span>
+            </>
+          ))
+        })}
         {places.map(({ clip, start, end, overlap }) => {
           const info = project.media[clip.media]
           return block(clip, 'clips', start, end - start, topClips, `Clip: ${info.name}`, (
             <>
-              <Strip media={clip.media} info={info} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : speedOf(clip)} />
+              {info.kind === 'image' ? <Still media={clip.media} name={info.name} /> : <Strip media={clip.media} info={info} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : speedOf(clip)} />}
               {missing.includes(clip.media) && <span className="absolute inset-0 truncate bg-red-500/25 px-2 py-1">Falta {info.name}</span>}
-              {(clip.hold || speedOf(clip) !== 1) && <span className="absolute bottom-0.5 left-1 rounded bg-black/70 px-1 text-[#fff]">{clip.hold ? 'Congelado' : `${String(speedOf(clip)).replace('.', ',')}×`}</span>}
+              {(clip.hold || speedOf(clip) !== 1) && <span className="absolute bottom-0.5 left-1 rounded bg-black/70 px-1 text-[#fff]">{info.kind === 'image' ? 'Foto' : clip.hold ? 'Congelado' : `${String(speedOf(clip)).replace('.', ',')}×`}</span>}
               {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-primary/60" style={{ width: overlap * px }} />}
             </>
           ))

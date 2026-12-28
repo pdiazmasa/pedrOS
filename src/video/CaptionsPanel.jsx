@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from '../components/ui'
-import { buildCaptions, captionText, removeCaption, styleCaptions, writeCaption } from './model'
-import { canTranscribe, stopTranscribing, transcribe } from './speech'
+import { captionText, removeCaption, styleCaptions, writeCaption } from './model'
+import { canTranscribe, stopTranscribing } from './speech'
 
 const LANGUAGES = [{ id: 'es', label: 'Español' }, { id: 'en', label: 'Inglés' }]
 const STYLES = [{ id: 'outline', label: 'Borde' }, { id: 'box', label: 'Caja' }, { id: 'plain', label: 'Limpio' }]
@@ -20,28 +20,11 @@ function Line({ item, active, onSeek, onWrite, onRemove }) {
   )
 }
 
-export default function CaptionsPanel({ project, placed, active, edit, endGroup, onSeek }) {
+/** `maker`: lo que devuelve useCaptions. */
+export default function CaptionsPanel({ project, maker, placed, active, edit, endGroup, onSeek }) {
   const [language, setLanguage] = useState('es')
-  const [job, setJob] = useState(null) // { stage, progress }
-  const [error, setError] = useState('')
+  const { job, error } = maker
   const { captions } = project
-
-  async function create() {
-    setError('')
-    setJob({ stage: 'sound', progress: 0 })
-    try {
-      const words = await transcribe(project, language, setJob)
-      if (!words.length) throw new Error('No se ha oído ninguna voz.')
-      edit((p) => buildCaptions(p, words))
-    } catch (e) {
-      if (e.name !== 'AbortError') {
-        console.error('Subtítulos:', e)
-        setError(e.message || 'No se han podido crear.')
-      }
-    } finally {
-      setJob(null)
-    }
-  }
 
   const slider = (label, key, min, max) => (
     <label className="flex items-center gap-3 text-sm">
@@ -64,7 +47,7 @@ export default function CaptionsPanel({ project, placed, active, edit, endGroup,
       ) : canTranscribe() ? (
         <>
           <Segmented label="Idioma" options={LANGUAGES} value={language} onChange={setLanguage} />
-          <button type="button" disabled={!project.clips.length} onClick={create} className={`w-full ${captions?.items.length ? SECONDARY : PRIMARY}`}>{captions?.items.length ? 'Volver a crear' : 'Crear subtítulos'}</button>
+          <button type="button" disabled={!project.clips.length} onClick={() => maker.start(project, language).catch(() => {})} className={`w-full ${captions?.items.length ? SECONDARY : PRIMARY}`}>{captions?.items.length ? 'Volver a crear' : 'Crear subtítulos'}</button>
         </>
       ) : !captions?.items.length && <p className="text-sm text-muted-foreground">Instala la última versión de Editator para crear subtítulos.</p>}
 

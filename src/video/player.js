@@ -1,7 +1,8 @@
 /** Reproduce el montaje: el sonido marca el tiempo y la imagen lo sigue. */
 import { AudioBufferSink, CanvasSink } from 'mediabunny'
-import { preview } from './library'
-import { durationOf, frameSize, layout, placeCaptions, soundtrack, sourceAt } from './model'
+import { picture, preview } from './library'
+import { loadLuts } from './lut'
+import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt } from './model'
 import { drawFrame } from './render'
 
 const AHEAD = 1 // s de antelación con que se abre el clip siguiente
@@ -9,12 +10,34 @@ const DUCK = 0.25 // volumen de la música mientras se habla
 const QUEUE = 8 // fotogramas listos por clip
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const drawable = (canvas) => ({ width: canvas.width, height: canvas.height, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
+export const drawable = (canvas) => ({ width: canvas.width, height: canvas.height, image: canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
 const sinkOf = (video, poolSize) => new CanvasSink(video, { poolSize })
+
+/** Fotogramas de un instante: { id del clip → imagen }. `layers`: clips y capas, colocados. */
+export async function framesAt(project, layers, time) {
+  const frames = new Map()
+  for (const place of layers) {
+    if (time < place.start || time >= place.end) continue
+    try {
+      if (project.media[place.clip.media]?.kind === 'image') {
+        const image = await picture(place.clip.media)
+        if (image) frames.set(place.clip.id, drawable(image))
+        continue
+      }
+      const source = await preview(place.clip.media, 'video')
+      const frame = source?.video && (await sinkOf(source.video, 1).getCanvas(sourceAt(place, time)))
+      if (frame) frames.set(place.clip.id, drawable(frame.canvas))
+    } catch (e) {
+      console.error('Fotograma:', e)
+    }
+  }
+  return frames
+}
 
 /** Lee un clip seguido y da el fotograma que toca en cada momento. */
 class Reader {
-  constructor(clip, from) {
+  constructor(clip, from, kind) {
+    this.kind = kind
     this.queue = []
     this.current = null
     this.closed = false
@@ -23,6 +46,11 @@ class Reader {
   }
 
   async fill(clip, from) {
+    if (this.kind === 'image') {
+      const canvas = await picture(clip.media)
+      if (canvas) this.queue.push({ canvas, timestamp: 0 })
+      return
+    }
     const source = await preview(clip.media, 'video')
     if (!source?.video || this.closed) return
     if (clip.hold) {
@@ -107,6 +135,8 @@ export class Player {
   setProject(project) {
     this.project = project
     this.places = layout(project)
+    this.layers = [...this.places, ...layoutOverlays(project)]
+    loadLuts(project).then((fresh) => { if (fresh && !this.playing && this.project === project) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
     this.captions = placeCaptions(project, this.places)
     this.duration = durationOf(project)
     const { width, height } = frameSize(project.format, 720)
@@ -130,17 +160,7 @@ export class Player {
         this.again = false
         // Al final del todo se ve el último fotograma, no negro.
         const now = Math.min(this.time, Math.max(0, this.duration - 0.03))
-        const frames = new Map()
-        for (const place of this.places) {
-          if (now < place.start || now >= place.end) continue
-          try {
-            const source = await preview(place.clip.media, 'video')
-            const frame = source?.video && (await sinkOf(source.video, 1).getCanvas(sourceAt(place, now)))
-            if (frame) frames.set(place.clip.id, drawable(frame.canvas))
-          } catch (e) {
-            console.error('Fotograma:', e)
-          }
-        }
+        const frames = await framesAt(this.project, this.layers, now)
         if (!this.again && !this.playing) this.draw(now, frames)
       }
     } finally {
@@ -183,7 +203,7 @@ export class Player {
       this.time = time
       this.open(time)
       const frames = new Map()
-      for (const place of this.places) {
+      for (const place of this.layers) {
         const { clip } = place
         if (time < place.start || time >= place.end) continue
         const canvas = this.readers.get(clip.id)?.at(sourceAt(place, time))
@@ -198,11 +218,11 @@ export class Player {
 
   /** Abre los clips que tocan o están a punto, y cierra los que ya han pasado. */
   open(time) {
-    for (const place of this.places) {
+    for (const place of this.layers) {
       const { clip, start, end } = place
       const near = time < end && time >= start - AHEAD
       const reader = this.readers.get(clip.id)
-      if (near && !reader) this.readers.set(clip.id, new Reader(clip, sourceAt(place, Math.max(time, start))))
+      if (near && !reader) this.readers.set(clip.id, new Reader(clip, sourceAt(place, Math.max(time, start)), this.project.media[clip.media]?.kind))
       else if (!near && reader) { reader.close(); this.readers.delete(clip.id) }
     }
   }

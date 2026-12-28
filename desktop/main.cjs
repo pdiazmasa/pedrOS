@@ -8,6 +8,7 @@ const fsp = require('node:fs/promises')
 const path = require('node:path')
 const os = require('node:os')
 const crypto = require('node:crypto')
+const net = require('node:net')
 const { spawn } = require('node:child_process')
 
 const HOME = (!app.isPackaged && process.env.EDITATOR_URL) || 'https://pedroserp.vercel.app'
@@ -15,6 +16,9 @@ const ORIGIN = new URL(HOME).origin
 const PROJECT = '.editator'
 const VIDEO = ['.mp4', '.mov', '.mkv', '.webm', '.m4v']
 const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac']
+const IMAGE = ['.png', '.jpg', '.jpeg', '.webp']
+const LUT = ['.cube']
+const kindOf = (file) => { const ext = path.extname(file).toLowerCase(); return VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE.includes(ext) ? 'image' : LUT.includes(ext) ? 'lut' : null }
 const MAX_READ = 64 * 1024 * 1024
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
@@ -66,8 +70,7 @@ async function list(folder, depth = 4) {
     if (item.name.startsWith('.')) continue
     const full = path.join(folder, item.name)
     if (item.isDirectory()) { if (depth > 0) found.push(...await list(full, depth - 1)) } else {
-      const ext = path.extname(item.name).toLowerCase()
-      const kind = VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : null
+      const kind = kindOf(item.name)
       if (!kind) continue
       const stat = await fsp.stat(full).catch(() => null)
       if (stat?.size) found.push({ path: full, name: item.name, size: stat.size, modified: stat.mtimeMs, kind })
@@ -184,7 +187,71 @@ async function transcribe(samples, language) {
   }
 }
 
+/* ── Claude: el complemento (claude/server/index.js) habla con el editor por un canal local de Windows ── */
+const connectionFile = () => path.join(app.getPath('userData'), 'conexion.json')
+const questions = new Map() // peticiones que está atendiendo el editor
+let asked = 0
+
+function ask(name, args) {
+  return new Promise((resolve, reject) => {
+    if (!window || new URL(window.webContents.getURL()).origin !== ORIGIN) { reject(new Error('El editor no está cargado.')); return }
+    const id = ++asked
+    const timer = setTimeout(() => { questions.delete(id); reject(new Error('El editor no ha contestado. ¿Has iniciado sesión en Editator?')) }, 110000)
+    questions.set(id, { resolve, reject, timer })
+    window.webContents.send('editator:request', { id, name, args })
+  })
+}
+
+function listen() {
+  const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\editator-${crypto.randomUUID()}` : path.join(app.getPath('userData'), 'canal.sock')
+  // Solo quien pueda leer este archivo de tu usuario conoce la clave.
+  const token = crypto.randomBytes(32).toString('hex')
+  if (process.platform !== 'win32') fs.rmSync(pipe, { force: true })
+  const server = net.createServer((socket) => {
+    let text = ''
+    socket.setEncoding('utf8')
+    socket.on('error', () => {})
+    socket.on('data', async (chunk) => {
+      text += chunk
+      if (text.length > 5e6) { socket.destroy(); return }
+      const end = text.indexOf('\n')
+      if (end < 0) return
+      let answer
+      try {
+        const request = JSON.parse(text.slice(0, end))
+        text = ''
+        if (request.token !== token) { socket.destroy(); return }
+        answer = { result: await ask(String(request.name), request.args ?? {}) }
+      } catch (error) {
+        answer = { error: error.message }
+      }
+      socket.end(`${JSON.stringify(answer)}\n`)
+    })
+  })
+  server.on('error', (error) => console.error('Canal:', error))
+  server.listen(pipe, () => fs.writeFileSync(connectionFile(), JSON.stringify({ pipe, token }), { mode: 0o600 }))
+}
+
 const actions = {
+  /** Respuesta del editor a una petición de Claude. */
+  async answer(_, id, result, error) {
+    const question = questions.get(id)
+    if (!question) return
+    questions.delete(id)
+    clearTimeout(question.timer)
+    if (error) question.reject(new Error(String(error)))
+    else question.resolve(result)
+  },
+  /** Abre el complemento con la app de Claude, que pregunta si quieres instalarlo. */
+  async connectClaude() {
+    const file = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'editator.mcpb')
+    // Se copia fuera del programa para que se pueda elegir a mano si Claude no lo abre.
+    const copy = path.join(app.getPath('downloads'), 'Editator para Claude.mcpb')
+    await fsp.copyFile(file, copy)
+    const problem = await shell.openPath(copy)
+    if (problem) shell.showItemInFolder(copy)
+    return !problem
+  },
   async transcribe(_, samples, language) {
     if (!(samples instanceof Int16Array) || !samples.length) throw new Error('No hay sonido.')
     return transcribe(samples, language)
@@ -198,13 +265,14 @@ const actions = {
     return filePaths[0]
   },
   async pickFiles(_, kind, start) {
-    const extensions = (kind === 'audio' ? AUDIO : kind === 'video' ? VIDEO : [...VIDEO, ...AUDIO]).map((e) => e.slice(1))
-    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Añadir', defaultPath: start && fs.existsSync(start) ? start : undefined, filters: [{ name: kind === 'audio' ? 'Audio' : 'Vídeo y audio', extensions }], properties: ['openFile', 'multiSelections'] })
+    const [label, list] = { audio: ['Audio', AUDIO], video: ['Vídeo e imágenes', [...VIDEO, ...IMAGE]], lut: ['LUT', LUT] }[kind] ?? ['Archivos', [...VIDEO, ...IMAGE, ...AUDIO, ...LUT]]
+    const extensions = list.map((e) => e.slice(1))
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Añadir', defaultPath: start && fs.existsSync(start) ? start : undefined, filters: [{ name: label, extensions }], properties: ['openFile', 'multiSelections'] })
     if (canceled) return []
     return Promise.all(filePaths.map(async (file) => {
       allow(file)
       const stat = await fsp.stat(file)
-      return { path: file, name: path.basename(file), size: stat.size, modified: stat.mtimeMs, kind: AUDIO.includes(path.extname(file).toLowerCase()) ? 'audio' : 'video' }
+      return { path: file, name: path.basename(file), size: stat.size, modified: stat.mtimeMs, kind: kindOf(file) }
     }))
   },
   async list(_, folder) { return list(await check(folder)) },
@@ -339,9 +407,11 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   openFile(process.argv)
   createWindow()
+  listen()
 })
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => {
   listening?.child?.kill()
+  fs.rmSync(connectionFile(), { force: true })
   for (const { temporary } of exportsOpen.values()) fs.rmSync(temporary, { force: true })
 })

@@ -1,9 +1,10 @@
 /** Exporta el montaje desde los originales, fotograma a fotograma. */
 import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
-import { full } from './library'
+import { full, picture } from './library'
+import { requireLuts } from './lut'
 import { ensureAac, pickEncoder } from './media'
-import { durationOf, frameSize, layout, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
-import { scheduleSound } from './player'
+import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
+import { drawable, scheduleSound } from './player'
 import { drawFrame, loadFonts } from './render'
 
 const RATE = 48000
@@ -18,13 +19,23 @@ export async function exportVideo(project, { short, target, onProgress, signal }
   const bitrate = Math.round(width * height * fps * 0.15)
   const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 
+  const layers = [...places, ...layoutOverlays(project)]
   const opened = new Map()
+  const images = new Map()
   for (const [id, { kind, name }] of Object.entries(usedMedia(project))) {
+    if (kind === 'lut') continue
+    if (kind === 'image') {
+      const image = await picture(id)
+      if (!image) throw new Error(`Falta el archivo ${name}.`)
+      images.set(id, drawable(image))
+      continue
+    }
     const source = await full(id, kind)
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.set(id, source)
   }
   await loadFonts()
+  await requireLuts(project)
   await ensureAac()
 
   // El sonido se mezcla entero antes: ocupa poco y así no puede desajustarse.
@@ -55,10 +66,13 @@ export async function exportVideo(project, { short, target, onProgress, signal }
     for (let i = 0; i < total; i++) {
       stop()
       const time = i / fps
-      for (const place of places) {
+      const frames = new Map()
+      for (const place of layers) {
         const { clip } = place
         const inside = time >= place.start && time < place.end
-        if (inside) {
+        if (images.has(clip.media)) {
+          if (inside) frames.set(clip.id, images.get(clip.media))
+        } else if (inside) {
           if (!readers.has(clip.id)) {
             const first = i
             const times = (function* times() {
@@ -74,7 +88,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
           await readers.get(clip.id).return()
         }
       }
-      const frames = new Map([...samples].map(([id, sample]) => [id, { width: sample.displayWidth, height: sample.displayHeight, draw: (ctx, ...box) => sample.draw(ctx, ...box) }]))
+      for (const [id, sample] of samples) frames.set(id, { width: sample.displayWidth, height: sample.displayHeight, draw: (ctx, ...box) => sample.draw(ctx, ...box) })
       drawFrame(context, width, height, project, time, frames, places, captions)
       await video.add(time, 1 / fps)
       if (i % 10 === 0) onProgress(i / total)

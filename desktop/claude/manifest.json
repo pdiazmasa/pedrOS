@@ -1,0 +1,22 @@
+{
+  "manifest_version": "0.3",
+  "name": "editator",
+  "display_name": "Editator",
+  "version": "1.0.0",
+  "description": "Deja que Claude vea y edite el montaje que tienes abierto en Editator.",
+  "author": { "name": "Pedro Díaz" },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/server/index.js"] }
+  },
+  "tools": [
+    { "name": "ver_montaje", "description": "Lee el proyecto abierto" },
+    { "name": "abrir_proyecto", "description": "Abre un proyecto" },
+    { "name": "ver_fotogramas", "description": "Mira fotogramas del montaje o de un vídeo" },
+    { "name": "editar", "description": "Aplica cambios que puedes deshacer" },
+    { "name": "crear_subtitulos", "description": "Transcribe la voz en tu ordenador" }
+  ],
+  "compatibility": { "platforms": ["win32"], "runtimes": { "node": ">=18.0.0" } }
+}
