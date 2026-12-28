@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { clamp, durationOf, layout, lengthOf, moveClip, trim, update } from './model'
+import { clamp, clipsEnd, durationOf, layout, lengthOf, moveClip, trim, update } from './model'
 import { PEAKS, thumbnails, waveform } from './library'
 
 const PAD = 16 // px a cada lado
@@ -60,7 +60,7 @@ function rows(items) {
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Timeline({ project, time, playing, px, selected, onSelect, onSeek, edit, endGroup }) {
+export default function Timeline({ project, time, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
   const scroller = useRef(null)
   const drag = useRef(null)
   const [moving, setMoving] = useState(null) // clip que se está recolocando: { id, dx }
@@ -78,6 +78,15 @@ export default function Timeline({ project, time, playing, px, selected, onSelec
   }, [playing, px, time])
 
   const timeAt = (event) => clamp((event.clientX - scroller.current.getBoundingClientRect().left + scroller.current.scrollLeft - PAD) / px, 0, duration)
+
+  /** Soltar un archivo del panel: el vídeo entra entre clips; el audio, donde se suelta. */
+  function dropMedia(event) {
+    const id = event.dataTransfer.getData('text/editator')
+    if (!id) return
+    event.preventDefault()
+    const t = Math.max(0, (event.clientX - scroller.current.getBoundingClientRect().left + scroller.current.scrollLeft - PAD) / px)
+    onDropMedia(id, clipsEnd(project) ? Math.min(t, clipsEnd(project)) : 0, places.filter((p) => (p.start + p.end) / 2 < t).length)
+  }
 
   /** Ajusta `t` al cabezal, a los cortes o al principio si está cerca. */
   function snap(t, skip) {
@@ -180,7 +189,7 @@ export default function Timeline({ project, time, playing, px, selected, onSelec
   const step = [1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 56) ?? 600
 
   return (
-    <div ref={scroller} data-timeline className="relative overflow-x-auto overscroll-x-contain rounded-lg bg-surface">
+    <div ref={scroller} data-timeline onDragOver={(e) => { if (e.dataTransfer.types.includes('text/editator')) e.preventDefault() }} onDrop={dropMedia} className="relative overflow-x-auto lg:max-h-[38vh] overscroll-x-contain rounded-lg bg-surface">
       <div className="relative select-none" style={{ width: total * px + PAD * 2 + 80, height: topAudio + audioRows * HEIGHT.audio + 12 }} onPointerDown={(e) => { if (e.target === e.currentTarget) onSelect(null) }}>
         <div
           role="slider"

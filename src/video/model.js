@@ -66,10 +66,15 @@ export function update(project, id, values) {
 export function remove(project, id) {
   const found = find(project, id)
   if (!found) return project
-  const next = { ...project, [found.list]: project[found.list].filter((i) => i.id !== id) }
-  const used = new Set([...next.clips, ...next.audio].map((i) => i.media))
-  return { ...next, media: Object.fromEntries(Object.entries(next.media).filter(([key]) => used.has(key))) }
+  return { ...project, [found.list]: project[found.list].filter((i) => i.id !== id) }
 }
+
+/** Archivos que salen en el montaje: { [id]: … }. En `media` puede haber más, importados y sin usar. */
+export function usedMedia(project) {
+  const used = new Set([...project.clips, ...project.audio].map((i) => i.media))
+  return Object.fromEntries(Object.entries(project.media).filter(([id]) => used.has(id)))
+}
+export const importMedia = (project, items) => ({ ...project, media: { ...project.media, ...Object.fromEntries(items.map(({ id, ...media }) => [id, media])) } })
 
 export function moveClip(project, id, index) {
   const clip = project.clips.find((c) => c.id === id)
@@ -115,13 +120,15 @@ export function split(project, time, id) {
   return { ...project, clips: project.clips.flatMap((c) => (c.id === spot.clip.id ? [{ ...c, out: round(at) }, second] : [c])) }
 }
 
-export function addMedia(project, items, time) {
+/** `index`: entre qué clips van los vídeos; por defecto, al final. */
+export function addMedia(project, items, time, index = project.clips.length) {
   const next = { ...project, media: { ...project.media }, clips: [...project.clips], audio: [...project.audio] }
   let at = time
+  let place = index
   for (const { id, ...media } of items) {
     next.media[id] = media
     if (media.kind === 'video') {
-      next.clips.push({ id: newId(), media: id, in: 0, out: round(media.duration), volume: 1, zoom: 1, x: 0, y: 0 })
+      next.clips.splice(place++, 0, { id: newId(), media: id, in: 0, out: round(media.duration), volume: 1, zoom: 1, x: 0, y: 0 })
       next.fps ??= clamp(Math.round(media.fps) || 30, 24, 60)
     } else {
       next.audio.push({ id: newId(), media: id, at: round(at), in: 0, out: round(media.duration), volume: 1, fade: media.duration > 20 ? 1.5 : 0 })
@@ -131,9 +138,17 @@ export function addMedia(project, items, time) {
   return next
 }
 
-export const addText = (project, time) => {
-  const text = { id: newId(), text: 'Texto', at: round(time), duration: 3, x: 0.5, y: 0.5, size: 0.09, style: 'outline' }
+export const addText = (project, time, style = 'outline') => {
+  const text = { id: newId(), text: 'Texto', at: round(time), duration: 3, x: 0.5, y: 0.5, size: 0.09, style }
   return [{ ...project, texts: [...project.texts, text] }, text.id]
+}
+
+/** Pone una transición en el clip elegido o, si no, en el corte más cercano a `time`. */
+export function setTransition(project, type, time, id) {
+  const cuts = layout(project).slice(1)
+  if (!cuts.length) return project
+  const chosen = cuts.find((c) => c.clip.id === id) ?? cuts.reduce((a, b) => (Math.abs(b.start - time) < Math.abs(a.start - time) ? b : a))
+  return update(project, chosen.clip.id, { transition: { type, duration: chosen.clip.transition?.duration ?? TRANSITION } })
 }
 
 /** Todo lo que suena, en segundos del montaje: { media, at, in, out, volume, fadeIn, fadeOut }. */

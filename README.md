@@ -12,6 +12,10 @@ ERP personal: una aplicación web en producción que reúne en un solo sitio las
 
 Cada domingo la función `backup` guarda una copia de todos los datos.
 
+## Editator
+
+`desktop/` es el programa de Windows del editor de vídeo: una ventana (Electron) que carga `/video` de esta web y le da acceso a las carpetas que eliges. GitHub crea el instalador (`.github/workflows/editator.yml`) cuando cambia esa carpeta.
+
 ## Tecnologías
 
 React 19 y Vite, Supabase (autenticación y base de datos PostgreSQL), Tailwind CSS, React Router, Recharts, Leaflet y vite-plugin-pwa.

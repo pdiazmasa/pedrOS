@@ -2,7 +2,7 @@
 import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full } from './library'
 import { ensureAac, pickEncoder } from './media'
-import { durationOf, frameSize, layout, soundtrack } from './model'
+import { durationOf, frameSize, layout, soundtrack, usedMedia } from './model'
 import { scheduleSound } from './player'
 import { drawFrame, loadFonts } from './render'
 
@@ -18,7 +18,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
   const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 
   const opened = new Map()
-  for (const [id, { kind, name }] of Object.entries(project.media)) {
+  for (const [id, { kind, name }] of Object.entries(usedMedia(project))) {
     const source = await full(id, kind)
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.set(id, source)

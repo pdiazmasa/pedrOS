@@ -3,10 +3,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { unwrap } from '../lib/db'
 import { emptyProject } from './model'
-import { forget } from './library'
+import { disk } from './disk'
+import { folderOf, forget, setFolder } from './library'
 
 export const loadProjects = () => unwrap(supabase.from('video_projects').select('id, name, updated_at, media:data->media').is('data->test', null).order('updated_at', { ascending: false }))
 export const createProject = async (name) => (await unwrap(supabase.from('video_projects').insert({ name, data: emptyProject() }).select('id').single())).id
+/** Abre en este ordenador un archivo de proyecto. Si no está en tu cuenta, lo añade. */
+export async function adoptProject({ folder, project }) {
+  const rows = await unwrap(supabase.from('video_projects').select('id').eq('id', project.id))
+  if (!rows.length) await unwrap(supabase.from('video_projects').insert({ id: project.id, name: project.name, data: project.data }))
+  await setFolder(project.id, folder)
+  return project.id
+}
 export const renameProject = (id, name) => unwrap(supabase.from('video_projects').update({ name }).eq('id', id))
 /** Borra el proyecto y las copias que ya no use ningún otro. Los originales no se tocan. */
 export async function deleteProject(project, others) {
@@ -46,7 +54,13 @@ export function useProject(id) {
       apply({ project: row.data, name: row.name, past: [], future: [], failed: false })
     } catch (e) {
       console.error('Proyecto:', e)
-      setState((s) => ({ ...s, failed: true }))
+      // Sin conexión, el programa sigue con el archivo que hay en la carpeta.
+      const folder = disk && (await folderOf(id))
+      const file = folder && (await disk.findProject(folder, id).catch(() => null))
+      if (file) {
+        saved.current = { rev: file.rev, project: file.data }
+        apply({ project: file.data, name: file.name, past: [], future: [], failed: false })
+      } else setState((s) => ({ ...s, failed: true }))
     }
   }, [apply, id])
 
@@ -115,5 +129,6 @@ export function useProject(id) {
   const redo = useCallback(() => travel('future', 'past'), [travel])
   const endGroup = useCallback(() => { group.current = null }, [])
   const rename = useCallback((name) => setState((s) => ({ ...s, name })), [])
-  return { ...state, unsaved, edit, undo, redo, endGroup, rename, reload: load }
+  const revision = useCallback(() => saved.current?.rev, [])
+  return { ...state, revision, unsaved, edit, undo, redo, endGroup, rename, reload: load }
 }

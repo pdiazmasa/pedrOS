@@ -1,0 +1,29 @@
+{
+  "name": "editator",
+  "productName": "Editator",
+  "version": "1.0.0",
+  "description": "Editor de vídeo de pedrOS para Windows",
+  "author": "Pedro Díaz",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "es.pedros.editator",
+    "productName": "Editator",
+    "artifactName": "Instalar Editator.${ext}",
+    "files": ["main.cjs", "preload.cjs", "icon.png"],
+    "electronLanguages": ["es", "en-US"],
+    "directories": { "output": "dist" },
+    "fileAssociations": [{ "ext": "editator", "name": "Proyecto de Editator", "icon": "icon.ico" }],
+    "win": { "target": "nsis", "icon": "icon.ico", "signAndEditExecutable": true },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": "always", "shortcutName": "Editator", "language": "3082", "installerLanguages": ["es_ES"], "deleteAppDataOnUninstall": false },
+    "publish": null
+  }
+}

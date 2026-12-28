@@ -1,7 +1,8 @@
 /** Abrir, medir y convertir vídeos en este dispositivo. No se sube nada. */
 import {
-  ALL_FORMATS, BlobSource, canEncodeAudio, canEncodeVideo, Conversion, Input, Mp4OutputFormat, Output, StreamTarget, VideoSampleSink,
+  ALL_FORMATS, canEncodeAudio, canEncodeVideo, Conversion, Input, Mp4OutputFormat, Output, StreamTarget, VideoSampleSink,
 } from 'mediabunny'
+import { sourceOf } from './disk'
 
 const even = (n) => Math.round(n / 2) * 2
 
@@ -20,7 +21,7 @@ function pixels(codec, config) {
 }
 
 export async function openVideo(file) {
-  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+  const input = new Input({ source: sourceOf(file), formats: ALL_FORMATS })
   const track = await input.getPrimaryVideoTrack()
   if (!track) throw new Error('Este archivo no tiene vídeo.')
   const audio = await input.getPrimaryAudioTrack()
@@ -40,7 +41,7 @@ export async function openVideo(file) {
 
 /** Abre un audio (o el sonido de un vídeo). */
 export async function openAudio(file) {
-  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+  const input = new Input({ source: sourceOf(file), formats: ALL_FORMATS })
   const track = await input.getPrimaryAudioTrack()
   if (!track || !(await track.canDecode())) throw new Error('No se puede leer este audio.')
   return { input, duration: await input.computeDuration([track]) }

@@ -28,7 +28,7 @@
     <script>
       // Modo oscuro antes de pintar, para que no haya un destello blanco
       try {
-        if (localStorage.getItem('pedros_dark') === '1') {
+        if (window.editator || localStorage.getItem('pedros_dark') === '1') {
           document.documentElement.classList.add('dark')
           document.querySelector('meta[name="theme-color"]').content = '#000000'
         }

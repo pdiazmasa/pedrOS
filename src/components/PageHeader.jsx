@@ -5,7 +5,7 @@ import { ChevronLeft } from 'lucide-react'
 export default function PageHeader({ title, back, children }) {
   return (
     <header className="pt-[max(1rem,env(safe-area-inset-top))] sm:pt-10">
-      {back && (
+      {back && !window.editator && (
         <Link to={back} className="-ml-2 inline-flex h-10 items-center text-link">
           <ChevronLeft className="h-5 w-5" />Más
         </Link>

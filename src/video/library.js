@@ -2,9 +2,11 @@
  * Los archivos de vídeo y audio en este dispositivo.
  * - Los originales se quedan donde están: solo se recuerda dónde (Chrome en ordenador).
  * - Si el dispositivo no lee bien un vídeo, o no puede recordar dónde está (móvil), se crea una copia ligera.
+ * - En el programa Editator se leen directamente del ordenador, de la carpeta de cada proyecto.
  * - Las copias y los audios se guardan en el disco privado del navegador.
  */
-import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, StreamTarget } from 'mediabunny'
+import { ALL_FORMATS, AudioBufferSink, CanvasSink, Input, StreamTarget } from 'mediabunny'
+import { disk, DiskFile, sourceOf } from './disk'
 import { convert, openAudio, openVideo, readsFast } from './media'
 
 const PROXY = { short: 720, bitrate: 5e6, keyFrameInterval: 0.5 }
@@ -61,13 +63,58 @@ async function readCopy(id) {
   return (await (await folder()).getFileHandle(id)).getFile().catch(() => null)
 }
 
+/** Recuerda dónde está el original. */
+async function keep(id, file, handle) {
+  originals.set(id, file)
+  const [key, value] = file instanceof DiskFile ? [`path:${id}`, { ...file }] : [`handle:${id}`, handle]
+  if (value) await remember(key, value).catch((e) => console.warn('No se recordará el archivo:', e))
+}
+
+/* ── Carpeta de cada proyecto (solo en el programa) ── */
+export const folderOf = (project) => recall(`folder:${project}`)
+export const setFolder = (project, path) => remember(`folder:${project}`, path)
+
+/** Archivos de la carpeta. Los del proyecto que estén ahí quedan enlazados solos, aunque vengan de otro ordenador. */
+export async function scan(path) {
+  const files = await Promise.all((await disk.list(path)).map(async (item) => ({ id: await idOf(item), file: new DiskFile(item), kind: item.kind })))
+  for (const { id, file } of files) {
+    originals.set(id, file)
+    if (status.get(id)?.missing) status.delete(id)
+  }
+  return files
+}
+
+/** Ficha de un archivo para el panel: miniatura y duración. De una en una, para no saturar. */
+let cards = Promise.resolve()
+export function card({ id, file, kind }) {
+  const next = cards.then(async () => {
+    const known = await recall(`card:${id}`)
+    if (known) return known
+    let value
+    if (kind === 'audio') {
+      const { input, duration } = await openAudio(file)
+      input.dispose()
+      value = { duration }
+    } else {
+      const video = await openVideo(file)
+      const frame = video.decodable && (await new CanvasSink(video.track, { height: 160 }).getCanvas(Math.min(1, video.duration / 2)))
+      value = { duration: video.duration, url: frame ? frame.canvas.toDataURL('image/jpeg', 0.7) : null, broken: !video.decodable }
+      video.input.dispose()
+    }
+    await remember(`card:${id}`, value).catch(() => {})
+    return value
+  })
+  cards = next.catch(() => {})
+  return next
+}
+
 /** Abre archivos nuevos. Devuelve lo que se guarda en el proyecto: [{ id, name, size, kind, duration… }]. */
 export async function importFiles(picked) {
   const items = []
   for (const { file, handle } of picked) {
     const id = await idOf(file)
     const base = { id, name: file.name, size: file.size }
-    if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
+    if (file.type?.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
       const { duration } = await openAudio(file)
       items.push({ ...base, kind: 'audio', duration })
     } else {
@@ -75,8 +122,7 @@ export async function importFiles(picked) {
       if (!video.decodable) throw new Error(`Este navegador no puede leer ${file.name}.`)
       items.push({ ...base, kind: 'video', duration: video.duration, width: video.width, height: video.height, fps: video.info.fps })
     }
-    originals.set(id, file)
-    if (handle) await remember(`handle:${id}`, handle).catch((e) => console.warn('No se recordará el archivo:', e))
+    await keep(id, file, handle)
   }
   return items
 }
@@ -84,6 +130,13 @@ export async function importFiles(picked) {
 /** El archivo original, o null si este dispositivo no lo tiene. `ask`: puede preguntar (hace falta un toque del usuario). */
 export async function original(id, kind, ask = false) {
   if (originals.has(id)) return originals.get(id)
+  if (disk) {
+    const saved = await recall(`path:${id}`)
+    const stat = saved && (await disk.stat(saved.path).catch(() => null))
+    if (stat?.size !== saved?.size || !saved) return null
+    originals.set(id, new DiskFile(saved))
+    return originals.get(id)
+  }
   if (kind === 'audio') return readCopy(id)
   const handle = await recall(`handle:${id}`)
   if (!handle) return null
@@ -114,8 +167,7 @@ export async function relink(picked, media) {
   for (const { file, handle } of picked) {
     const id = await idOf(file)
     if (!media[id]) continue
-    originals.set(id, file)
-    if (handle) await remember(`handle:${id}`, handle).catch(() => {})
+    await keep(id, file, handle)
     found.push(id)
   }
   return found
@@ -135,7 +187,7 @@ export async function prepare(media) {
     if (!file) { setStatus(id, { missing: true, locked: Boolean(await recall(`handle:${id}`)) }); continue }
     if (kind === 'audio') {
       setStatus(id, { ready: 'original' })
-      saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Audio sin guardar:', e))
+      if (!disk) saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Audio sin guardar:', e))
     } else if (canPick() && (await fast(id, file))) {
       setStatus(id, { ready: 'original' })
     } else {
@@ -196,14 +248,14 @@ export async function forget(ids) {
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()
     originals.delete(id); sources.delete(id); status.delete(id); thumbs.delete(id); peaks.delete(id)
-    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`fast:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`fast:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})
   }
 }
 
 /* ── Pistas ── */
 async function tracks(file) {
-  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+  const input = new Input({ source: sourceOf(file), formats: ALL_FORMATS })
   const [video, audio] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()])
   return { input, video, audio: audio && (await audio.canDecode()) ? audio : null }
 }
@@ -268,9 +320,10 @@ export function waveform(id) {
 }
 
 /* ── Elegir archivos ── */
-export const canPick = () => 'showOpenFilePicker' in window
-/** Selector de Chrome, que permite recordar dónde está el archivo. */
-export async function pick(kind) {
+export const canPick = () => Boolean(disk) || 'showOpenFilePicker' in window
+/** Selector del programa o de Chrome, que permiten recordar dónde está el archivo. */
+export async function pick(kind, folder) {
+  if (disk) return (await disk.pickFiles(kind, folder)).map((item) => ({ file: new DiskFile(item) }))
   const accept = kind === 'audio' ? { 'audio/*': ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'] } : { 'video/*': ['.mp4', '.mov', '.mkv', '.webm', '.m4v'] }
   const handles = await window.showOpenFilePicker({ multiple: true, types: [{ description: kind === 'audio' ? 'Audio' : 'Vídeo', accept }] })
   return Promise.all(handles.map(async (handle) => ({ handle, file: await handle.getFile() })))

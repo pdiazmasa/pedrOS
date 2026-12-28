@@ -1,12 +1,13 @@
-import { useState } from 'react'
-import { Link, Route, Routes, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import PageHeader from './components/PageHeader'
 import { DANGER, ErrorNote, LoadError, Page, PRIMARY, SAVE_ERROR, Sheet } from './components/ui'
 import { formatDay, toISO } from './lib/dates'
 import { useData } from './lib/useData'
 import Editor from './video/Editor'
-import { createProject, deleteProject, loadProjects } from './video/store'
+import { disk } from './video/disk'
+import { adoptProject, createProject, deleteProject, loadProjects } from './video/store'
 
 function Projects() {
   const navigate = useNavigate()
@@ -64,11 +65,34 @@ function Projects() {
   )
 }
 
+/** Un editor nuevo por proyecto. */
+function Fresh() {
+  const { id } = useParams()
+  return <Editor key={id} />
+}
+
 export default function Video() {
+  const navigate = useNavigate()
+  // En el programa: proyectos abiertos con doble clic desde su carpeta.
+  useEffect(() => {
+    if (!disk) return undefined
+    const open = async () => {
+      const file = await disk.pending()
+      if (!file) return
+      try {
+        navigate(`/video/${await adoptProject(file)}`)
+      } catch (e) {
+        console.error('Abrir proyecto:', e)
+      }
+    }
+    open()
+    return disk.onOpen(open)
+  }, [navigate])
+
   return (
     <Routes>
       <Route index element={<Projects />} />
-      <Route path=":id" element={<Editor />} />
+      <Route path=":id" element={<Fresh />} />
     </Routes>
   )
 }

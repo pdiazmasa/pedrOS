@@ -12,7 +12,7 @@ const TABS = [
 /** Navegación: abajo en el móvil, arriba en el ordenador. */
 export default function TabBar() {
   const { pathname } = useLocation()
-  if (/^\/video\/./.test(pathname)) return null // el editor usa toda la pantalla
+  if (window.editator || /^\/video\/./.test(pathname)) return null // el editor usa toda la pantalla
   return (
     <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] sm:sticky sm:bottom-auto sm:top-0 sm:border-b sm:border-t-0">
       <ul className="mx-auto flex max-w-2xl">
