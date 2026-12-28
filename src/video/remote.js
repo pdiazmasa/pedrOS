@@ -3,16 +3,21 @@ import { CanvasSink } from 'mediabunny'
 import { ANIMATIONS } from './animate'
 import { findBeats } from './beats'
 import { phrases, progress, study } from './catalog'
+import { LOOPS } from './animate'
+import { autoColor, findScenes, followPeople } from './assist'
+import { loadCutout } from './cutout'
 import { disk } from './disk'
+import { EFFECTS } from './effects'
 import { LEVELS } from './steady'
+import { VOICES } from './sound'
 import { keyTime } from './keys'
 import { normalizeGain } from './sound'
 import { importFiles, notesOf, PEAKS, picture, preview, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
-  addMedia, addText, buildCaptions, CAPTIONS, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
-  placeCaptions, placeOf, putTransition, remove, removeCaption, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, writeCaption,
+  addEffect, addMedia, addText, BLENDS, buildCaptions, CAPTIONS, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
+  placeCaptions, placeOf, splitAt, putTransition, remove, removeCaption, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, writeCaption,
 } from './model'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
@@ -68,6 +73,13 @@ Operaciones para «editar» (en orden):
   · clips, capas y textos: enter y exit {type, duration}, con type ${ANIMATIONS.map((a) => a.id).join('|')} («type» solo en textos)
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
   · con sonido (clips, capas de vídeo, audio): volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
+  · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
+  · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua), ease true (claves suaves). Textos: behind true (detrás de las personas del clip)
+  · con sonido: voice ${VOICES.map((v) => v.id).join('|')}
+  · efectos: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
+- {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
+- {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
+- {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity o volume. Sin puntos, los quita.
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…).
@@ -78,7 +90,7 @@ Operaciones para «editar» (en orden):
 - {op:"poner_encima", id} / {op:"pasar_a_clip", id}
 - {op:"color_a_todos", valores:{color, filter, lut}}
 - {op:"marcador", tiempo, id?}  Pone o quita un marcador en la línea de tiempo o en un elemento.
-- {op:"proyecto", valores:{format, fps, short}}  format: ${Object.keys(FORMATS).join('|')}. short: lado corto al exportar (480-2160).
+- {op:"proyecto", valores:{format, fps, short, background "#rrggbb"}}  format: ${Object.keys(FORMATS).join('|')}. short: lado corto al exportar (480-2160).
 - {op:"subtitulo", id, texto}  Corrige; con texto vacío lo borra.   - {op:"borrar_subtitulos"}  Los quita todos.
 - {op:"estilo_subtitulos", valores:{style "outline"|"box"|"plain", size 0.03-0.15, y 0-1, highlight, font}}
 color: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1. filter: {id: ${FILTERS.map((f) => f.id).join('|')}, amount 0-1}. lut: {id: ${LOGS.map((l) => l.id).join('|')} o el id de un archivo lut, amount 0-1}.
@@ -99,6 +111,7 @@ export function describe(project, name, files) {
     capas: project.overlays.map((o) => ({ fin: r2(o.at + lengthOf(o)), ...rest(o) })),
     audio: project.audio.map((a) => ({ fin: r2(a.at + lengthOf(a)), ...rest(a) })),
     textos: project.texts,
+    efectos: project.effects,
     marcadores: project.markers,
     subtitulos: project.captions?.items.length
       ? { ...project.captions, items: placeCaptions(project).map((c) => ({ id: c.id, inicio: r2(c.at), fin: r2(c.end), texto: c.words.map((w) => w.w).join(' ') })) }
@@ -126,7 +139,7 @@ async function sourceOf(project, file) {
     }
   } else {
     if (!total) throw new Error('El montaje está vacío.')
-    await Promise.all([loadFonts(project), loadLuts(project)])
+    await Promise.all([loadFonts(project), loadLuts(project), loadCutout(project)])
     const size = frameSize(project.format, 720)
     const canvas = new OffscreenCanvas(size.width, size.height)
     const context = canvas.getContext('2d', { alpha: false })
@@ -214,20 +227,27 @@ const COLOR = shape(Object.fromEntries(ADJUST.map((a) => [a.id, number(-1, 1)]))
 const FILTER = shape({ id: one(...FILTERS.map((f) => f.id)), amount: number(0, 1) }, ['id', 'amount'])
 const POSE = { angle: number(-360, 360), opacity: number(0, 1), enter: shape({ type: one(...ANIMATIONS.map((a) => a.id)), duration: number(0.1, 10) }, ['type', 'duration']) }
 POSE.exit = POSE.enter
+POSE.loop = shape({ type: one(...LOOPS.map((l) => l.id)), speed: number(0.2, 3) }, ['type'])
+POSE.ease = bool
 const SOUND = { volume: number(0, 2), speed: number(0.1, 10), pitch: bool, denoise: bool, fadeIn: number(0, 30), fade: number(0, 30), curve: (v) => Array.isArray(v) && v.length > 1 && v.length < 50 && v.every((c) => Array.isArray(c) && time(c[0]) && number(0.1, 10)(c[1])) }
 const PLACE = { ...POSE, flip: bool, turn: one(0, 90, 180, 270), color: COLOR, filter: FILTER, lut: shape({ id: (v) => typeof v === 'string', amount: number(0, 1) }, ['id']), chroma: shape({ color: hex, range: number(0.01, 0.5), soft: number(0.01, 0.4) }, ['color', 'range', 'soft']) }
+SOUND.voice = one(...VOICES.map((v) => v.id))
+SOUND.reverse = bool
+const side = number(0, 0.9)
+PLACE.crop = (v) => shape({ l: side, t: side, r: side, b: side }, ['l', 't', 'r', 'b'])(v) && v.l + v.r < 0.96 && v.t + v.b < 0.96
 const VIDEO = { stable: one(...LEVELS.map((l) => l.id)), smooth: one('mix', 'flow'), cutout: bool }
 const FIELDS = {
   clips: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, hold: number(0.1, 600), zoom: number(0.02, 10), x: number(-5, 5), y: number(-5, 5), fit: one('cover', 'contain', 'blur'), transition: shape({ type: one(...TRANSITIONS.slice(1).map((t) => t.id)), duration: number(0.1, 5) }, ['type', 'duration']) },
   audio: { ...SOUND, at: time, in: time, out: time, duck: bool, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  effects: { type: one('adjust', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
-    ...POSE, text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
+    ...POSE, behind: bool, text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
   },
-  overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
 }
 const CAPTION = { style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: bool, font: (v) => typeof v === 'string' && v.length < 80 }
-const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'] }
+const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'], effects: ['type', 'at', 'duration'] }
 
 /** Repasa los valores antes de guardarlos. `null` quita el ajuste. */
 function clean(fields, values, required = []) {
@@ -328,6 +348,25 @@ const OPS = {
     const first = Math.max(0, beats.findIndex((t) => t >= item.in - 0.02))
     return update(project, id, { markers: beats.filter((_, i) => (i - first) % Math.max(1, Math.round(cada)) === 0) })
   },
+  async efecto(project, { tipo, tiempo, duracion = 1, valores = {} }, files) {
+    const values = clean(FIELDS.effects, { ...valores, type: tipo, at: when(tiempo), duration: duracion }, REQUIRED.effects)
+    const [next, id] = addEffect(await withLut(project, valores, files), tipo, tiempo)
+    return update(next, id, values)
+  },
+  async encuadrar(project, { id }) {
+    const { item } = need(project, id, 'clips')
+    if (item.hold) throw new Error('solo vale para vídeos')
+    return update(project, id, await followPeople(project, item))
+  },
+  async dividir_escenas(project, { id }) {
+    const { item } = need(project, id, 'clips')
+    if (item.hold) throw new Error('solo vale para vídeos')
+    return splitAt(project, id, await findScenes(item.media, item.in, item.out))
+  },
+  async color_auto(project, { id }) {
+    if (!project.media[need(project, id).item.media]?.width) throw new Error('no tiene imagen')
+    return update(project, id, { color: await autoColor(project, id) })
+  },
   cerrar_huecos: (project) => closeGaps(project),
   borrar: (project, { id }) => remove(project, need(project, id).item.id),
   cortar: (project, { tiempo, id }) => split(project, when(tiempo), id && need(project, id).item.id),
@@ -363,7 +402,7 @@ const OPS = {
     return { ...project, captions: { ...CAPTIONS, ...project.captions, items } }
   },
   borrar_subtitulos: (project) => clearCaptions(project),
-  proyecto: (project, { valores }) => ({ ...project, ...clean({ format: (v) => Object.hasOwn(FORMATS, v), fps: number(12, 60), short: number(240, 2160) }, valores, ['format', 'fps', 'short']) }),
+  proyecto: (project, { valores }) => ({ ...project, ...clean({ background: hex, format: (v) => Object.hasOwn(FORMATS, v), fps: number(12, 60), short: number(240, 2160) }, valores, ['format', 'fps', 'short']) }),
   subtitulo(project, { id, texto }) {
     const item = project.captions?.items.find((i) => i.id === id)
     if (!item) throw new Error(`no existe el subtítulo «${id}»`)

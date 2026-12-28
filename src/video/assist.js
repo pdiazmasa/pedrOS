@@ -1,0 +1,103 @@
+/** Ayudas que miran la imagen y proponen ajustes: encuadrar a las personas, dividir por escenas y color automático. */
+import { CanvasSink } from 'mediabunny'
+import { loadCutout, personIn, SIDE } from './cutout'
+import { preview } from './library'
+import { croppedSize, FORMATS, layout, layoutOverlays, clamp, placeOf } from './model'
+import { drawable, framesAt } from './player'
+import { boxOf, drawFrame } from './render'
+
+const r3 = (n) => Math.round(n * 1000) / 1000
+async function videoOf(id) {
+  const video = (await preview(id, 'video'))?.video
+  if (!video) throw new Error('El vídeo no está en este ordenador.')
+  return video
+}
+
+/** Valores para que las personas queden en el centro: { x, keys }. */
+export async function followPeople(project, clip) {
+  const [W, H] = FORMATS[project.format]
+  const media = project.media[clip.media]
+  const size = croppedSize(clip, media)
+  const box = boxOf({ ...clip, x: 0, y: 0 }, size.width, size.height, W, H)
+  const spare = (box.w / W - 1) / 2 // lo que se puede mover sin que asome el borde
+  if (spare < 0.02) throw new Error('El vídeo ya cabe a lo ancho: no hay nada que mover.')
+  await loadCutout({ clips: [{ cutout: true }], overlays: [], texts: [] })
+  const sink = new CanvasSink(await videoOf(clip.media), { width: 384, poolSize: 1 })
+  const step = Math.max(0.4, (clip.out - clip.in) / 120)
+  const spots = [] // [segundo, centro de 0 a 1 o null]
+  for (let t = clip.in; t < clip.out; t += step) {
+    const frame = await sink.getCanvas(t)
+    const mask = frame && personIn(drawable(frame.canvas), { id: 'encuadre' })
+    let [sum, total] = [0, 0]
+    if (mask) for (let i = 0; i < mask.length; i++) if (mask[i] > 0.5) { sum += ((i % SIDE) + 0.5) * mask[i]; total += mask[i] }
+    spots.push([t, total > SIDE * SIDE * 0.004 ? sum / total / SIDE : null])
+  }
+  const seen = spots.filter(([, x]) => x !== null)
+  if (!seen.length) throw new Error('No se ve a nadie en este clip.')
+  const { l = 0, r = 0 } = clip.crop ?? {}
+  const wide = box.w / W
+  const wanted = spots.map(([t]) => {
+    // Media de alrededor: la cámara acompaña sin dar tirones.
+    let [sum, total] = [0, 0]
+    for (const [s, x] of seen) { const w = Math.exp(-((s - t) ** 2) / 0.9) + 1e-6; sum += x * w; total += w }
+    const center = (sum / total - l) / (1 - l - r)
+    return [r3(t), r3(clamp((clip.flip ? center - 0.5 : 0.5 - center) * wide, -spare, spare))]
+  })
+  // Si casi no se mueve, basta un encuadre fijo.
+  const values = wanted.map(([, x]) => x)
+  const middle = [...values].sort((a, b) => a - b)[values.length >> 1]
+  const { x: gone, ...keys } = clip.keys ?? {} // eslint-disable-line no-unused-vars
+  if (Math.max(...values) - Math.min(...values) < 0.12) return { x: middle, keys: Object.keys(keys).length ? keys : undefined }
+  const kept = wanted.filter(([, x], i) => i === 0 || i === wanted.length - 1 || Math.abs(x - wanted[i - 1][1]) > 0.004 || Math.abs(wanted[i + 1][1] - x) > 0.004)
+  return { x: middle, keys: { ...keys, x: kept } }
+}
+
+/** Segundos del original en que cambia el plano. */
+export async function findScenes(id, from, to) {
+  const [w, h] = [48, 27]
+  const context = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })
+  const steps = [] // [segundo, diferencia con el anterior]
+  let before = null
+  for await (const { canvas, timestamp } of new CanvasSink(await videoOf(id), { width: w, height: h, fit: 'fill', poolSize: 1 }).canvases(from, to)) {
+    context.drawImage(canvas, 0, 0)
+    const { data } = context.getImageData(0, 0, w, h)
+    if (before) { let sum = 0; for (let i = 0; i < data.length; i += 4) sum += Math.abs(data[i] - before[i]) + Math.abs(data[i + 1] - before[i + 1]) + Math.abs(data[i + 2] - before[i + 2]); steps.push([timestamp, sum / (w * h * 3)]) }
+    before = data
+  }
+  const cuts = []
+  steps.forEach(([t, much], i) => {
+    // Un corte es un salto solo: mucho mayor que el movimiento de alrededor.
+    const near = [...steps.slice(Math.max(0, i - 6), i), ...steps.slice(i + 1, i + 7)].map(([, m]) => m).sort((a, b) => a - b)
+    const usual = near[near.length >> 1] ?? 0
+    if (much > 14 && much > usual * 3.5 && t - (cuts.at(-1) ?? from) > 0.3 && to - t > 0.3) cuts.push(r3(t))
+  })
+  return cuts
+}
+
+/** Ajustes de color para que el clip se vea bien expuesto. */
+export async function autoColor(project, id) {
+  const place = placeOf(project, id)
+  // Solo ese elemento, a pantalla completa y con su LUT, sin los ajustes que ya tenga.
+  const alone = { ...place.clip, color: undefined, filter: undefined, keys: undefined, enter: undefined, exit: undefined, transition: undefined, blend: undefined, cutout: undefined, chroma: undefined, brush: undefined, opacity: 1, fit: undefined, zoom: 1, x: 0, y: 0, size: undefined, angle: 0, ...(place.clip.duration !== undefined && { hold: place.clip.duration, duration: undefined, in: 0, out: 0 }) }
+  const only = { ...project, clips: [alone], overlays: [], texts: [], effects: [], captions: undefined, tracks: {} }
+  const places = layout(only)
+  const [w, h] = [96, 96]
+  const context = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })
+  const lights = []
+  let [red, blue, color] = [0, 0, 0]
+  for (const part of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+    const time = place.start + (place.end - place.start) * part
+    const frames = await framesAt(only, [...places, ...layoutOverlays(only)], time)
+    if (!frames.size) continue
+    drawFrame(context, w, h, only, time, frames, places, [])
+    const { data } = context.getImageData(0, 0, w, h)
+    for (let i = 0; i < data.length; i += 4) { const [r, g, b] = [data[i], data[i + 1], data[i + 2]]; lights.push((r * 0.299 + g * 0.587 + b * 0.114) / 255); red += r; blue += b; color += (Math.max(r, g, b) - Math.min(r, g, b)) / 255 }
+  }
+  if (!lights.length) throw new Error('No se ha podido leer la imagen.')
+  const n = lights.length
+  const middle = lights.reduce((a, b) => a + b, 0) / n
+  lights.sort((a, b) => a - b)
+  const range = lights[Math.floor(n * 0.98)] - lights[Math.floor(n * 0.02)]
+  const near = (v, min, max) => Math.round(clamp(v, min, max) * 100) / 100
+  return { ...place.clip.color, brightness: near((0.46 - middle) * 1.1, -0.3, 0.4), contrast: near((0.82 - range) * 0.9, 0, 0.35), saturation: near((0.22 - color / n) * 1.2, 0, 0.3), warmth: near(((blue - red) / n / 255) * 1.4, -0.3, 0.3), shadows: near((0.3 - lights[n >> 2]) * 0.8, 0, 0.25) }
+}

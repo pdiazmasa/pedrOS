@@ -42,7 +42,8 @@ export function useRemote({ id, project, name, files, edit, maker }) {
         const before = live.current.project
         const next = await operate(before, operaciones, live.current.files)
         if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')
-        edit(() => next)
+        // Al momento, sin esperar a que se pinte: puede llegar otra petición enseguida.
+        live.current = { ...live.current, project: edit(() => next) }
         setSaid(String(resumen ?? '').slice(0, 120))
         const { archivos, ...state } = describe(next, live.current.name, []) // eslint-disable-line no-unused-vars
         return state

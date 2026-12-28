@@ -18,7 +18,9 @@ export function valueAt(item, prop, t) {
   if (t <= list[0][0]) return list[0][1]
   for (let i = 1; i < list.length; i++) {
     const [[t0, a], [t1, b]] = [list[i - 1], list[i]]
-    if (t <= t1) return a + ((b - a) * (t - t0)) / (t1 - t0)
+    if (t > t1) continue
+    const f = (t - t0) / (t1 - t0)
+    return a + (b - a) * (item.ease ? f * f * (3 - 2 * f) : f)
   }
   return list.at(-1)[1]
 }

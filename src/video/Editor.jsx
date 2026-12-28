@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeftToLine, ArrowRightToLine, Bookmark, ChevronLeft, Copy, Expand, Film, FoldHorizontal, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeftToLine, ArrowRightToLine, Bookmark, Camera, ChevronLeft, Copy, Expand, Film, FoldHorizontal, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError } from '../components/ui'
 import { touch } from './background'
 import CaptionsPanel from './CaptionsPanel'
@@ -11,11 +11,13 @@ import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, placeCaptions, removeAll, setTransition, split, toggleMarker, update, usedMedia,
+  addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, placeCaptions, removeAll, setGroup, setTransition, split, swapMedia, toggleMarker, update, usedMedia, withGroups,
 } from './model'
+import { exportStill } from './exporter'
 import { Player } from './player'
 import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
+import { Color } from './controls'
 import Brush from './Brush'
 import Handles from './Handles'
 import { renameProject, useProject } from './store'
@@ -146,7 +148,12 @@ export default function Editor() {
 
   const seek = useCallback((t, rough) => player.current?.seek(t, rough), [])
   const toggle = useCallback(() => { const p = player.current; if (p) { if (p.playing) p.pause(); else p.play() } }, [])
-  const select = useCallback((ids) => setSelected(Array.isArray(ids) ? ids : ids ? [ids] : []), [])
+  const select = useCallback((ids) => setSelected(withGroups(project, Array.isArray(ids) ? ids : ids ? [ids] : [])), [project])
+  const group = useCallback((on) => edit((p) => setGroup(p, selected, on && selected.length > 1)), [edit, selected])
+  // Copiar y pegar solo el aspecto.
+  const look = useRef(null)
+  const copyLook = useCallback(() => { if (chosen[0] && chosen[0].list !== 'captions') look.current = chosen[0] }, [chosen])
+  const putLook = useCallback(() => { if (look.current) edit((p) => pasteLook(p, look.current, selected)) }, [edit, selected])
   /** Parte lo elegido o, si no hay nada, el clip que hay en el cabezal. */
   const cut = useCallback(() => edit((p) => (selected.length ? selected : [null]).reduce((next, key) => split(next, player.current.time, key), p)), [edit, selected])
   const side = useCallback((edge) => {
@@ -154,7 +161,7 @@ export default function Editor() {
   }, [edit, selected])
   const erase = useCallback(() => { if (selected.length) { edit((p) => compact(removeAll(p, selected))); setSelected([]) } }, [edit, selected])
   const mark = useCallback(() => edit((p) => toggleMarker(p, player.current.time, selected.length === 1 && find(p, selected[0]) ? selected[0] : null)), [edit, selected])
-  const everything = useCallback(() => setSelected([...project.clips, ...project.texts, ...project.overlays, ...project.audio, ...(project.captions?.items ?? [])].map((i) => i.id)), [project])
+  const everything = useCallback(() => setSelected([...project.clips, ...project.texts, ...project.overlays, ...project.effects, ...project.audio, ...(project.captions?.items ?? [])].map((i) => i.id)), [project])
 
   const double = useCallback(() => {
     const copies = []
@@ -178,8 +185,8 @@ export default function Editor() {
       if (exporting || event.target.closest?.('input:not([type=range]), textarea, dialog')) return
       const key = event.key.toLowerCase()
       const command = event.ctrlKey || event.metaKey
-      const actions = command
-        ? { z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
+      const actions = command && event.altKey ? { c: copyLook, v: putLook } : command
+        ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
         : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: erase, backspace: erase, ...(event.target.type !== 'range' && { arrowleft: () => seek(player.current.time - 1 / (project?.fps ?? 30)), arrowright: () => seek(player.current.time + 1 / (project?.fps ?? 30)) }) }
       if (!actions[key]) return
       event.preventDefault()
@@ -187,7 +194,7 @@ export default function Editor() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, project?.fps, redo, seek, side, toggle, undo])
+  }, [copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, project?.fps, redo, seek, side, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
   async function add(picked, place) {
@@ -234,6 +241,38 @@ export default function Editor() {
   async function addLut(picked) {
     const items = (await importFiles(picked)).filter((i) => i.kind === 'lut')
     if (items.length) edit((p) => update(importMedia(p, items), target.current, { lut: { id: items[0].id, amount: 1 } }))
+  }
+
+  /** Cambia el archivo de un clip por otro. */
+  async function swap(key) {
+    if (!canPick()) { setError('Para cambiar un archivo hace falta el programa o Chrome en un ordenador.'); return }
+    try {
+      const picked = await pick('video', folder)
+      if (!picked.length) return
+      const [item] = await importFiles(picked.slice(0, 1))
+      const { item: old } = find(project, key)
+      if (item.kind !== project.media[old.media].kind) throw new Error('Tiene que ser del mismo tipo: un vídeo por un vídeo, o una foto por una foto.')
+      edit((p) => swapMedia(p, key, item))
+    } catch (e) {
+      if (e.name !== 'AbortError') setError(e.message || 'No se ha podido abrir el archivo.')
+    }
+  }
+
+  /** Guarda lo que se ve como foto, a tamaño completo. */
+  async function snap() {
+    setBusy(true)
+    setError('')
+    try {
+      const time = Math.min(clock.get(), Math.max(0, duration - 0.03))
+      const url = URL.createObjectURL(await exportStill(project, time))
+      Object.assign(document.createElement('a'), { href: url, download: `${(name || 'Fotograma').replace(/[\\/:*?"<>|]/g, ' ')} ${minutes(time).replace(':', '-').replace(',', '-')}.png` }).click()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (e) {
+      console.error('Fotograma:', e)
+      setError(e.message || 'No se ha podido guardar el fotograma.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function choose(kind) {
@@ -337,6 +376,8 @@ export default function Editor() {
   const used = useMemo(() => new Set(project ? Object.keys(usedMedia(project)) : []), [project])
   const saveName = () => { if (name.trim()) renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.')) }
   const newText = (style) => { const [next, textId] = addText(project, clock.get(), TEXT_STYLES.find((t) => t.id === style)?.values); edit(() => next); setSelected([textId]) }
+  const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, size: 0.25, color: '#ffffff' }); edit(() => next); setSelected([textId]) }
+  const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
   const filterTargets = chosen.filter((c) => ['clips', 'overlays'].includes(c.list)).map((c) => c.item.id)
   /** Filtro del panel: a lo elegido o, si no, al clip que se ve. */
   function putFilter(filter) {
@@ -367,6 +408,8 @@ export default function Editor() {
           onText={newText}
           onTransition={(type) => edit((p) => setTransition(p, type, clock.get(), selected[0]))}
           onFilter={putFilter}
+          onEffect={newEffect}
+          onSticker={newSticker}
           tab={tab}
         >
           <CaptionsPanel project={project} maker={maker} placed={captions} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} />
@@ -391,6 +434,7 @@ export default function Editor() {
             </button>
             <span className="flex items-center justify-end gap-1">
               <select aria-label="Formato" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className="h-7 rounded border border-border bg-surface px-1 text-xs">{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>
+              <Icon icon={Camera} label="Guardar fotograma" title="Guardar este fotograma como foto" disabled={!duration || busy} onClick={snap} />
               <Icon icon={Expand} label="Pantalla completa" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : viewer.current.requestFullscreen())} />
             </span>
           </div>
@@ -398,13 +442,16 @@ export default function Editor() {
       ),
     },
     settings: {
-      title: found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
+      title: found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', effects: 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
+              <button type="button" title="Ctrl+G" onClick={() => group(true)} className={SECONDARY}>Agrupar</button>
+              <button type="button" title="Ctrl+Mayús+G" disabled={!chosen.some((c) => c.item.group)} onClick={() => group(false)} className={SECONDARY}>Desagrupar</button>
+              <p className="col-span-2 text-xs text-muted-foreground">Copiar el aspecto de un elemento: Ctrl+Alt+C. Pegarlo en los elegidos: Ctrl+Alt+V.</p>
             </div>
           ) : (
             <div className="space-y-2.5 text-xs">
@@ -413,6 +460,7 @@ export default function Editor() {
                 ['Formato', <select key="f" aria-label="Relación de aspecto" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className={FIELD}>{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>],
                 ['Resolución', <select key="r" aria-label="Resolución" value={project.short ?? 1080} onChange={(e) => edit((p) => ({ ...p, short: Number(e.target.value) }))} className={FIELD}>{[480, 720, 1080, 1440, 2160].map((short) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${{ 480: '480p', 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K' }[short]} · ${width} × ${height}`}</option> })}</select>],
                 ['Imágenes/s', <select key="i" aria-label="Imágenes por segundo" value={project.fps ?? 30} onChange={(e) => edit((p) => ({ ...p, fps: Number(e.target.value) }))} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, project.fps ?? 30])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select>],
+                ['Fondo', <Color key="b" label="Color del fondo" value={project.background ?? '#000000'} onChange={(background) => edit((p) => ({ ...p, background }), 'background')} onEnd={endGroup} />],
                 ...(disk ? [['Carpeta', <button key="c" type="button" title={folder ?? undefined} onClick={chooseFolder} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir carpeta'}</button>]] : []),
                 ['Duración', <span key="d" className="tabular-nums">{minutes(duration)}</span>],
               ].map(([label, control]) => <div key={label} className="flex min-h-8 items-center gap-2"><span className="w-20 shrink-0 text-muted-foreground">{label}</span><span className="min-w-0 flex-1">{control}</span></div>)}

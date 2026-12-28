@@ -149,7 +149,7 @@ export function useProject(id) {
   const edit = useCallback((change, key = null) => {
     const before = current.current
     const project = settle(change(before), before)
-    if (project === before) return
+    if (project === before) return before
     const joined = key !== null && key === group.current
     group.current = key
     current.current = project
@@ -157,6 +157,7 @@ export function useProject(id) {
     clearTimeout(timer.current)
     timer.current = setTimeout(save, DELAY)
     draft.current ??= setTimeout(keep, 250)
+    return project
   }, [keep, save])
 
   const travel = useCallback((from, to) => {

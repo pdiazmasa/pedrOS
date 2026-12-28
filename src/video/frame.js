@@ -1,5 +1,5 @@
 import { keyTime, resolve } from './keys'
-import { FORMATS, placeOf } from './model'
+import { croppedSize, FORMATS, placeOf } from './model'
 import { boxOf, textBox } from './render'
 
 /** Caja, en partes del fotograma, de un elemento en `time`; null si no se ve. */
@@ -11,7 +11,8 @@ export function frameOf(project, id, time) {
   const item = resolve(place.clip, keyTime(place, time))
   const media = project.media[item.media]
   if (!media && item.text === undefined) return null
-  const box = media ? boxOf(item, media.width, media.height, W, H) : textBox(item, W, H)
+  const size = media && croppedSize(item, media)
+  const box = media ? boxOf(item, size.width, size.height, W, H) : textBox(item, W, H)
   return { item, x: box.x / W, y: box.y / H, w: box.w / W, h: box.h / H, angle: box.angle }
 }
 

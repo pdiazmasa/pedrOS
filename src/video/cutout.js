@@ -5,7 +5,7 @@ let problem = null
 
 /** Prepara lo que hace falta si algún clip lo usa. Devuelve si es nuevo. */
 export async function loadCutout(project) {
-  if (segmenter || ![...project.clips, ...project.overlays].some((c) => c.cutout)) return false
+  if (segmenter || !([...project.clips, ...project.overlays].some((c) => c.cutout) || project.texts.some((t) => t.behind))) return false
   loading ??= (async () => {
     const [{ ImageSegmenter }, { default: loader }, { default: binary }] = await Promise.all([
       import('@mediapipe/tasks-vision'), import('@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url'), import('@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url'),

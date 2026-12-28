@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, FlipHorizontal2, Layers, Pipette, Ban, RotateCcw, RotateCw, Type } from 'lucide-react'
-import { ANIMATIONS } from './animate'
+import { ANIMATIONS, LOOPS } from './animate'
+import { autoColor, findScenes, followPeople } from './assist'
 import { CaptionStyle } from './CaptionsPanel'
+import { ColorLook } from './ColorLook'
+import EffectPanel from './EffectPanel'
 import { Color, Group, Key, Num, Prop, Slider, Toggle } from './controls'
 import { FontPicker } from './TextPanel'
 import { FIELD, Icon, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
-import { ADJUST, FILTERS } from './look'
-import { LOGS } from './lut'
-import { captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
+import { BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
-import { normalizeGain } from './sound'
+import { normalizeGain, VOICES } from './sound'
 import SpeedPanel from './SpeedPanel'
 import TextPanel from './TextPanel'
 import Sample from './Sample'
@@ -56,6 +57,8 @@ function Transform({ context, over, size }) {
       </div>
       <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" />
       <Prop context={context} prop="opacity" label="Opacidad" />
+      {over && <div className="flex min-h-9 items-center gap-2"><span className="w-[4.6rem] shrink-0 text-xs text-muted-foreground">Fusión</span><select aria-label="Modo de fusión" value={context.item.blend ?? ''} onChange={(e) => context.edit((p) => update(p, context.id, { blend: e.target.value || undefined }))} className={FIELD}>{BLENDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>}
+      {context.item.keys && <Toggle label="Suavizar entre claves" checked={Boolean(context.item.ease)} onChange={(on) => context.edit((p) => update(p, context.id, { ease: on || undefined }))} />}
       <div className="mt-1 flex justify-between rounded-md bg-surface-elevated px-1">
         <Icon icon={AlignStartVertical} label="Pegar a la izquierda" onClick={() => stick('x', -1)} />
         <Icon icon={AlignCenterVertical} label="Centrar a lo ancho" onClick={() => stick('x', 0)} />
@@ -73,15 +76,17 @@ const NONE = 'flex aspect-video w-full items-center justify-center rounded bg-ba
 function Motion({ item, set, endGroup, text }) {
   const [key, setKey] = useState('enter')
   const now = item[key]
+  const looping = key === 'loop'
   return (
     <div className="space-y-3">
-      <Segmented label="Animación" options={[{ id: 'enter', label: 'Entrada' }, { id: 'exit', label: 'Salida' }]} value={key} onChange={setKey} />
-      {now && <Slider label="Duración" value={now.duration} min={0.1} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ [key]: { ...now, duration } }, key)} onEnd={endGroup} />}
+      <Segmented label="Animación" options={[{ id: 'enter', label: 'Entrada' }, { id: 'exit', label: 'Salida' }, { id: 'loop', label: 'Continua' }]} value={key} onChange={setKey} />
+      {now && looping && <Slider label="Velocidad" value={now.speed ?? 1} min={0.2} max={3} step={0.1} scale={1} digits={1} suffix="×" onChange={(speed) => set({ loop: { ...now, speed } }, 'loop')} onEnd={endGroup} />}
+      {now && !looping && <Slider label="Duración" value={now.duration} min={0.1} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ [key]: { ...now, duration } }, key)} onEnd={endGroup} />}
       <div className="grid grid-cols-3 gap-2">
-        {[{ id: null, label: 'Ninguna' }, ...ANIMATIONS.filter((a) => text || !a.text)].map(({ id, label }) => {
+        {[{ id: null, label: 'Ninguna' }, ...(looping ? LOOPS : ANIMATIONS.filter((a) => text || !a.text))].map(({ id, label }) => {
           const on = (now?.type ?? null) === id
           return (
-            <button key={label} type="button" aria-pressed={on} onClick={() => set({ [key]: id ? { type: id, duration: now?.duration ?? (id === 'type' ? 1.5 : 0.5) } : undefined })} className={`min-w-0 text-[11px] ${on ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}>
+            <button key={label} type="button" aria-pressed={on} onClick={() => set({ [key]: id && looping ? { type: id, speed: now?.speed ?? 1 } : id ? { type: id, duration: now?.duration ?? (id === 'type' ? 1.5 : 0.5) } : undefined })} className={`min-w-0 text-[11px] ${on ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}>
               <span className={`mb-1 block overflow-hidden rounded ${on ? 'ring-2 ring-link' : ''}`}>{id && id !== 'type' ? <Sample key={key} {...{ [key]: id }} /> : <span className={NONE}>{id ? <Type className="h-5 w-5" /> : <Ban className="h-5 w-5" />}</span>}</span>
               <span className="block truncate">{label}</span>
             </button>
@@ -141,9 +146,41 @@ function Sound({ item, media, set, context, endGroup, children }) {
         <Toggle label="Normalizar intensidad" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
         <Toggle label="Reducir ruido" checked={Boolean(item.denoise)} onChange={(on) => set({ denoise: on || undefined })} />
       </div>
+      <div className="flex min-h-9 items-center gap-2"><span className="w-[4.6rem] shrink-0 text-xs text-muted-foreground">Voz</span><select aria-label="Efecto de voz" value={item.voice ?? ''} onChange={(e) => set({ voice: e.target.value || undefined })} className={FIELD}><option value="">Normal</option>{VOICES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
       <Beats item={item} media={media} set={set} />
       {children}
     </div>
+  )
+}
+
+/** Botón que tarda un poco: mientras, lo dice; si falla, explica por qué. */
+function Task({ label, busy, run }) {
+  const [state, setState] = useState('')
+  const working = state === busy
+  async function start() {
+    setState(busy)
+    try { setState((await run()) ?? '') } catch (e) { console.error(`${label}:`, e); setState(e.message) }
+  }
+  return <div className="mt-2"><button type="button" disabled={working} onClick={start} className={`w-full ${SECONDARY}`}>{working ? busy : label}</button>{state && !working && <p role="status" className="mt-1 text-xs text-muted-foreground">{state}</p>}</div>
+}
+
+const SIDES = [['l', 'Izquierda'], ['r', 'Derecha'], ['t', 'Arriba'], ['b', 'Abajo']]
+const WHOLE = { l: 0, t: 0, r: 0, b: 0 }
+/** Quitar un trozo de cada lado. */
+function Crop({ item, media, set, endGroup }) {
+  const crop = item.crop ?? WHOLE
+  const put = (next, key) => set({ crop: SIDES.some(([k]) => next[k] > 0.0005) ? next : undefined }, key)
+  /** Recorta por igual los lados que sobran. */
+  function shape(ratio) {
+    const now = media.width / media.height
+    const [x, y] = now > ratio ? [(1 - ratio / now) / 2, 0] : [0, (1 - now / ratio) / 2]
+    put({ l: x, r: x, t: y, b: y })
+  }
+  return (
+    <Group title="Recortar">
+      <div className="mb-1 flex gap-1">{[['Entero', 0], ['16:9', 16 / 9], ['1:1', 1], ['4:5', 4 / 5], ['9:16', 9 / 16]].map(([label, ratio]) => <button key={label} type="button" aria-label={`Recortar: ${label}`} onClick={() => (ratio ? shape(ratio) : put(WHOLE))} className="h-7 min-w-0 flex-1 rounded bg-surface-elevated text-xs hover:bg-border">{label}</button>)}</div>
+      {SIDES.map(([side, label]) => { const other = crop[{ l: 'r', r: 'l', t: 'b', b: 't' }[side]]; return <Slider key={side} label={label} value={crop[side]} max={0.9} onChange={(v) => put({ ...crop, [side]: Math.min(v, 0.95 - other) }, 'crop')} onEnd={endGroup} /> })}
+    </Group>
   )
 }
 
@@ -206,7 +243,7 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState('basic')
@@ -223,7 +260,9 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
     )
   }
 
-  const context = { project, id: item.id, clock, edit, endGroup, onSeek }
+  if (list === 'effects') return <EffectPanel item={item} set={set} endGroup={endGroup} luts={luts} onLut={onLut} />
+
+  const context = { project, item, id: item.id, clock, edit, endGroup, onSeek }
   const media = project.media[item.media]
   const over = list === 'overlays'
   const tabs = TABS[list === 'texts' ? 'text' : list === 'audio' ? 'audio' : media.kind].filter(([id]) => !item.hold || media.kind === 'image' || (id !== 'sound' && id !== 'speed'))
@@ -249,7 +288,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null) }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
-      {section === 'image' && list === 'texts' && <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}
+      {section === 'image' && list === 'texts' && <><TextPanel item={item} set={set} context={context} endGroup={endGroup} /><Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
 
       {section === 'image' && media?.kind === 'video' && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, { id: 'cutout', label: 'Quitar fondo' }]} value={part} onChange={(next) => { setPart(next); onBrush(null) }} />}
       {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout item={item} set={set} endGroup={endGroup} brush={brush} onBrush={onBrush} />}
@@ -259,12 +298,17 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
           <Group title="Transformar">
             <Transform context={context} over={over} size={size} />
             {!over && <div className="mt-2"><Segmented label="Encaje" options={FITS} value={item.fit ?? 'cover'} onChange={(fit) => set({ fit: fit === 'cover' ? undefined : fit })} /></div>}
+            {!over && media.kind === 'video' && !item.hold && <Task label="Encuadrar a las personas" busy="Buscando personas…" run={async () => { const values = await followPeople(project, item); set(values) }} />}
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => set({ turn: ((item.turn ?? 0) + 90) % 360 || undefined })} className={`flex items-center justify-center gap-1.5 ${SECONDARY}`}><RotateCw className="h-3.5 w-3.5" />Girar 90°</button>
               <button type="button" aria-pressed={Boolean(item.flip)} onClick={() => set({ flip: item.flip ? undefined : true })} className={`flex items-center justify-center gap-1.5 ${SECONDARY}`}><FlipHorizontal2 className="h-3.5 w-3.5" />Espejo</button>
+              <button type="button" onClick={() => onSwap(item.id)} className={SECONDARY}>Cambiar archivo</button>
+              {media.kind === 'video' && !item.hold && <button type="button" aria-pressed={Boolean(item.reverse)} onClick={() => set({ reverse: item.reverse ? undefined : true })} className={`${SECONDARY} ${item.reverse ? '!bg-primary !text-primary-foreground' : ''}`}>Marcha atrás</button>}
               <button type="button" onClick={() => edit((p) => (over ? toClip : toOverlay)(p, item.id))} className={`col-span-2 flex items-center justify-center gap-1.5 ${SECONDARY}`}><Layers className="h-3.5 w-3.5" />{over ? 'Pasar al montaje' : 'Poner encima'}</button>
             </div>
+            {media.kind === 'video' && !item.hold && <Task label="Dividir por escenas" busy="Buscando cambios de plano…" run={async () => { const cuts = await findScenes(item.media, item.in, item.out); if (!cuts.length) return 'Es un solo plano.'; edit((p) => splitAt(p, item.id, cuts)); return null }} />}
           </Group>
+          <Crop item={item} media={media} set={set} endGroup={endGroup} />
           {media.kind === 'video' && !item.hold && <Steady item={item} set={set} />}
           {item.hold && !over && <Slider label="Duración" value={item.hold} min={0.2} max={30} step={0.1} scale={1} digits={1} suffix="s" onChange={(hold) => set({ hold }, 'hold')} onEnd={endGroup} />}
           {!over && (item.transition || joined(layout(project), index)) && (
@@ -293,26 +337,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
       {section === 'color' && (
         <>
-          {media.kind === 'video' && (
-            <Group title="LUT">
-              <select aria-label="LUT" value={item.lut?.id ?? ''} onChange={(e) => onLut(item.id, e.target.value)} className={FIELD}>
-                <option value="">Sin LUT</option>
-                {LOGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-                {luts.map((l) => <option key={l.id} value={l.id}>{l.name.replace(/\.cube$/i, '')}</option>)}
-                <option value="import">Añadir LUT…</option>
-              </select>
-              {item.lut && <Slider label="Intensidad" value={item.lut.amount ?? 1} onChange={(amount) => set({ lut: { ...item.lut, amount } }, 'lut')} onEnd={endGroup} />}
-            </Group>
-          )}
-          <Group title="Filtro">
-            <div className="grid grid-cols-3 gap-1.5">
-              {[{ id: null, label: 'Ninguno' }, ...FILTERS].map(({ id, label }) => <button key={label} type="button" aria-pressed={(item.filter?.id ?? null) === id} onClick={() => set({ filter: id ? { id, amount: item.filter?.amount ?? 1 } : undefined })} className={`h-8 rounded text-xs ${(item.filter?.id ?? null) === id ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated hover:bg-border'}`}>{label}</button>)}
-            </div>
-            {item.filter && <Slider label="Intensidad" value={item.filter.amount} onChange={(amount) => set({ filter: { ...item.filter, amount } }, 'filter')} onEnd={endGroup} />}
-          </Group>
-          <Group title="Ajustes">
-            {ADJUST.map(({ id, label, min = -1 }) => <Slider key={id} label={label} min={min} suffix="" value={item.color?.[id] ?? 0} onChange={(v) => set({ color: { ...item.color, [id]: v } }, `color-${id}`)} onEnd={endGroup} />)}
-          </Group>
+          <ColorLook item={item} set={set} endGroup={endGroup} lut={media.kind === 'video'} luts={luts} onLut={onLut} action={<Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); set({ color }) }} />} />
           {!over && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
         </>
       )}

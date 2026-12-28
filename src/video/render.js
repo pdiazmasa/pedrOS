@@ -1,10 +1,11 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
 import { motion } from './animate'
+import { drawEffect, drawLayer } from './effects'
 import { stack } from './fonts'
 import { keyTime, resolve } from './keys'
 import { cssFilter, lookOf, tint } from './look'
 import { applyLut, transparent } from './lut'
-import { layout, layoutOverlays, placeCaptions, shownTexts, sourceAt, trackState } from './model'
+import { croppedSize, layout, layoutOverlays, placeCaptions, shownEffects, shownTexts, sourceAt, trackState } from './model'
 import { smooth } from './smooth'
 import { lengthOf } from './speed'
 import { steady } from './steady'
@@ -21,27 +22,61 @@ export function boxOf(item, width, height, W, H) {
   return { x: W * (0.5 + (item.x ?? 0)), y: H * (0.5 + (item.y ?? 0)), w: w * scale, h: h * scale, angle: item.angle ?? 0 }
 }
 /** Ancho del original que hace falta para dibujarlo sin perder detalle, contando sus fotogramas clave. */
-export function widthOf(item, { width, height }, W, H) {
+export function widthOf(item, media, W, H) {
+  const { width, height } = croppedSize(item, media)
   const prop = item.size !== undefined ? 'size' : 'zoom'
   const most = Math.max(item[prop] ?? 1, ...(item.keys?.[prop] ?? []).map(([, v]) => v))
   const { w, h } = boxOf({ ...item, [prop]: most }, width, height, W, H)
-  return item.turn % 180 ? h : w
+  return ((item.turn % 180 ? h : w) * media.width) / width
+}
+
+/** El fotograma sin los lados recortados. */
+function cropped(frame, { crop }) {
+  if (!crop) return frame
+  const { l, t, r, b } = crop
+  return {
+    ...frame, ...croppedSize({ crop }, frame),
+    draw(ctx, x, y, w, h) {
+      const [W, H] = [w / (1 - l - r), h / (1 - t - b)]
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(x, y, w, h)
+      ctx.clip()
+      frame.draw(ctx, x - l * W, y - t * H, W, H)
+      ctx.restore()
+    },
+  }
+}
+
+/** Con modo de fusión: se dibuja aparte y se mezcla entero con lo de debajo. */
+let aside = null
+function drawBlended(ctx, W, H, project, place, frames, time) {
+  aside ??= new OffscreenCanvas(1, 1).getContext('2d')
+  if (aside.canvas.width !== W || aside.canvas.height !== H) { aside.canvas.width = W; aside.canvas.height = H } else aside.clearRect(0, 0, W, H)
+  const { blend, ...clip } = place.clip
+  drawPicture(aside, W, H, project, { ...place, clip }, frames, time)
+  ctx.save()
+  ctx.globalCompositeOperation = blend
+  ctx.drawImage(aside.canvas, 0, 0)
+  ctx.restore()
 }
 
 /** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
 function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   let frame = frames.get(place.clip.id)
   if (!frame) return
+  if (place.clip.blend) { drawBlended(ctx, W, H, project, place, frames, time); return }
   const clip = resolve(place.clip, keyTime(place, time))
   const pose = motion(clip, time - place.start, lengthOf(place.clip))
-  const box = boxOf(clip, frame.width, frame.height, W, H)
+  const size = croppedSize(clip, frame)
+  const box = boxOf(clip, size.width, size.height, W, H)
   const look = lookOf(clip)
   const [w, h] = clip.turn % 180 ? [box.h, box.w] : [box.w, box.h]
   if (!frame.image && !clip.hold) {
     const at = sourceAt(place, time)
-    frame = steady(smooth(frame, clip, at, sourceAt(place, time + 1 / (project.fps ?? 30)) - at, w), clip)
+    frame = steady(clip.reverse ? frame : smooth(frame, clip, at, sourceAt(place, time + 1 / (project.fps ?? 30)) - at, w), clip)
   }
-  const graded = applyLut(frame, clip, w, h)
+  const graded = applyLut(cropped(frame, clip), clip, w, h, look)
   ctx.save()
   if (extra !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(extra, extra); ctx.translate(-W / 2, -H / 2) }
   ctx.globalAlpha *= (clip.opacity ?? 1) * pose.alpha
@@ -213,10 +248,26 @@ function smear(ctx, W, H, amount) {
   ctx.globalAlpha = 1
 }
 
+/** Estela a lo ancho, como un giro rápido de cámara. */
+let line = null
+function streak(ctx, W, H, amount) {
+  if (amount < 0.02) return
+  line ??= new OffscreenCanvas(1, 1).getContext('2d', { alpha: false })
+  const [w, h] = [Math.max(6, Math.round(W * (1 - amount) * 0.25)), Math.max(2, Math.round(H / 2))]
+  Object.assign(line.canvas, { width: w, height: h })
+  line.imageSmoothingQuality = 'high'
+  line.drawImage(ctx.canvas, 0, 0, w, h)
+  ctx.globalAlpha = Math.min(0.9, amount * 1.6)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(line.canvas, 0, 0, W, H)
+  ctx.globalAlpha = 1
+}
+
 /** `frames`: id de clip → { width, height, draw(ctx, x, y, w, h) }. */
 export function drawFrame(ctx, W, H, project, time, frames, places = layout(project), captions = placeCaptions(project, places)) {
   ctx.globalAlpha = 1
-  ctx.fillStyle = '#000'
+  const back = project.background ?? '#000'
+  ctx.fillStyle = back
   ctx.fillRect(0, 0, W, H)
   const seen = trackState(project, 'clips').hidden ? [] : visibleAt(places, time)
   const [a, b] = seen
@@ -245,10 +296,39 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
       if (type === 'wipe') ctx.rect(0, 0, ease * W, H)
       else ctx.arc(W / 2, H / 2, (ease * Math.hypot(W, H)) / 2, 0, Math.PI * 2)
       ctx.clip()
-      ctx.fillStyle = '#000'
+      ctx.fillStyle = back
       ctx.fillRect(0, 0, W, H)
       drawPicture(ctx, W, H, project, b, frames, time)
       ctx.restore()
+    } else if (type === 'whip') {
+      moved(a, -ease, 0)
+      moved(b, 1 - ease, 0)
+      streak(ctx, W, H, 1 - Math.abs(1 - 2 * ease))
+    } else if (type === 'spin') {
+      const [place, turn] = p < 0.5 ? [a, ease * 180] : [b, (ease - 1) * 180]
+      ctx.save()
+      ctx.translate(W / 2, H / 2)
+      ctx.rotate(turn * RAD)
+      ctx.translate(-W / 2, -H / 2)
+      drawPicture(ctx, W, H, project, place, frames, time, 1 + 0.9 * (1 - Math.abs(1 - 2 * p)))
+      ctx.restore()
+      smear(ctx, W, H, (1 - Math.abs(1 - 2 * p)) * 0.5)
+    } else if (type === 'doors') {
+      drawPicture(ctx, W, H, project, b, frames, time)
+      for (const side of [-1, 1]) {
+        ctx.save()
+        ctx.translate((side * ease * W) / 2, 0)
+        ctx.beginPath()
+        ctx.rect(side < 0 ? 0 : W / 2, 0, W / 2, H)
+        ctx.clip()
+        ctx.fillStyle = back
+        ctx.fillRect(0, 0, W, H)
+        drawPicture(ctx, W, H, project, a, frames, time)
+        ctx.restore()
+      }
+    } else if (type === 'glitch' || type === 'pixel') {
+      drawPicture(ctx, W, H, project, p < 0.5 ? a : b, frames, time)
+      drawEffect(ctx, W, H, type, 1 - Math.abs(1 - 2 * p), -1 - p) // con el tiempo negativo no se apaga a ratos
     } else if (type === 'blur') {
       drawPicture(ctx, W, H, project, a, frames, time)
       ctx.globalAlpha = p
@@ -262,8 +342,17 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     }
     ctx.globalAlpha = 1
   }
+  const texts = shownTexts(project).filter((t) => time >= t.at && time < t.at + t.duration && t.text.trim())
+  const behind = texts.filter((t) => t.behind)
+  if (behind.length && seen.length) {
+    for (const text of behind) drawText(ctx, W, H, text, time - text.at)
+    // Encima, otra vez el vídeo, pero solo las personas.
+    const place = seen.at(-1)
+    drawPicture(ctx, W, H, project, { ...place, clip: { ...place.clip, cutout: true, fit: place.clip.fit === 'blur' ? 'contain' : place.clip.fit } }, frames, time)
+  }
   for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, project, place, frames, time)
-  for (const text of shownTexts(project)) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
+  for (const effect of shownEffects(project)) if (time >= effect.at && time < effect.at + effect.duration) drawLayer(ctx, W, H, effect, time - effect.at)
+  for (const text of texts) if (!text.behind || !seen.length) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption && !trackState(project, 'captions').hidden) drawCaption(ctx, W, H, caption, project.captions, time)
 }

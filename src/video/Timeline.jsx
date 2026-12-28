@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, Blend, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, Blend, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Sparkles, Type, Volume2, VolumeX } from 'lucide-react'
 import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
 import {
-  clamp, compact, durationOf, find, joined, layout, lengthOf, markersOf, placeOf, setTrack, settle, speedOf, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update,
+  clamp, compact, durationOf, find, joined, layout, lengthOf, markersOf, placeOf, setTrack, settle, speedOf, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update, withGroups,
 } from './model'
+import { effectLabel } from './effects'
 import { keyTimes } from './keys'
 import { offsetOf } from './speed'
 import { useTime } from './useTime'
@@ -13,21 +14,22 @@ const SNAP = 12 // px a los que se nota el imán
 const RULER = 28
 const FREE = 22 // hueco arriba, para soltar en una pista nueva
 const GAP = 3
-const HEIGHT = { captions: 24, texts: 28, overlays: 46, clips: 70, audio: 44 }
+const HEIGHT = { captions: 24, texts: 28, effects: 26, overlays: 46, clips: 70, audio: 44 }
 const EMPTY = 22 // pista libre
 const NAME = 15 // tira con el nombre
-const ICONS = { captions: Captions, texts: Type, overlays: Layers, clips: Film, audio: AudioLines }
-const LABELS = { captions: 'Subtítulos', texts: 'Texto', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
-const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', audio: 'bg-[#1f4470]' }
+const ICONS = { captions: Captions, texts: Type, effects: Sparkles, overlays: Layers, clips: Film, audio: AudioLines }
+const LABELS = { captions: 'Subtítulos', texts: 'Texto', effects: 'Efectos', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
+const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', effects: 'bg-[#6a3f8f]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', audio: 'bg-[#1f4470]' }
 
 /** Miniaturas del trozo que se ve. */
-function Strip({ media, info, from, width, px, speed, height }) {
+function Strip({ media, info, from, width, px, speed, height, reverse }) {
   const [images, setImages] = useState({})
   const tile = Math.max(24, height * (info.width / info.height))
   const count = Math.ceil(width / tile)
   const step = stepFor((width * speed) / px)
   const last = Math.max(0, Math.floor((info.duration - 0.1) / step))
   const slots = Array.from({ length: count }, (_, i) => clamp(Math.round((from + ((i + 0.5) * tile * speed) / px) / step), 0, last) * step)
+  if (reverse) slots.reverse()
   const wanted = [...new Set(slots)].join()
   useEffect(() => {
     let alive = true
@@ -53,7 +55,7 @@ function Still({ media, height }) {
   return url && <span aria-hidden="true" className="absolute inset-x-0 bg-contain bg-repeat-x" style={{ top: NAME, height, backgroundImage: `url(${url})` }} />
 }
 
-function Wave({ media, kind, from, to, volume = 1, top: y, height }) {
+function Wave({ media, kind, from, to, volume = 1, top: y, height, reverse }) {
   const [peaks, setPeaks] = useState(null)
   useEffect(() => {
     let alive = true
@@ -73,7 +75,7 @@ function Wave({ media, kind, from, to, volume = 1, top: y, height }) {
     })
     return `M0 100${part.map((v, i) => `L${i} ${100 - Math.min(100, (v / top) * volume * 92)}`).join('')}L400 100Z`
   }, [peaks, from, to, volume])
-  return <svg viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-x-0 w-full" style={{ top: y, height }}><path d={path} fill="currentColor" opacity="0.55" /></svg>
+  return <svg viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-x-0 w-full" style={{ top: y, height, transform: reverse ? 'scaleX(-1)' : undefined }}><path d={path} fill="currentColor" opacity="0.55" /></svg>
 }
 
 function Playhead({ clock, px }) {
@@ -103,6 +105,7 @@ function rowsOf(project, hasCaptions) {
   const add = (list, track) => { const height = track !== undefined && track === tracksOf(project, list) ? EMPTY : HEIGHT[list]; rows.push({ list, track, top, height }); top += height + GAP }
   if (hasCaptions) add('captions')
   for (let t = tracksOf(project, 'texts') - 1; t >= 0; t--) add('texts', t)
+  for (let t = tracksOf(project, 'effects') - 1; t >= 0; t--) add('effects', t)
   // Siempre hay una pista libre de vídeo y otra de audio donde soltar cosas.
   for (let t = tracksOf(project, 'overlays'); t >= 0; t--) add('overlays', t)
   add('clips')
@@ -221,7 +224,7 @@ export default function Timeline({ project, missing, captions, clock, playing, p
     }
     const chosen = selected.includes(item.id)
     const more = event.ctrlKey || event.metaKey || event.shiftKey
-    drag.current = { ...point(event), item, list, mode, project, moved: false, chosen, more, ids: chosen && !more ? selected : [item.id] }
+    drag.current = { ...point(event), item, list, mode, project, moved: false, chosen, more, ids: withGroups(project, chosen && !more ? selected : [item.id]) }
     // En el móvil, lo que no está elegido deja desplazar la línea de tiempo.
     if (chosen || event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -282,7 +285,7 @@ export default function Timeline({ project, missing, captions, clock, playing, p
     if (!d) return
     if (!d.moved) {
       if (event.type === 'pointerup') {
-        if (d.more) onSelect(d.chosen ? selected.filter((id) => id !== d.item.id) : [...selected, d.item.id])
+        if (d.more) onSelect(d.chosen ? selected.filter((id) => !withGroups(project, [d.item.id]).includes(id)) : [...selected, d.item.id])
         else { onSelect([d.item.id]); if (d.mode === 'move') onSeek(timeAt(event)) }
       }
     } else if (moving?.main) {
@@ -368,7 +371,7 @@ export default function Timeline({ project, missing, captions, clock, playing, p
   }
 
   const name = (text, extra) => <span className="absolute inset-x-0 top-0 flex gap-2 truncate px-1.5" style={{ height: NAME, lineHeight: `${NAME}px` }}><span className="truncate">{text}</span>{extra && <span className="opacity-75">{extra}</span>}</span>
-  const speedLabel = (item) => (item.curve ? 'Curva' : speedOf(item) !== 1 ? `${String(speedOf(item)).replace('.', ',')}×` : '')
+  const speedLabel = (item) => (item.reverse ? '⏪ ' : '') + (item.curve ? 'Curva' : speedOf(item) !== 1 ? `${String(speedOf(item)).replace('.', ',')}×` : '')
   const step = [0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 64) ?? 600
   const clipsRow = rows.find((r) => r.list === 'clips')
 
@@ -412,11 +415,12 @@ export default function Timeline({ project, missing, captions, clock, playing, p
             return project[row.list].filter((i) => (i.track ?? 0) === row.track).map((item) => {
               const common = { item, list: row.list, start: item.at, length: lengthOf(item), row }
               if (row.list === 'texts') return block({ ...common, tint: TINT.texts, label: `Texto: ${item.text}`, children: <span className="block truncate px-1.5">{item.text || 'Texto'}</span> })
+              if (row.list === 'effects') return block({ ...common, tint: TINT.effects, label: `Efecto: ${effectLabel(item)}`, children: <span className="block truncate px-1.5">{effectLabel(item)}</span> })
               const info = project.media[item.media]
-              if (row.list === 'audio') return block({ ...common, tint: TINT.audio, label: `Audio: ${info.name}`, children: <><Wave key={`Wave-${missing.includes(item.media)}`} media={item.media} kind={info.kind} from={item.in} to={item.out} volume={item.volume * (item.gain ?? 1)} top={NAME} height={row.height - NAME} />{name(info.name, speedLabel(item))}</> })
+              if (row.list === 'audio') return block({ ...common, tint: TINT.audio, label: `Audio: ${info.name}`, children: <><Wave reverse={item.reverse} key={`Wave-${missing.includes(item.media)}`} media={item.media} kind={info.kind} from={item.in} to={item.out} volume={item.volume * (item.gain ?? 1)} top={NAME} height={row.height - NAME} />{name(info.name, speedLabel(item))}</> })
               return block({
                 ...common, tint: info.kind === 'image' ? TINT.image : TINT.overlays, label: `Encima: ${info.name}`,
-                children: <>{info.kind === 'image' ? <Still key={`Still-${missing.includes(item.media)}`} media={item.media} height={row.height - NAME} /> : <Strip key={`Strip-${missing.includes(item.media)}`} media={item.media} info={info} height={row.height - NAME} from={item.in} width={lengthOf(item) * px} px={px} speed={(item.out - item.in) / lengthOf(item)} />}{missing.includes(item.media) && <span className="absolute inset-0 bg-red-500/50" />}{name(missing.includes(item.media) ? `Falta ${info.name}` : info.name, speedLabel(item))}</>,
+                children: <>{info.kind === 'image' ? <Still key={`Still-${missing.includes(item.media)}`} media={item.media} height={row.height - NAME} /> : <Strip reverse={item.reverse} key={`Strip-${missing.includes(item.media)}`} media={item.media} info={info} height={row.height - NAME} from={item.in} width={lengthOf(item) * px} px={px} speed={(item.out - item.in) / lengthOf(item)} />}{missing.includes(item.media) && <span className="absolute inset-0 bg-red-500/50" />}{name(missing.includes(item.media) ? `Falta ${info.name}` : info.name, speedLabel(item))}</>,
               })
             })
           })}
@@ -427,8 +431,8 @@ export default function Timeline({ project, missing, captions, clock, playing, p
               item: clip, list: 'clips', start, length: end - start, row: clipsRow, tint: TINT.clips, label: `Clip: ${info.name}`,
               children: (
                 <>
-                  {info.kind === 'image' ? <Still key={`Still-${missing.includes(clip.media)}`} media={clip.media} height={film} /> : <Strip key={`Strip-${missing.includes(clip.media)}`} media={clip.media} info={info} height={film} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : (clip.out - clip.in) / lengthOf(clip)} />}
-                  {!clip.hold && <Wave key={`Wave-${missing.includes(clip.media)}`} media={clip.media} kind={info.kind} from={clip.in} to={clip.out} volume={clip.volume * (clip.gain ?? 1)} top={NAME + film} height={16} />}
+                  {info.kind === 'image' ? <Still key={`Still-${missing.includes(clip.media)}`} media={clip.media} height={film} /> : <Strip reverse={clip.reverse} key={`Strip-${missing.includes(clip.media)}`} media={clip.media} info={info} height={film} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : (clip.out - clip.in) / lengthOf(clip)} />}
+                  {!clip.hold && <Wave reverse={clip.reverse} key={`Wave-${missing.includes(clip.media)}`} media={clip.media} kind={info.kind} from={clip.in} to={clip.out} volume={clip.volume * (clip.gain ?? 1)} top={NAME + film} height={16} />}
                   {missing.includes(clip.media) && <span className="absolute inset-0 bg-red-500/50" />}
                   {name(missing.includes(clip.media) ? `Falta ${info.name}` : info.name, info.kind === 'image' ? 'Foto' : clip.hold ? 'Congelado' : speedLabel(clip))}
                   {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}

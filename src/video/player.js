@@ -1,5 +1,6 @@
 /** Reproduce el montaje: el sonido marca el tiempo y la imagen lo sigue. */
 import { CanvasSink, EncodedPacketSink } from 'mediabunny'
+import { framesBackwards } from './backwards'
 import { hold, touch } from './background'
 import { picture, preview } from './library'
 import { loadLuts } from './lut'
@@ -90,7 +91,9 @@ class Reader {
       if (frame) this.queue.push(frame)
       return
     }
-    for await (const frame of sinkOf(source.video, QUEUE + 3, this.project, clip).canvases(from, clip.out)) {
+    this.back = Boolean(clip.reverse)
+    const sink = sinkOf(source.video, QUEUE + 3, this.project, clip)
+    for await (const frame of this.back ? framesBackwards(source.video, sink.wanted, from, clip.in, this.project.media[clip.media].fps) : sink.canvases(from, clip.out)) {
       if (this.closed) return
       this.queue.push(frame)
       this.onFrame?.()
@@ -99,7 +102,9 @@ class Reader {
   }
 
   at(time) {
-    while (this.queue.length && (this.queue[0].timestamp <= time + 0.001 || !this.current)) this.current = this.queue.shift()
+    // Hacia atrás, el que toca es el primero que empieza antes de `time`.
+    const due = () => (this.back ? this.current?.timestamp > time + 0.001 : this.queue[0].timestamp <= time + 0.001)
+    while (this.queue.length && (!this.current || due())) this.current = this.queue.shift()
     if (this.queue.length < QUEUE) { this.wake?.(); this.wake = null }
     const [next] = this.queue
     return this.current && drawable(this.current.canvas, this.current.timestamp, next && drawable(next.canvas, next.timestamp), this.media)

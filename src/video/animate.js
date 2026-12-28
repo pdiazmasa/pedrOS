@@ -3,6 +3,10 @@ export const ANIMATIONS = [
   { id: 'fade', label: 'Aparecer' }, { id: 'left', label: 'Desde la izquierda' }, { id: 'right', label: 'Desde la derecha' }, { id: 'up', label: 'Desde abajo' }, { id: 'down', label: 'Desde arriba' },
   { id: 'zoomin', label: 'Acercar' }, { id: 'zoomout', label: 'Alejar' }, { id: 'pop', label: 'Rebote' }, { id: 'spin', label: 'Giro' }, { id: 'type', label: 'Máquina de escribir', text: true },
 ]
+/** Animación que se repite todo el rato: `item.loop` = { type, speed }. */
+export const LOOPS = [
+  { id: 'beat', label: 'Latido' }, { id: 'float', label: 'Flotar' }, { id: 'swing', label: 'Balanceo' }, { id: 'tremble', label: 'Temblor' }, { id: 'blink', label: 'Parpadeo' }, { id: 'closer', label: 'Acercar poco a poco' }, { id: 'farther', label: 'Alejar poco a poco' }, { id: 'turning', label: 'Dar vueltas' },
+]
 const STILL = { alpha: 1, dx: 0, dy: 0, scale: 1, angle: 0, letters: 1 }
 const FAR = 0.3 // parte del fotograma que recorre al deslizarse
 
@@ -24,8 +28,30 @@ function pose(type, p) {
   }
 }
 
+function loopPose({ type, speed = 1 }, time, length) {
+  const turn = time * speed * Math.PI * 2
+  const part = Math.min(1, Math.max(0, time / length))
+  switch (type) {
+    case 'beat': return { scale: 1 + 0.07 * Math.max(0, Math.sin(turn * 1.5)) ** 2 }
+    case 'float': return { dy: 0.012 * Math.sin(turn * 0.4) }
+    case 'swing': return { angle: 4 * Math.sin(turn * 0.5) }
+    case 'tremble': return { dx: 0.006 * Math.sin(turn * 7.3) * Math.cos(turn * 3.1), dy: 0.006 * Math.cos(turn * 6.1) * Math.sin(turn * 4.7), scale: 1.02 }
+    case 'blink': return { alpha: 0.6 + 0.4 * Math.cos(turn) }
+    case 'closer': return { scale: 1 + 0.2 * speed * part }
+    case 'farther': return { scale: 1 + 0.2 * speed * (1 - part) }
+    case 'turning': return { angle: (turn * 180) / Math.PI / 4 }
+    default: return {}
+  }
+}
+
 /** Cómo se ve el elemento `time` segundos después de empezar. */
-export function motion({ enter, exit }, time, length) {
+export function motion(item, time, length) {
+  const base = appear(item, time, length)
+  if (!item.loop) return base
+  const loop = { ...STILL, ...loopPose(item.loop, time, length) }
+  return { ...base, alpha: base.alpha * loop.alpha, dx: base.dx + loop.dx, dy: base.dy + loop.dy, scale: base.scale * loop.scale, angle: base.angle + loop.angle }
+}
+function appear({ enter, exit }, time, length) {
   if (!enter && !exit) return STILL
   const limit = length / (enter && exit ? 2 : 1)
   if (enter && time < Math.min(enter.duration, limit)) return pose(enter.type, Math.max(0, time / Math.min(enter.duration, limit)))

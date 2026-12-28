@@ -2,6 +2,7 @@
 export const ADJUST = [
   { id: 'brightness', label: 'Brillo' }, { id: 'contrast', label: 'Contraste' }, { id: 'saturation', label: 'Saturación' },
   { id: 'warmth', label: 'Calidez' }, { id: 'fade', label: 'Desvaído', min: 0 },
+  { id: 'highlights', label: 'Luces' }, { id: 'shadows', label: 'Sombras' }, { id: 'tint', label: 'Matiz' }, { id: 'sharp', label: 'Nitidez', min: 0 },
 ]
 export const FILTERS = [
   { id: 'warm', label: 'Cálido', look: { warmth: 0.6, saturation: 0.1, brightness: 0.05 } },

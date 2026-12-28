@@ -1,14 +1,16 @@
 /** Exporta el montaje desde los originales, fotograma a fotograma. */
-import { AudioBufferSource, CanvasSource, MovOutputFormat, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
+import { AudioBufferSource, CanvasSink, CanvasSource, MovOutputFormat, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full, picture } from './library'
+import { framesBackwards } from './backwards'
 import { requireCutout } from './cutout'
 import { requireLuts } from './lut'
 import { AAC, ensureAac, pickEncoder } from './media'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
+import { requireEffects } from './effects'
 import { loadFonts } from './fonts'
 import { drawable } from './player'
 import { scheduleSound } from './sound'
-import { drawFrame } from './render'
+import { drawFrame, widthOf } from './render'
 import { requireSmooth, smoothAll } from './smooth'
 import { loadPaths } from './steady'
 
@@ -41,6 +43,44 @@ async function* singlesAt(sink, times, media) {
   } finally { now?.close() }
 }
 
+async function* reversedAt(video, times, clip, media, width) {
+  times = [...times]
+  const frames = framesBackwards(video, Math.round(Math.min(media.width, Math.max(16, width))), times[0], clip.in, media.fps)
+  let now = (await frames.next()).value
+  try {
+    for (const time of times) {
+      while (now.timestamp > time + 1e-4) { const { value } = await frames.next(); if (!value) break; now = value }
+      yield now && drawable(now.canvas, now.timestamp, undefined, clip.media)
+    }
+  } finally { await frames.return() }
+}
+
+/** Un fotograma del montaje, a tamaño completo, en PNG. */
+export async function exportStill(project, time) {
+  const { width, height } = frameSize(project.format, project.short ?? 1080)
+  const canvas = new OffscreenCanvas(width, height)
+  const places = layout(project)
+  const opened = []
+  const frames = new Map()
+  try {
+    await Promise.all([loadFonts(project), requireLuts(project), requireCutout(project), loadPaths(project, new AbortController().signal)])
+    for (const place of [...places, ...layoutOverlays(project)]) {
+      if (time < place.start || time >= place.end) continue
+      const { kind, name } = project.media[place.clip.media]
+      if (kind === 'image') { const image = await picture(place.clip.media); if (image) frames.set(place.clip.id, drawable(image)); continue }
+      const source = await full(place.clip.media, 'video')
+      if (!source) throw new Error(`Falta el archivo ${name}.`)
+      opened.push(source)
+      const frame = await new CanvasSink(source.video).getCanvas(sourceAt(place, time))
+      if (frame) frames.set(place.clip.id, drawable(frame.canvas, frame.timestamp, undefined, place.clip.media))
+    }
+    drawFrame(canvas.getContext('2d', { alpha: false }), width, height, project, time, frames, places)
+    return await canvas.convertToBlob({ type: 'image/png' })
+  } finally {
+    for (const { input } of opened) input.dispose()
+  }
+}
+
 /** `quality`: 1 es la tasa de bits recomendada. `format`: 'mp4' o 'mov'. */
 export async function exportVideo(project, { short, fps = project.fps ?? 30, quality = 1, codec: wanted = 'hevc', format = 'mp4', flow = false, target, onProgress, signal }) {
   project = { ...(flow ? smoothAll(project) : project), fps }
@@ -70,6 +110,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
   await requireLuts(project)
   await requireCutout(project)
   requireSmooth(project)
+  requireEffects(project)
   await loadPaths(project, signal)
   await ensureAac()
 
@@ -113,7 +154,8 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
             const times = (function* times() {
               for (let n = first; n / fps < place.end; n++) yield Math.min(sourceAt(place, n / fps), clip.out)
             })()
-            readers.set(clip.id, (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(opened.get(clip.media).video), times, clip.media))
+            const { video: track } = opened.get(clip.media)
+            readers.set(clip.id, clip.reverse ? reversedAt(track, times, clip, project.media[clip.media], widthOf(clip, project.media[clip.media], width, height)) : (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media))
           }
           const { value } = await readers.get(clip.id).next()
           if (value) frames.set(clip.id, value)

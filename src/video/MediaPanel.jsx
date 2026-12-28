@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Blend, Captions, FolderOpen, Plus, Search, SquarePlay, Star, Type, WandSparkles } from 'lucide-react'
+import { AudioLines, Blend, Captions, FolderOpen, Plus, Search, Smile, Sparkles, SquarePlay, Star, Type, WandSparkles } from 'lucide-react'
 import { FIELD, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
+import { EFFECTS } from './effects'
 import { FILTERS } from './look'
 import { TRANSITIONS } from './model'
 import { TEXT_STYLES } from './fonts'
@@ -10,8 +11,9 @@ import { StyleSample } from './TextPanel'
 
 const TABS = [
   { id: 'video', label: 'Medios', icon: SquarePlay }, { id: 'audio', label: 'Audio', icon: AudioLines }, { id: 'text', label: 'Texto', icon: Type },
-  { id: 'transition', label: 'Transiciones', icon: Blend }, { id: 'captions', label: 'Subtítulos', icon: Captions }, { id: 'filter', label: 'Filtros', icon: WandSparkles },
+  { id: 'sticker', label: 'Pegatinas', icon: Smile }, { id: 'effect', label: 'Efectos', icon: Sparkles }, { id: 'transition', label: 'Transiciones', icon: Blend }, { id: 'captions', label: 'Subtítulos', icon: Captions }, { id: 'filter', label: 'Filtros', icon: WandSparkles },
 ]
+const STICKERS = [...new Intl.Segmenter().segment('😀😂🤣😍🥰😎🤩🥳😭😱🤯😡🤔🙄😴🤪👏🙌👍👎👌✌️🤞💪🙏👀👉👈👆👇❤️🧡💛💚💙💜🖤💔🔥✨⭐🌟💥💯✅❌❓❗⚠️🚨🎉🎊🎁🎂🎬🎥📸🎤🎧🎵🎶🎸🥁🎹💃🕺🍻🥂🍕🌍🏆🥇⚽🏀🚀✈️🚗📍💡💰📈⏰☀️🌙🌈⚡❄️🌊➡️⬅️⬆️⬇️↗️🔴🟢🔵')].map((s) => s.segment)
 const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-2 gap-y-2.5'
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -61,7 +63,7 @@ function Card({ item, used, common, disabled, onAdd, onCommon }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ files, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, tab, children }) {
+export default function MediaPanel({ files, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, onEffect, onSticker, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -84,6 +86,15 @@ export default function MediaPanel({ files, common, onCommon, folder, canFolder,
           <div className={GRID}>
             {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
           </div>
+        )}
+        {tab === 'sticker' && <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} onClick={() => onSticker(s)} className="aspect-square rounded text-3xl leading-none hover:bg-surface-elevated">{s}</button>)}</div>}
+        {tab === 'effect' && (
+          <>
+            <button type="button" onClick={() => onEffect('adjust')} className={`mb-2.5 w-full ${SECONDARY}`}>Capa de ajuste</button>
+            <div className={GRID}>
+              {EFFECTS.map(({ id, label }) => <button key={id} type="button" onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample effect={id} /></span>{label}</button>)}
+            </div>
+          </>
         )}
         {tab === 'captions' && children}
         {tab === 'transition' && (

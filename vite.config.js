@@ -3,9 +3,22 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// La librería que distingue personas manda estadísticas de uso a Google. Aquí no: se le quita la dirección.
+const quiet = {
+  name: 'sin-estadisticas',
+  apply: 'build',
+  transform(code, id) {
+    if (!id.includes('tasks-vision/vision_bundle')) return null
+    const address = 'https://odml.pa.googleapis.com/v1/log'
+    if (!code.includes(address)) this.error('Ha cambiado la dirección de las estadísticas de tasks-vision: hay que quitar la nueva.')
+    return { code: code.replaceAll(address, 'data:,'), map: null }
+  },
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
+    quiet,
     react(),
     tailwindcss(),   // ← CRÍTICO: Tailwind CSS v4 vía plugin de Vite
     VitePWA({

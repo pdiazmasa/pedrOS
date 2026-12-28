@@ -17,6 +17,16 @@ export function speedAt(item, s) {
   return curve.at(-1)[1]
 }
 
+const mirrors = new WeakMap()
+/** Un elemento con `reverse` suena y se ve del final al principio. Es lo mismo que leer hacia delante su reflejo: el segundo `s` pasa a ser `in + out - s`. */
+export function mirror(item) {
+  if (!mirrors.has(item)) {
+    const turn = (list) => list?.map(([s, v]) => [item.in + item.out - s, v]).reverse()
+    mirrors.set(item, { ...item, reverse: undefined, curve: turn(item.curve), ...(item.keys && { keys: Object.fromEntries(Object.entries(item.keys).map(([k, list]) => [k, turn(list)])) }) })
+  }
+  return mirrors.get(item)
+}
+
 const cache = new WeakMap()
 /** La curva entre `in` y `out`, en tramos: { s0, s1, v0, v1, t0, t1 } (s: original; t: montaje). */
 function pieces(item) {
@@ -39,6 +49,7 @@ export const lengthOf = (item) => item.duration ?? item.hold ?? (item.curve ? pi
 
 /** Segundo del original que toca `offset` segundos después de empezar (también antes de empezar o después de acabar). */
 export function sourceFrom(item, offset) {
+  if (item.reverse) return item.in + item.out - sourceFrom(mirror(item), offset)
   if (!item.curve) return item.in + offset * speedOf(item)
   const list = pieces(item)
   if (offset <= 0) return item.in + offset * list[0].v0
@@ -51,6 +62,7 @@ export function sourceFrom(item, offset) {
 
 /** Lo contrario: cuántos segundos después de empezar suena o se ve el segundo `s` del original. */
 export function offsetOf(item, s) {
+  if (item.reverse) return offsetOf(mirror(item), item.in + item.out - s)
   if (!item.curve) return (s - item.in) / speedOf(item)
   const list = pieces(item)
   if (s <= item.in) return (s - item.in) / list[0].v0

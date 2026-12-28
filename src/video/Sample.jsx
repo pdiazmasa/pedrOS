@@ -30,7 +30,7 @@ const both = () => (scenes ??= [
 
 const LENGTH = 1.1 // s que dura la muestra
 /** `enter` o `exit`: animación de entrada o de salida. */
-export default function Sample({ transition, filter, enter, exit }) {
+export default function Sample({ transition, filter, enter, exit, loop, effect }) {
   const ref = useRef(null)
   const frame = useRef(0)
   const paint = (p) => {
@@ -38,14 +38,14 @@ export default function Sample({ transition, filter, enter, exit }) {
     const look = { zoom: 1, x: 0, y: 0, speed: 1 }
     const clips = transition
       ? [{ id: 'a', at: 0, in: 0, out: 2, ...look }, { id: 'b', at: 1, in: 0, out: 2, ...look, transition: { type: transition, duration: 1 } }]
-      : [{ id: 'a', at: 0, in: 0, out: 1, ...look, filter, enter: enter && { type: enter, duration: 1 }, exit: exit && { type: exit, duration: 1 } }]
-    const project = { format: '16:9', media: {}, clips, audio: [], texts: [], overlays: [] }
-    drawFrame(ref.current.getContext('2d', { alpha: false }), W, H, project, transition ? 1 + p : enter || exit ? p : 0, new Map([['a', a], ['b', b]]))
+      : [{ id: 'a', at: 0, in: 0, out: 1, ...look, filter, enter: enter && { type: enter, duration: 1 }, exit: exit && { type: exit, duration: 1 }, loop: loop && { type: loop, speed: 1 } }]
+    const project = { format: '16:9', media: {}, clips, audio: [], texts: [], overlays: [], effects: effect ? [{ id: 'e', type: effect, at: 0, duration: 9, amount: 1 }] : [] }
+    drawFrame(ref.current.getContext('2d', { alpha: false }), W, H, project, transition ? 1 + p : enter || exit || loop || effect ? p : 0, new Map([['a', a], ['b', b]]))
   }
-  const rest = transition === 'black' || transition === 'white' ? 0.28 : 0.5
+  const rest = effect ? 0.12 : transition === 'black' || transition === 'white' ? 0.28 : 0.5
   useEffect(() => { paint(rest); return () => cancelAnimationFrame(frame.current) })  
   function play() {
-    if (!transition && !enter && !exit) return
+    if (!transition && !enter && !exit && !loop && !effect) return
     cancelAnimationFrame(frame.current)
     const from = performance.now()
     const step = () => {
