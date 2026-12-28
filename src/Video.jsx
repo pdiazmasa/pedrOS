@@ -72,7 +72,7 @@ function Projects() {
       {connecting && (
         <Sheet title="Conectar con Claude" onClose={() => setConnecting(false)}>
           <p className="mb-3">En la ventana de Claude que se abre, pulsa «Instalar».</p>
-          <p className="text-muted-foreground">Si no se abre: en la app de Claude, Configuración → Extensiones → Configuración avanzada → Instalar extensión, y elige «Editator para Claude» en Descargas.</p>
+          <p className="text-muted-foreground">Si no se abre: en la app de Claude ve a Ajustes → Desktop app → Extensions → Advanced settings → Install Extension, y elige «Editator para Claude» en Descargas.</p>
         </Sheet>
       )}
       {deleting && (
