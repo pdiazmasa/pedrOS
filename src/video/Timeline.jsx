@@ -1,16 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AudioLines, Blend, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Sparkles, Type, Volume2, VolumeX } from 'lucide-react'
 import { TYPE, useCarried } from './carry'
-import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
 import {
-  captionText, clamp, compact, jointsOf, durationOf, find, layout, lengthOf, markersOf, placeOf, setTrack, settle, speedOf, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update, withGroups,
+  clamp, compact, jointsOf, durationOf, find, layout, lengthOf, markersOf, placeOf, setTrack, settle, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update, withGroups,
 } from './model'
-import { effectLabel } from './effects'
-import { keyTimes } from './keys'
-import { offsetOf } from './speed'
 import { MenuList } from './kit'
 import Pointers from './Pointers'
-import { useTime } from './useTime'
+import Block, { Marker } from './Block'
+import { minutes, useSteadyAll, useTime } from './useTime'
 
 const PAD = 16 // px a cada lado
 const SNAP = 12 // px a los que se nota el imán
@@ -19,67 +16,8 @@ const FREE = 22 // hueco arriba, para soltar en una pista nueva
 const GAP = 3
 const HEIGHT = { captions: 24, texts: 28, effects: 26, overlays: 46, clips: 70, audio: 44 }
 const EMPTY = 22 // pista libre
-const NAME = 15 // tira con el nombre
 const ICONS = { captions: Captions, texts: Type, effects: Sparkles, overlays: Layers, clips: Film, audio: AudioLines }
 const LABELS = { captions: 'Subtítulos', texts: 'Texto', effects: 'Efectos y filtros', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
-const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', effects: 'bg-[#6a3f8f]', filter: 'bg-[#2f6f63]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', audio: 'bg-[#1f4470]' }
-
-/** Miniaturas del trozo que se ve. */
-function Strip({ media, info, from, width, px, speed, height, reverse }) {
-  const [images, setImages] = useState({})
-  const tile = Math.max(24, height * (info.width / info.height))
-  const count = Math.ceil(width / tile)
-  const step = stepFor((width * speed) / px)
-  const last = Math.max(0, Math.floor((info.duration - 0.1) / step))
-  const slots = Array.from({ length: count }, (_, i) => clamp(Math.round((from + ((i + 0.5) * tile * speed) / px) / step), 0, last) * step)
-  if (reverse) slots.reverse()
-  const wanted = [...new Set(slots)].join()
-  useEffect(() => {
-    let alive = true
-    for (const slot of wanted.split(',').map(Number)) thumbnail(media, slot).then((url) => alive && url && setImages((now) => (now[slot] ? now : { ...now, [slot]: url }))).catch(() => {})
-    return () => { alive = false }
-  }, [media, wanted])
-  const near = (slot) => images[slot] ?? images[Object.keys(images).reduce((best, key) => (Math.abs(key - slot) < Math.abs(best - slot) ? key : best), Infinity)]
-  return (
-    <span className="absolute inset-x-0 flex overflow-hidden" style={{ top: NAME, height }} aria-hidden="true">
-      {slots.map((slot, i) => { const url = near(slot); return url && <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} /> })}
-    </span>
-  )
-}
-
-/** Una foto o un logo repetido a lo largo del bloque. */
-function Still({ media, height }) {
-  const [url, setUrl] = useState(null)
-  useEffect(() => {
-    let alive = true
-    still(media).then((image) => alive && setUrl(image)).catch(() => {})
-    return () => { alive = false }
-  }, [media])
-  return url && <span aria-hidden="true" className="absolute inset-x-0 bg-contain bg-repeat-x" style={{ top: NAME, height, backgroundImage: `url(${url})` }} />
-}
-
-function Wave({ media, kind, from, to, volume = 1, top: y, height, reverse }) {
-  const [peaks, setPeaks] = useState(null)
-  useEffect(() => {
-    let alive = true
-    waveform(media, kind).then((p) => alive && setPeaks(p)).catch(() => {})
-    return () => { alive = false }
-  }, [media, kind])
-  const path = useMemo(() => {
-    if (!peaks) return ''
-    let top = 0.08 // respecto a lo más alto del archivo, para que una grabación baja también se vea
-    for (const value of peaks) if (value > top) top = value
-    const part = Array.from({ length: 400 }, (_, i) => {
-      const a = Math.floor((from + ((to - from) * i) / 400) * PEAKS)
-      const b = Math.max(a + 1, Math.floor((from + ((to - from) * (i + 1)) / 400) * PEAKS))
-      let most = 0
-      for (let n = a; n < b; n++) most = Math.max(most, peaks[n] ?? 0)
-      return most
-    })
-    return `M0 100${part.map((v, i) => `L${i} ${100 - Math.min(100, (v / top) * volume * 92)}`).join('')}L400 100Z`
-  }, [peaks, from, to, volume])
-  return <svg viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-x-0 w-full" style={{ top: y, height, transform: reverse ? 'scaleX(-1)' : undefined }}><path d={path} fill="currentColor" opacity="0.55" /></svg>
-}
 
 function Playhead({ clock, px }) {
   const time = useTime(clock)
@@ -89,16 +27,6 @@ function Playhead({ clock, px }) {
 function Ruler({ clock, ...props }) {
   const time = useTime(clock, Math.floor)
   return <div role="slider" tabIndex={0} aria-valuenow={time} aria-valuetext={minutes(time)} {...props} />
-}
-
-const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-
-function Marker({ x, top = 0, label, onSeek, onRemove }) {
-  return (
-    <button type="button" data-block aria-label={label} title={`${label} (clic derecho para quitarlo)`} onPointerDown={(e) => { e.stopPropagation(); if (!e.button) onSeek() }} onContextMenu={(e) => { e.preventDefault(); onRemove() }} className="absolute z-20 -ml-[5px] h-3 w-2.5" style={{ left: x, top }}>
-      <svg viewBox="0 0 10 12" className="h-full w-full"><path d="M1 1h8v6.5L5 11 1 7.5z" fill="#30d5c8" stroke="#0b0b0c" strokeWidth=".8" /></svg>
-    </button>
-  )
 }
 
 /** Pistas de arriba abajo: subtítulos, textos, vídeo encima, la principal y el audio. */
@@ -133,7 +61,7 @@ function TrackHead({ row, state, onChange }) {
   )
 }
 
-export default function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
+export default memo(function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
   const scroller = useRef(null)
   const heads = useRef(null)
   const drag = useRef(null)
@@ -141,7 +69,21 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
   const [moving, setMoving] = useState(null) // clips que se están recolocando: { ids, dx, dy, … }
   const [box, setBox] = useState(null) // marco de selección: { x0, y0, x1, y1 }
   const [asked, setAsked] = useState(null) // menú del botón derecho: { x, y, id }
-  const [blade, setBlade] = useState(null)
+  const blade = useRef(null) // línea de la cuchilla
+  // Solo se dibuja lo que se ve y un poco más a cada lado. Cambia por tramos, no con cada píxel.
+  const [sight, setSight] = useState([0, 4000])
+  const look = useCallback(() => {
+    const view = scroller.current
+    const part = Math.max(200, view.clientWidth / 2)
+    const n = Math.floor(view.scrollLeft / part)
+    const next = [(n - 1) * part, (n + 4) * part]
+    setSight((now) => (now[0] === next[0] && now[1] === next[1] ? now : next))
+  }, [])
+  useLayoutEffect(() => {
+    const watch = new ResizeObserver(look)
+    watch.observe(scroller.current)
+    return () => watch.disconnect()
+  }, [look])
   const carried = useCarried()
   const [target, setTarget] = useState(null) // dónde caería lo que se trae de un panel: { time, joint? }
   const joints = useMemo(() => jointsOf(project), [project])
@@ -184,7 +126,8 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
     view.scrollLeft = PAD + time * px - x
     before.current = px
     anchor.current = null
-  }, [clock, px])
+    look()
+  }, [clock, look, px])
 
   /** Punto del ratón dentro del contenido. */
   const point = (event) => {
@@ -384,43 +327,24 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
     return row && { x: PAD + (found.item.at + lengthOf(found.item) / 2) * px, y: row.top + row.height / 2 }
   }
 
-  const block = ({ item, key = item.id, list, start, length, row, label, tint, children }) => {
+  // Lo que usan los bloques: siempre las mismas funciones, para que solo se repinte el que cambia.
+  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, edit })
+  const draw = (item, list, start, length, row, overlap = 0) => {
     const chosen = selected.includes(item.id)
+    const left = PAD + start * px
     const width = Math.max(4, length * px)
+    if (!chosen && (left > sight[1] || left + width < sight[0])) return null
     const lifted = moving?.ids.includes(item.id)
     const state = stateOf(row)
-    const handlers = (mode) => ({ onPointerDown: (e) => begin(e, item, list, mode), onPointerMove: move, onPointerUp: finish, onPointerCancel: finish })
     return (
-      <div key={key} data-block className={`absolute ${lifted ? 'z-20 opacity-80' : chosen ? 'z-10' : ''} ${state.locked ? 'pointer-events-none opacity-60' : ''} ${state.hidden ? 'opacity-35' : ''}`} style={{ left: PAD + start * px, width, top: row.top, height: row.height, transform: lifted ? `translate(${moving.dx}px, ${moving.dy}px)` : undefined }}>
-        <button
-          type="button"
-          aria-label={label}
-          aria-pressed={chosen}
-          {...handlers('move')}
-          onContextMenu={(e) => ask(e, item.id)}
-          onKeyDown={(e) => { if (e.key === 'Enter') onSelect([item.id]) }}
-          className={`relative block h-full w-full overflow-hidden rounded text-left text-[11px] text-[#fff] ${tint} ${chosen ? 'touch-none' : 'touch-manipulation'} ${tool === 'cut' ? 'cursor-crosshair' : ''}`}
-        >
-          {children}
-        </button>
-        {chosen && (
-          <>
-            <span className="pointer-events-none absolute inset-0 rounded ring-2 ring-inset ring-[#fff]" />
-            {tool !== 'cut' && selected.length === 1 && ['in', 'out'].map((edge) => (
-              <span key={edge} {...handlers(edge)} className={`absolute inset-y-0 flex w-3 cursor-ew-resize touch-none items-center justify-center max-lg:w-6 ${edge === 'in' ? 'left-0 rounded-l' : 'right-0 rounded-r'} bg-[#fff]`}>
-                <span className="h-3 w-0.5 bg-black/50" />
-              </span>
-            ))}
-          </>
-        )}
-        {chosen && item.keys && keyTimes(item).map((t) => { const at = item.in !== undefined && !item.hold ? offsetOf(item, t) : t; return at >= -0.001 && at <= length + 0.001 && <span key={t} aria-hidden="true" className="pointer-events-none absolute bottom-1 z-10 h-2 w-2 -translate-x-1/2 rotate-45 border border-black/50 bg-[#fff]" style={{ left: at * px }} /> })}
-        {markersOf({ clip: item, start, end: start + length }).map((t) => <Marker key={t} x={(t - start) * px} top={NAME - 2} label={`Marcador del clip en ${minutes(t)}`} onSeek={() => onSeek(t)} onRemove={() => edit((p) => toggleMarker(p, t, item.id))} />)}
-      </div>
+      <Block
+        key={item.id} on={on} item={item} list={list} start={start} length={length} left={left} width={width} top={row.top} height={row.height} px={px} overlap={overlap}
+        info={project.media[item.media]} lost={missing.includes(item.media)} chosen={chosen} alone={chosen && selected.length === 1} cutting={tool === 'cut'} locked={state.locked} hidden={state.hidden}
+        dx={lifted ? moving.dx : null} dy={lifted ? moving.dy : 0} seen0={Math.max(0, sight[0] - left)} seen1={Math.max(0, sight[1] - left)}
+      />
     )
   }
 
-  const name = (text, extra) => <span className="absolute inset-x-0 top-0 flex gap-2 truncate px-1.5" style={{ height: NAME, lineHeight: `${NAME}px` }}><span className="truncate">{text}</span>{extra && <span className="opacity-75">{extra}</span>}</span>
-  const speedLabel = (item) => (item.reverse ? '⏪ ' : '') + (item.curve ? 'Curva' : speedOf(item) !== 1 ? `${String(speedOf(item)).replace('.', ',')}×` : '')
   const step = [0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 64) ?? 600
   const clipsRow = rows.find((r) => r.list === 'clips')
 
@@ -435,12 +359,12 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
       <div
         ref={scroller}
         data-timeline
-        onScroll={(e) => { if (heads.current) heads.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)` }}
+        onScroll={(e) => { look(); if (heads.current) heads.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)` }}
         onDragOver={dragOver}
         onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setTarget(null); setCaught(null) } }}
         onDrop={drop}
-        onPointerMove={(e) => { if (tool === 'cut') setBlade(point(e).x) }}
-        onPointerLeave={() => setBlade(null)}
+        onPointerMove={(e) => { if (blade.current) { blade.current.hidden = false; blade.current.style.left = `${point(e).x}px` } }}
+        onPointerLeave={() => { if (blade.current) blade.current.hidden = true }}
         className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
       >
         <div className="relative min-h-full select-none" style={{ width: `max(100%, ${total * px + PAD * 2 + 240}px)`, height: bottom + 24 }} onContextMenu={(e) => ask(e)} onPointerDown={startBox} onPointerMove={growBox} onPointerUp={endBox} onPointerCancel={endBox}>
@@ -454,43 +378,15 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
             onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); onSeek(timeAt(e), true) }}
             onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(timeAt(e), true) }}
           >
-            {Array.from({ length: Math.floor((total + 240 / px) / step) + 1 }, (_, i) => <span key={i} className="pointer-events-none absolute bottom-0 h-3.5 border-l border-muted-foreground/40 pl-1 leading-none" style={{ left: PAD + i * step * px }}>{step < 1 ? `${minutes(i * step)},${Math.round((i * step * 10) % 10)}` : minutes(i * step)}</span>)}
+            {Array.from({ length: Math.floor((total + 240 / px) / step) + 1 }, (_, i) => (PAD + i * step * px < sight[0] - 80 || i * step * px > sight[1] ? null : <span key={i} className="pointer-events-none absolute bottom-0 h-3.5 border-l border-muted-foreground/40 pl-1 leading-none" style={{ left: PAD + i * step * px }}>{step < 1 ? `${minutes(i * step)},${Math.round((i * step * 10) % 10)}` : minutes(i * step)}</span>))}
             {(project.markers ?? []).map((t) => <Marker key={t} x={PAD + t * px} label={`Marcador en ${minutes(t)}`} onSeek={() => onSeek(t)} onRemove={() => edit((p) => toggleMarker(p, t))} />)}
           </Ruler>
           {rows.map((row) => <span key={`${row.list}-${row.track}`} aria-hidden="true" className={`pointer-events-none absolute inset-x-0 ${row.list === 'clips' ? 'bg-foreground/[.06]' : 'bg-foreground/[.025]'}`} style={{ top: row.top, height: row.height }} />)}
 
-          {rows.map((row) => {
-            if (row.list === 'clips') return null
-            return project[row.list].filter((i) => (i.track ?? 0) === row.track).map((item) => {
-              const common = { item, list: row.list, start: item.at, length: lengthOf(item), row }
-              if (row.list === 'captions') return block({ ...common, tint: TINT.captions, label: `Subtítulo: ${captionText(item)}`, children: <span className="block truncate px-1.5">{captionText(item)}</span> })
-              if (row.list === 'texts') return block({ ...common, tint: TINT.texts, label: `Texto: ${item.text}`, children: <span className="block truncate px-1.5">{item.text || 'Texto'}</span> })
-              if (row.list === 'effects') return block({ ...common, tint: item.type === 'filter' ? TINT.filter : TINT.effects, label: `${item.type === 'filter' ? 'Filtro' : 'Efecto'}: ${effectLabel(item)}`, children: <span className="block truncate px-1.5">{effectLabel(item)}</span> })
-              const info = project.media[item.media]
-              if (row.list === 'audio') return block({ ...common, tint: TINT.audio, label: `Audio: ${info.name}`, children: <><Wave reverse={item.reverse} key={`Wave-${missing.includes(item.media)}`} media={item.media} kind={info.kind} from={item.in} to={item.out} volume={item.volume * (item.gain ?? 1)} top={NAME} height={row.height - NAME} />{name(info.name, speedLabel(item))}</> })
-              return block({
-                ...common, tint: info.kind === 'image' ? TINT.image : TINT.overlays, label: `Encima: ${info.name}`,
-                children: <>{info.kind === 'image' ? <Still key={`Still-${missing.includes(item.media)}`} media={item.media} height={row.height - NAME} /> : <Strip reverse={item.reverse} key={`Strip-${missing.includes(item.media)}`} media={item.media} info={info} height={row.height - NAME} from={item.in} width={lengthOf(item) * px} px={px} speed={(item.out - item.in) / lengthOf(item)} />}{missing.includes(item.media) && <span className="absolute inset-0 bg-red-500/50" />}{name(missing.includes(item.media) ? `Falta ${info.name}` : info.name, speedLabel(item))}</>,
-              })
-            })
-          })}
-          {places.map(({ clip, start, end, overlap }) => {
-            const info = project.media[clip.media]
-            const film = clipsRow.height - NAME - (clip.hold ? 0 : 16)
-            return block({
-              item: clip, list: 'clips', start, length: end - start, row: clipsRow, tint: TINT.clips, label: `Clip: ${info.name}`,
-              children: (
-                <>
-                  {info.kind === 'image' ? <Still key={`Still-${missing.includes(clip.media)}`} media={clip.media} height={film} /> : <Strip reverse={clip.reverse} key={`Strip-${missing.includes(clip.media)}`} media={clip.media} info={info} height={film} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : (clip.out - clip.in) / lengthOf(clip)} />}
-                  {!clip.hold && <Wave reverse={clip.reverse} key={`Wave-${missing.includes(clip.media)}`} media={clip.media} kind={info.kind} from={clip.in} to={clip.out} volume={clip.volume * (clip.gain ?? 1)} top={NAME + film} height={16} />}
-                  {missing.includes(clip.media) && <span className="absolute inset-0 bg-red-500/50" />}
-                  {name(missing.includes(clip.media) ? `Falta ${info.name}` : info.name, info.kind === 'image' ? 'Foto' : clip.hold ? 'Congelado' : speedLabel(clip))}
-                  {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}
-                </>
-              ),
-            })
-          })}
+          {rows.map((row) => row.list !== 'clips' && project[row.list].filter((i) => (i.track ?? 0) === row.track).map((item) => draw(item, row.list, item.at, lengthOf(item), row)))}
+          {places.map(({ clip, start, end, overlap }) => draw(clip, 'clips', start, end - start, clipsRow, overlap))}
           {!moving && joints.map(({ id, time, on }) => {
+            if (PAD + time * px < sight[0] || PAD + time * px > sight[1]) return null
             const bringing = carried?.kind === 'transition'
             const hit = bringing && target?.joint === id
             return (
@@ -504,7 +400,7 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
           {target && !target.joint && carried?.kind !== 'transition' && <span aria-hidden="true" className="pointer-events-none absolute z-30 rounded border-2 border-dashed border-link bg-link/20" style={{ left: PAD + target.time * px, width: 3 * px, top: RULER + 3, height: FREE - 6 }} />}
           {box && <span aria-hidden="true" className="pointer-events-none absolute z-40 border border-link bg-link/15" style={{ left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }} />}
           {caught !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 w-px bg-[#30d5c8]" style={{ left: PAD + caught * px, top: RULER }} />}
-          {tool === 'cut' && blade !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 border-l border-dashed border-[#ffd60a]" style={{ left: blade, top: RULER }} />}
+          {tool === 'cut' && <span ref={blade} hidden aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 border-l border-dashed border-[#ffd60a]" style={{ top: RULER }} />}
           {range && <span aria-label="Franja marcada" className="pointer-events-none absolute bottom-0 top-0 z-10 border-x-2 border-[#ffd60a] bg-[#ffd60a]/10" style={{ left: PAD + range[0] * px, width: Math.max(2, (range[1] - range[0]) * px) }} />}
           <Pointers visit={visit} spotOf={spotOf} />
           <Playhead clock={clock} px={px} />
@@ -513,4 +409,4 @@ export default function Timeline({ project, missing, clock, playing, px, onZoom,
       {asked && <MenuList items={menu(asked.id)} onDone={() => setAsked(null)} className="!fixed" style={asked.y > window.innerHeight * 0.6 ? { left: asked.x, bottom: window.innerHeight - asked.y } : { left: asked.x, top: asked.y }} />}
     </div>
   )
-}
+})

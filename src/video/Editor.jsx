@@ -33,7 +33,7 @@ import { useRemote } from './useRemote'
 import { makeSound, SOUNDS } from './sfx'
 import { canRecord, record, saveSound } from './voice'
 import { toXml } from './xml'
-import { createClock, useTime } from './useTime'
+import { createClock, useSteadyAll, useTime } from './useTime'
 import { useWorkspace } from './useWorkspace'
 import { QUALITIES, setView, useView, viewSize } from './view'
 import Workspace from './Workspace'
@@ -55,6 +55,11 @@ function Saved({ unsaved, pending }) {
 /** El segundo actual. Va aparte para que solo se pinte esto mientras se reproduce. */
 function Elapsed({ clock, fps }) {
   return <span className="text-[13px] font-semibold tabular-nums text-link">{useTime(clock, (t) => timecode(t, fps))}</span>
+}
+
+/** Botones que dependen de si hay un clip en el cabezal. */
+function Under({ clock, places, children }) {
+  return children(useTime(clock, (time) => places.some((p) => time > p.start && time < p.end)))
 }
 
 export default function Editor() {
@@ -503,7 +508,8 @@ export default function Editor() {
     }
   }
 
-  const missing = project ? [...new Set([...Object.keys(project.media).filter((m) => statusOf(m)?.missing), ...needed])].filter((m) => usedMedia(project)[m]) : []
+  const gone = project ? [...new Set([...Object.keys(project.media).filter((m) => statusOf(m)?.missing), ...needed])].filter((m) => usedMedia(project)[m]).join('\n') : ''
+  const missing = useMemo(() => (gone ? gone.split('\n') : []), [gone])
   const locked = missing.some((m) => statusOf(m)?.locked)
   const proxies = proxiesOf(project?.media ?? {})
 
@@ -518,10 +524,16 @@ export default function Editor() {
     return true
   }
 
-  const caption = useTime(clock, (time) => project?.captions.findLast((c) => time >= c.at && time < c.at + c.duration)?.id)
   const ratio = useMemo(() => (project ? FORMATS[project.format] : [9, 16]), [project])
   const places = useMemo(() => (project ? layout(project) : []), [project])
-  const under = useTime(clock, (time) => places.some((p) => time > p.start && time < p.end))
+  // Lo que recibe la línea de tiempo no cambia si no cambia el montaje.
+  const steady = useSteadyAll({
+    menu: (key) => contextMenu(key),
+    media: (mediaId, place) => { const item = available.find((f) => f.id === mediaId); if (item) add([{ file: item.file }], place) },
+    files: dropFiles, item: (...args) => dropItem(...args),
+    joint: (clipId) => { setSelected([clipId]); setTab('transition') },
+    transition: (clipId) => { setSelected([clipId]); setSection('image') },
+  })
 
   const used = useMemo(() => new Set(project ? Object.keys(usedMedia(project)) : []), [project])
   const saveName = () => { if (name.trim()) renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.')) }
@@ -603,7 +615,7 @@ export default function Editor() {
           canSfx={canRecord}
           tab={tab}
         >
-          <CaptionsPanel project={project} maker={maker} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} onAdd={() => { const [next, captionId] = addCaption(project, clock.get()); edit(() => next); setSelected([captionId]) }} />
+          <CaptionsPanel project={project} maker={maker} clock={clock} edit={edit} endGroup={endGroup} onSeek={seek} onAdd={() => { const [next, captionId] = addCaption(project, clock.get()); edit(() => next); setSelected([captionId]) }} />
         </MediaPanel>
       ),
     },
@@ -688,15 +700,17 @@ export default function Editor() {
           <Icon icon={Undo2} label="Deshacer" title="Deshacer (Ctrl+Z)" disabled={!past.length} onClick={undo} />
           <Icon icon={Redo2} label="Rehacer" title="Rehacer (Ctrl+Y)" disabled={!future.length} onClick={redo} />
           <span className="mx-1 h-4 w-px shrink-0 bg-border" />
+          <Under clock={clock} places={places}>{(under) => <>
           <Icon icon={SquareSplitHorizontal} label="Cortar" title="Cortar en el cabezal (S)" disabled={!under && !chosen.length} onClick={cut} />
           <Icon icon={ArrowLeftToLine} label="Quitar lo de la izquierda" title="Quitar lo de la izquierda (Q)" disabled={!under && !chosen.length} onClick={() => side('in')} />
           <Icon icon={ArrowRightToLine} label="Quitar lo de la derecha" title="Quitar lo de la derecha (W)" disabled={!under && !chosen.length} onClick={() => side('out')} />
+          </>}</Under>
           <Icon icon={Trash2} label="Borrar" title="Borrar (Supr)" disabled={!chosen.length} onClick={erase} />
           <Icon icon={Bookmark} label="Marcador" title="Poner o quitar un marcador (M)" disabled={!duration} onClick={mark} />
           <Icon icon={Copy} label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!chosen.length} onClick={double} />
           <Icon icon={FoldHorizontal} label="Juntar los clips" title="Quitar los huecos del vídeo base" disabled={!project.clips.length} onClick={() => edit(closeGaps)} />
           {canRecord && <Icon icon={Mic} label={recording ? 'Parar la grabación' : 'Grabar voz en off'} active={Boolean(recording)} onClick={voice} className={recording ? 'animate-pulse !text-red-500' : ''} />}
-          <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />
+          <Under clock={clock} places={places}>{(under) => <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />}</Under>
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
             {said ? <span className="text-foreground">Claude: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
           </span>
@@ -709,12 +723,12 @@ export default function Editor() {
       ),
       body: (
         <Timeline
-          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={contextMenu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
-          onDropMedia={(mediaId, place) => { const item = available.find((f) => f.id === mediaId); if (item) add([{ file: item.file }], place) }}
-          onDropFiles={dropFiles}
-          onDropItem={dropItem}
-          onJoint={(clipId) => { setSelected([clipId]); setTab('transition') }}
-          onTransition={(clipId) => { setSelected([clipId]); setSection('image') }}
+          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={steady.menu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
+          onDropMedia={steady.media}
+          onDropFiles={steady.files}
+          onDropItem={steady.item}
+          onJoint={steady.joint}
+          onTransition={steady.transition}
         />
       ),
     },

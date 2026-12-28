@@ -5,6 +5,7 @@ import { Color, Slider, Toggle } from './controls'
 import { CAPTION_STYLES, loadFont } from './fonts'
 import { drawFrame } from './render'
 import { CAPTIONS, captionText, clearCaptions, remove, styleCaptions, writeCaption } from './model'
+import { useTime } from './useTime'
 import { canTranscribe, stopTranscribing } from './speech'
 
 const LANGUAGES = [{ id: 'es', label: 'Español' }, { id: 'en', label: 'Inglés' }]
@@ -57,10 +58,11 @@ export function CaptionStyle({ style: captions, edit, endGroup }) {
 }
 
 /** `maker`: lo que devuelve useCaptions. */
-export default function CaptionsPanel({ project, maker, active, edit, endGroup, onSeek, onAdd }) {
+export default function CaptionsPanel({ project, maker, clock, edit, endGroup, onSeek, onAdd }) {
   const [language, setLanguage] = useState('es')
   const { job, error } = maker
   const { captions } = project
+  const active = useTime(clock, (time) => captions.findLast((c) => time >= c.at && time < c.at + c.duration)?.id)
   const any = captions.length > 0
 
   return (

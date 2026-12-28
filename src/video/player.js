@@ -216,7 +216,7 @@ export class Player {
     for (const sound of silent ? [] : soundtrack(this.project)) {
       const kind = this.project.media[sound.media]?.kind
       const lead = async () => {
-        while (!run.stopped && sound.at > this.time + 3) await wait(250)
+        while (!run.stopped && sound.at > this.time + 3) await wait(Math.min(4000, (sound.at - this.time - 2.8) * 1000))
         if (!run.stopped) await scheduleSound(this.audio, this.audio.destination, await preview(sound.media, kind), sound, origin, Math.max(start, 0), run)
       }
       lead().catch((e) => { if (!run.stopped) console.error('Sonido:', e) })
