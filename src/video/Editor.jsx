@@ -4,7 +4,7 @@ import { ChevronLeft, Copy, Film, Music, Pause, Play, Redo2, Scissors, Snowflake
 import { ErrorNote, LoadError, PRIMARY, SECONDARY, Segmented } from '../components/ui'
 import { disk } from './disk'
 import { ACCEPT, canPick, folderOf, importFiles, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, unlock } from './library'
-import { addMedia, addText, clamp, duplicate, durationOf, find, FORMATS, freeze, importMedia, layout, paste, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
+import { addMedia, addText, clamp, dropMedia, duplicate, durationOf, find, FORMATS, freeze, importMedia, layout, paste, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
 import { Player } from './player'
 import { loadFonts, placeClip } from './render'
 import { renameProject, useProject } from './store'
@@ -285,7 +285,10 @@ export default function Editor() {
         {missing.length > 0 && (
           <div role="alert" className="mb-3 flex items-center justify-between gap-4 rounded-lg bg-surface py-1 pl-4 pr-1 text-sm">
             <span className="min-w-0 truncate">{locked ? 'Chrome pide permiso para leer tus vídeos' : `Falta ${project.media[missing[0]].name}`}</span>
-            <button type="button" onClick={locate} className={SECONDARY}>{locked ? 'Permitir' : 'Buscar'}</button>
+            <span className="flex shrink-0 gap-1">
+              {!locked && <button type="button" onClick={() => { setSelected(null); setNeeded([]); edit((p) => dropMedia(p, [missing[0]])) }} className={SECONDARY}>Quitar</button>}
+              <button type="button" onClick={locate} className={SECONDARY}>{locked ? 'Permitir' : 'Buscar'}</button>
+            </span>
           </div>
         )}
 
@@ -355,7 +358,7 @@ export default function Editor() {
               <button type="button" aria-label="Alejar" onClick={() => zoom(1 / 1.5)} className={TOOL}><ZoomOut className="h-5 w-5" /></button>
               <button type="button" aria-label="Acercar" onClick={() => zoom(1.5)} className={TOOL}><ZoomIn className="h-5 w-5" /></button>
             </div>
-            <Timeline project={project} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} />
+            <Timeline project={project} missing={missing} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} />
           </>
         )}
       </div>

@@ -60,7 +60,7 @@ function rows(items) {
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Timeline({ project, captions, onCaption, time, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
+export default function Timeline({ project, missing, captions, onCaption, time, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
   const scroller = useRef(null)
   const drag = useRef(null)
   const [moving, setMoving] = useState(null) // clip que se está recolocando: { id, dx }
@@ -217,6 +217,7 @@ export default function Timeline({ project, captions, onCaption, time, playing, 
           return block(clip, 'clips', start, end - start, topClips, `Clip: ${info.name}`, (
             <>
               <Strip media={clip.media} info={info} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : speedOf(clip)} />
+              {missing.includes(clip.media) && <span className="absolute inset-0 truncate bg-red-500/25 px-2 py-1">Falta {info.name}</span>}
               {(clip.hold || speedOf(clip) !== 1) && <span className="absolute bottom-0.5 left-1 rounded bg-black/70 px-1 text-[#fff]">{clip.hold ? 'Congelado' : `${String(speedOf(clip)).replace('.', ',')}×`}</span>}
               {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-primary/60" style={{ width: overlap * px }} />}
             </>

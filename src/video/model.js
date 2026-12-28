@@ -84,6 +84,15 @@ export function usedMedia(project) {
   const used = new Set([...project.clips, ...project.audio].map((i) => i.media))
   return Object.fromEntries(Object.entries(project.media).filter(([id]) => used.has(id)))
 }
+/** Quita del montaje y de la lista los archivos `ids`. */
+export function dropMedia(project, ids) {
+  const keep = (i) => !ids.includes(i.media)
+  return {
+    ...project,
+    clips: project.clips.filter(keep), audio: project.audio.filter(keep),
+    media: Object.fromEntries(Object.entries(project.media).filter(([id]) => !ids.includes(id))),
+  }
+}
 export const importMedia = (project, items) => ({ ...project, media: { ...project.media, ...Object.fromEntries(items.map(({ id, ...media }) => [id, media])) } })
 
 export function moveClip(project, id, index) {
