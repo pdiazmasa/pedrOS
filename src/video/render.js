@@ -1,4 +1,5 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
+import { cssFilter, lookOf, tint } from './look'
 import { layout, placeCaptions } from './model'
 
 const FONT = '"Geist Variable", Geist, -apple-system, sans-serif'
@@ -7,9 +8,10 @@ export const loadFonts = () => Promise.all([document.fonts.load(`600 40px ${FONT
 /** Clips que se ven en `time`: uno, o dos durante una transición. */
 export const visibleAt = (places, time) => places.filter((p) => time >= p.start && time < p.end).slice(-2)
 
-/** Rectángulo que ocupa un clip de w × h dentro del fotograma. */
-export function placeClip(clip, w, h, W, H) {
-  const base = clip.fit === 'contain' ? Math.min(W / w, H / h) : Math.max(W / w, H / h)
+/** Rectángulo que ocupa un clip de w × h (ya girado) dentro del fotograma. */
+export function placeClip(clip, width, height, W, H) {
+  const [w, h] = clip.turn % 180 ? [height, width] : [width, height]
+  const base = clip.fit ? Math.min(W / w, H / h) : Math.max(W / w, H / h)
   const scale = base * (clip.zoom ?? 1)
   const [dw, dh] = [w * scale, h * scale]
   return { x: (W - dw) / 2 - ((clip.x ?? 0) * (dw - W)) / 2, y: (H - dh) / 2 - ((clip.y ?? 0) * (dh - H)) / 2, w: dw, h: dh }
@@ -18,11 +20,43 @@ export function placeClip(clip, w, h, W, H) {
 function drawClip(ctx, W, H, place, frames, extra = 1) {
   const frame = frames.get(place.clip.id)
   if (!frame) return
-  const box = placeClip(place.clip, frame.width, frame.height, W, H)
+  const { clip } = place
+  const box = placeClip(clip, frame.width, frame.height, W, H)
+  const look = lookOf(clip)
   ctx.save()
   if (extra !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(extra, extra); ctx.translate(-W / 2, -H / 2) }
-  frame.draw(ctx, box.x, box.y, box.w, box.h)
+  if (clip.fit === 'blur') drawBackdrop(ctx, W, H, clip, frame)
+  if (look) ctx.filter = cssFilter(look)
+  drawTurned(ctx, clip, frame, box)
+  ctx.filter = 'none'
+  if (look) tint(ctx, look, box.x, box.y, box.w, box.h)
   ctx.restore()
+}
+
+/** Dibuja el fotograma en `box`, con su giro y su espejo. */
+function drawTurned(ctx, { turn = 0, flip }, frame, box) {
+  if (!turn && !flip) { frame.draw(ctx, box.x, box.y, box.w, box.h); return }
+  const [w, h] = turn % 180 ? [box.h, box.w] : [box.w, box.h]
+  ctx.save()
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2)
+  if (flip) ctx.scale(-1, 1)
+  ctx.rotate((turn * Math.PI) / 180)
+  frame.draw(ctx, -w / 2, -h / 2, w, h)
+  ctx.restore()
+}
+
+/** Fondo desenfocado: se difumina en pequeño, que cuesta mucho menos, y se amplía. */
+let small = null
+function drawBackdrop(ctx, W, H, clip, frame) {
+  small ??= new OffscreenCanvas(1, 1)
+  const [w, h] = W > H ? [160, Math.round((160 * H) / W)] : [Math.round((160 * W) / H), 160]
+  if (small.width !== w || small.height !== h) { small.width = w; small.height = h }
+  const mini = small.getContext('2d', { alpha: false })
+  mini.filter = 'blur(5px) brightness(.7)'
+  const box = placeClip({ turn: clip.turn, zoom: 1.15 }, frame.width, frame.height, w, h)
+  drawTurned(mini, clip, frame, box)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(small, 0, 0, W, H)
 }
 
 function lines(ctx, text, max) {
@@ -37,20 +71,37 @@ function lines(ctx, text, max) {
   })
 }
 
-/** Dibuja un texto y devuelve la caja que ocupa. */
-export function drawText(ctx, W, H, item) {
+const ENTER = 0.35 // s que tarda en entrar o salir un texto animado
+const luminous = (hex) => { const n = parseInt(hex.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 90 }
+
+/** Dibuja un texto. `time`: segundos desde que ha aparecido. */
+export function drawText(ctx, W, H, item, time) {
   const size = item.size * Math.min(W, H)
+  const color = item.color ?? '#ffffff'
   ctx.save()
+  const enter = Math.min(1, time / ENTER)
+  const leave = Math.min(1, (item.duration - time) / ENTER)
+  const ease = 1 - (1 - enter) ** 3
+  if (item.anim === 'fade') ctx.globalAlpha = Math.min(enter, leave)
+  if (item.anim === 'up') { ctx.globalAlpha = Math.min(enter, leave); ctx.translate(0, (1 - ease) * size * 1.2) }
+  if (item.anim === 'pop') {
+    // Se pasa un poco de tamaño y vuelve.
+    const grow = enter < 1 ? 1 + 2.7 * (enter - 1) ** 3 + 1.7 * (enter - 1) ** 2 : Math.max(0.01, leave)
+    ctx.translate(item.x * W, item.y * H); ctx.scale(Math.max(0.01, grow), Math.max(0.01, grow)); ctx.translate(-item.x * W, -item.y * H)
+  }
   ctx.font = `700 ${size}px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
   const rows = lines(ctx, item.text, W * 0.88)
   const height = size * 1.2
-  const width = Math.max(...rows.map((r) => ctx.measureText(r).width))
+  // Máquina de escribir: letras que ya han salido.
+  let letters = item.anim === 'type' ? Math.ceil((item.text.length * time) / Math.min(item.duration * 0.6, item.text.length * 0.06)) : Infinity
   const x = item.x * W
   const top = item.y * H - (rows.length * height) / 2
-  rows.forEach((row, i) => {
+  rows.forEach((full, i) => {
+    const row = full.slice(0, Math.max(0, letters))
+    letters -= full.length
     const y = top + height * (i + 0.5)
     if (item.style === 'box' && row) {
       const w = ctx.measureText(row).width + size * 0.6
@@ -60,15 +111,14 @@ export function drawText(ctx, W, H, item) {
       ctx.fill()
     }
     if (item.style === 'outline') {
-      ctx.strokeStyle = 'rgba(0,0,0,.9)'
+      ctx.strokeStyle = luminous(color) ? 'rgba(0,0,0,.9)' : 'rgba(255,255,255,.95)'
       ctx.lineWidth = size * 0.16
       ctx.strokeText(row, x, y)
     }
-    ctx.fillStyle = '#fff'
+    ctx.fillStyle = color
     ctx.fillText(row, x, y)
   })
   ctx.restore()
-  return { x: x - width / 2, y: top, w: width, h: rows.length * height }
 }
 
 /** Subtítulo: como un texto, pero palabra a palabra, para poder resaltar la que suena. */
@@ -113,6 +163,22 @@ function drawCaption(ctx, W, H, caption, { style, size: part, y, highlight }, ti
   ctx.restore()
 }
 
+/** Desenfoca todo lo dibujado, reduciéndolo y ampliándolo. `amount` de 0 a 1. */
+let tiny = null
+function smear(ctx, W, H, amount) {
+  if (amount < 0.02) return
+  tiny ??= new OffscreenCanvas(1, 1)
+  const [w, h] = W > H ? [240, Math.round((240 * H) / W)] : [Math.round((240 * W) / H), 240]
+  if (tiny.width !== w || tiny.height !== h) { tiny.width = w; tiny.height = h }
+  const mini = tiny.getContext('2d', { alpha: false })
+  mini.filter = `blur(${amount * 8}px)`
+  mini.drawImage(ctx.canvas, 0, 0, w, h)
+  ctx.globalAlpha = Math.min(1, amount * 2.5)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(tiny, 0, 0, W, H)
+  ctx.globalAlpha = 1
+}
+
 /** `frames`: id de clip → { width, height, draw(ctx, x, y, w, h) }. */
 export function drawFrame(ctx, W, H, project, time, frames, places = layout(project), captions = placeCaptions(project, places)) {
   ctx.globalAlpha = 1
@@ -125,13 +191,36 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     if (seen.length) drawClip(ctx, W, H, seen.at(-1), frames)
   } else {
     const type = b.clip.transition?.type
-    if (type === 'black') {
+    const ease = p * p * (3 - 2 * p)
+    /** Dibuja un clip desplazado y recortado a su hueco. */
+    const moved = (place, x, y) => { ctx.save(); ctx.translate(x * W, y * H); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawClip(ctx, W, H, place, frames); ctx.restore() }
+    if (type === 'black' || type === 'white') {
+      if (type === 'white') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H) }
       ctx.globalAlpha = Math.abs(1 - 2 * p)
       drawClip(ctx, W, H, p < 0.5 ? a : b, frames)
     } else if (type === 'slide') {
-      const ease = p * p * (3 - 2 * p)
-      ctx.save(); ctx.translate(-ease * W, 0); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawClip(ctx, W, H, a, frames); ctx.restore()
-      ctx.save(); ctx.translate((1 - ease) * W, 0); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawClip(ctx, W, H, b, frames); ctx.restore()
+      moved(a, -ease, 0)
+      moved(b, 1 - ease, 0)
+    } else if (type === 'up') {
+      moved(a, 0, -ease)
+      moved(b, 0, 1 - ease)
+    } else if (type === 'wipe' || type === 'circle') {
+      drawClip(ctx, W, H, a, frames)
+      ctx.save()
+      ctx.beginPath()
+      if (type === 'wipe') ctx.rect(0, 0, ease * W, H)
+      else ctx.arc(W / 2, H / 2, (ease * Math.hypot(W, H)) / 2, 0, Math.PI * 2)
+      ctx.clip()
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, W, H)
+      drawClip(ctx, W, H, b, frames)
+      ctx.restore()
+    } else if (type === 'blur') {
+      drawClip(ctx, W, H, a, frames)
+      ctx.globalAlpha = p
+      drawClip(ctx, W, H, b, frames)
+      ctx.globalAlpha = 1
+      smear(ctx, W, H, 1 - Math.abs(1 - 2 * p))
     } else {
       drawClip(ctx, W, H, a, frames, type === 'zoom' ? 1 + p * 0.35 : 1)
       ctx.globalAlpha = p
@@ -139,7 +228,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     }
     ctx.globalAlpha = 1
   }
-  for (const text of project.texts) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text)
+  for (const text of project.texts) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption) drawCaption(ctx, W, H, caption, project.captions, time)
 }

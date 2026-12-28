@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, Film, Music, Pause, Play, Redo2, Scissors, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronLeft, Copy, Film, Music, Pause, Play, Redo2, Scissors, Snowflake, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError, PRIMARY, SECONDARY, Segmented } from '../components/ui'
 import { disk } from './disk'
 import { ACCEPT, canPick, folderOf, importFiles, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, unlock } from './library'
-import { addMedia, addText, clamp, durationOf, find, FORMATS, importMedia, layout, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
+import { addMedia, addText, clamp, duplicate, durationOf, find, FORMATS, freeze, importMedia, layout, paste, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
 import { Player } from './player'
 import { loadFonts, placeClip } from './render'
 import { renameProject, useProject } from './store'
@@ -39,6 +39,8 @@ export default function Editor() {
   const [exporting, setExporting] = useState(false)
   const [needed, setNeeded] = useState([]) // originales que hacen falta para exportar
   const [tab, setTab] = useState('video') // pestaña del panel izquierdo
+  const [section, setSection] = useState('image') // ajustes del clip
+  const copied = useRef(null)
   const [folder, setFolder] = useState(null) // carpeta del proyecto (solo en el programa)
   const [files, setFiles] = useState([]) // lo que hay en esa carpeta
   const [others, setOthers] = useState([]) // importado de otros sitios
@@ -102,13 +104,29 @@ export default function Editor() {
   const cut = useCallback(() => edit((p) => split(p, player.current.time, selected)), [edit, selected])
   const erase = useCallback(() => { if (selected) { edit((p) => remove(p, selected)); setSelected(null) } }, [edit, selected])
 
+  const double = useCallback(() => {
+    if (!selected) return
+    let copy
+    edit((p) => { const [next, copyId] = duplicate(p, selected); copy = copyId; return next })
+    setSelected(copy)
+  }, [edit, selected])
+  const copyItem = useCallback(() => { if (found) copied.current = found }, [found])
+  const pasteItem = useCallback(() => {
+    if (!copied.current) return
+    const { list, item } = copied.current
+    let copy
+    edit((p) => { const [next, copyId] = paste(p, list, item, player.current.time); copy = copyId; return next })
+    setSelected(copy)
+  }, [edit])
+  const still = useCallback(() => edit((p) => freeze(p, player.current.time)), [edit])
+
   useEffect(() => {
     const onKey = (event) => {
       if (exporting || event.target.closest?.('input:not([type=range]), textarea, dialog')) return
       const key = event.key.toLowerCase()
       const command = event.ctrlKey || event.metaKey
       const actions = command
-        ? { z: event.shiftKey ? redo : undo, y: redo }
+        ? { z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem }
         : { ' ': toggle, s: cut, delete: erase, backspace: erase, ...(event.target.type !== 'range' && { arrowleft: () => seek(player.current.time - 1 / (project?.fps ?? 30)), arrowright: () => seek(player.current.time + 1 / (project?.fps ?? 30)) }) }
       if (!actions[key]) return
       event.preventDefault()
@@ -116,7 +134,7 @@ export default function Editor() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cut, erase, exporting, project?.fps, redo, seek, toggle, undo])
+  }, [copyItem, cut, double, erase, exporting, pasteItem, project?.fps, redo, seek, toggle, undo])
 
   /** `place`: { time, index } si se suelta en un punto concreto. */
   async function add(picked, place) {
@@ -315,7 +333,7 @@ export default function Editor() {
               </div>
               <aside className="mb-3 md:mb-0 lg:overflow-y-auto lg:rounded-lg lg:bg-surface lg:p-4">
                 {found
-                  ? <Inspector key={found.item.id} found={found} edit={edit} endGroup={endGroup} />
+                  ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} />
                   : <Segmented label="Formato" options={Object.keys(FORMATS).map((f) => ({ id: f, label: f }))} value={project.format} onChange={(format) => edit((p) => ({ ...p, format }))} />}
               </aside>
             </div>
@@ -328,6 +346,8 @@ export default function Editor() {
               <span className="mx-1 h-8 w-px shrink-0 bg-border" />
               </span>
               <Tool icon={Scissors} label="Cortar" disabled={!under && !found} onClick={cut} />
+              <Tool icon={Copy} label="Duplicar" disabled={!found} onClick={double} />
+              <Tool icon={Snowflake} label="Congelar" disabled={!under} onClick={still} />
               <Tool icon={Trash2} label="Borrar" disabled={!found} onClick={erase} />
               <span className="flex-1 truncate px-2 text-right text-sm tabular-nums text-muted-foreground" role="status">
                 {busy ? 'Abriendo…' : copying.length > 0 && `Copia ligera ${Math.round((copying[0].progress ?? 0) * 100)} %${copying.length > 1 ? ` · ${copying.length}` : ''}`}

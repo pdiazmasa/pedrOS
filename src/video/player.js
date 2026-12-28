@@ -1,10 +1,11 @@
 /** Reproduce el montaje: el sonido marca el tiempo y la imagen lo sigue. */
 import { AudioBufferSink, CanvasSink } from 'mediabunny'
 import { preview } from './library'
-import { durationOf, frameSize, layout, placeCaptions, soundtrack } from './model'
+import { durationOf, frameSize, layout, placeCaptions, soundtrack, sourceAt } from './model'
 import { drawFrame } from './render'
 
 const AHEAD = 1 // s de antelación con que se abre el clip siguiente
+const DUCK = 0.25 // volumen de la música mientras se habla
 const QUEUE = 8 // fotogramas listos por clip
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -24,6 +25,11 @@ class Reader {
   async fill(clip, from) {
     const source = await preview(clip.media, 'video')
     if (!source?.video || this.closed) return
+    if (clip.hold) {
+      const frame = await sinkOf(source.video, 1).getCanvas(clip.in)
+      if (frame) this.queue.push(frame)
+      return
+    }
     for await (const frame of sinkOf(source.video, QUEUE + 3).canvases(from, clip.out)) {
       if (this.closed) return
       this.queue.push(frame)
@@ -43,29 +49,41 @@ class Reader {
 
 /** Programa un sonido en `context`. `origin`: instante del contexto que equivale al segundo 0 del montaje. */
 export async function scheduleSound(context, output, source, sound, origin, from = 0, live = null) {
-  const end = sound.at + sound.out - sound.in
+  const { speed } = sound
+  const end = sound.at + (sound.out - sound.in) / speed
   if (!source?.audio || end <= from) return
   const gain = context.createGain()
-  gain.connect(output)
   const first = Math.max(from, sound.at)
+  if (sound.dips?.length) {
+    // La música baja un poco antes de la voz y vuelve despacio.
+    const dip = context.createGain()
+    const points = sound.dips.flatMap(({ at, end: until }) => [[at - 0.3, 1], [at, DUCK], [until, DUCK], [until + 0.6, 1]])
+    const before = points.findLastIndex(([t]) => t <= first)
+    const [a, b] = [points[before], points[before + 1]]
+    dip.gain.setValueAtTime(a && b ? a[1] + ((b[1] - a[1]) * (first - a[0])) / (b[0] - a[0]) : 1, Math.max(0, origin + first))
+    for (const [t, value] of points.slice(before + 1)) dip.gain.linearRampToValueAtTime(value, Math.max(0, origin + t))
+    gain.connect(dip)
+    dip.connect(output)
+  } else gain.connect(output)
   const level = (t) => sound.volume * Math.min(1, sound.fadeIn ? Math.max(0, (t - sound.at) / sound.fadeIn) : 1, sound.fadeOut ? Math.max(0, (end - t) / sound.fadeOut) : 1)
   const when = (t) => Math.max(0, origin + t)
   gain.gain.setValueAtTime(level(first), when(first))
   for (const t of [sound.at + sound.fadeIn, end - sound.fadeOut, end]) if (t > first) gain.gain.linearRampToValueAtTime(level(t), when(t))
 
-  const start = sound.in + first - sound.at
+  const start = sound.in + (first - sound.at) * speed
   for await (const { buffer, timestamp } of new AudioBufferSink(source.audio).buffers(start, sound.out)) {
     if (live?.stopped) return
     const skip = Math.max(0, start - timestamp)
     const length = Math.min(buffer.duration, sound.out - timestamp) - skip
     if (length <= 0) continue
-    let at = origin + sound.at + timestamp + skip - sound.in
+    let at = origin + sound.at + (timestamp + skip - sound.in) / speed
     let offset = skip
     const late = context.currentTime - at
-    if (live && late > 0) { offset += late; at = context.currentTime }
+    if (live && late > 0) { offset += late * speed; at = context.currentTime }
     if (offset - skip < length) {
       const node = context.createBufferSource()
       node.buffer = buffer
+      node.playbackRate.value = speed
       node.connect(gain)
       node.start(at, offset, length - (offset - skip))
       if (live) { live.nodes.add(node); node.onended = () => live.nodes.delete(node) }
@@ -117,7 +135,7 @@ export class Player {
           if (now < place.start || now >= place.end) continue
           try {
             const source = await preview(place.clip.media, 'video')
-            const frame = source?.video && (await sinkOf(source.video, 1).getCanvas(place.clip.in + now - place.start))
+            const frame = source?.video && (await sinkOf(source.video, 1).getCanvas(sourceAt(place, now)))
             if (frame) frames.set(place.clip.id, drawable(frame.canvas))
           } catch (e) {
             console.error('Fotograma:', e)
@@ -165,9 +183,10 @@ export class Player {
       this.time = time
       this.open(time)
       const frames = new Map()
-      for (const { clip, start: at, end } of this.places) {
-        if (time < at || time >= end) continue
-        const canvas = this.readers.get(clip.id)?.at(clip.in + time - at)
+      for (const place of this.places) {
+        const { clip } = place
+        if (time < place.start || time >= place.end) continue
+        const canvas = this.readers.get(clip.id)?.at(sourceAt(place, time))
         if (canvas) frames.set(clip.id, drawable(canvas))
       }
       this.draw(time, frames)
@@ -179,10 +198,11 @@ export class Player {
 
   /** Abre los clips que tocan o están a punto, y cierra los que ya han pasado. */
   open(time) {
-    for (const { clip, start, end } of this.places) {
+    for (const place of this.places) {
+      const { clip, start, end } = place
       const near = time < end && time >= start - AHEAD
       const reader = this.readers.get(clip.id)
-      if (near && !reader) this.readers.set(clip.id, new Reader(clip, clip.in + Math.max(0, time - start)))
+      if (near && !reader) this.readers.set(clip.id, new Reader(clip, sourceAt(place, Math.max(time, start))))
       else if (!near && reader) { reader.close(); this.readers.delete(clip.id) }
     }
   }

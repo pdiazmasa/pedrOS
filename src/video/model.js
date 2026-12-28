@@ -5,16 +5,19 @@
  * format: '9:16' | '16:9' | '1:1' | '4:5'
  * fps: fotogramas por segundo al exportar
  * media:  { [id]: { name, size, modified, kind: 'video' | 'audio', duration, width, height, fps } }
- * clips:  [{ id, media, in, out, volume, zoom, x, y, fit?: 'contain', transition?: { type, duration } }]
+ * clips:  [{ id, media, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
+ *           speed?, hold?, flip?: true, turn?: 90 | 180 | 270, color?, filter?: { id, amount } }]
+ *         `speed`: 2 = el doble de rápido. `hold`: imagen congelada en `in` durante esos segundos. `color` y `filter`: ver look.js.
  *         Van seguidos. `in`/`out`: trozo del original. `transition`: cómo entra este clip desde el anterior (se solapan).
  *         `x`/`y`: encuadre de -1 a 1 dentro de lo que sobra.
- * audio:  [{ id, media, at, in, out, volume, fade }]   `at`: segundo del montaje en que empieza. `fade`: segundos de fundido al final.
- * texts:  [{ id, text, at, duration, x, y, size, style: 'outline' | 'box' | 'plain' }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
+ * audio:  [{ id, media, at, in, out, volume, fade, fadeIn?, speed?, duck?: true }]   `at`: segundo del montaje en que empieza.
+ *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja cuando hay subtítulos (voz).
+ * texts:  [{ id, text, at, duration, x, y, size, style: 'outline' | 'box' | 'plain', color?, anim?: 'fade' | 'up' | 'pop' | 'type' }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
  * captions?: { style, size, y, highlight, items: [{ id, media, words: [{ w, in, out }] }] }
  *         Subtítulos. Los tiempos son del archivo original, no del montaje: al cortar o mover un clip, lo siguen.
  */
 export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] }
-export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'slide', label: 'Deslizar' }, { id: 'zoom', label: 'Zoom' }]
+export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'white', label: 'Destello' }, { id: 'slide', label: 'Deslizar' }, { id: 'up', label: 'Subir' }, { id: 'wipe', label: 'Barrido' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Desenfoque' }, { id: 'circle', label: 'Círculo' }]
 export const MIN = 0.2 // lo más corto que puede ser un trozo
 export const TRANSITION = 0.5
 
@@ -30,12 +33,18 @@ export function frameSize(format, short) {
   return { width: Math.round((w * scale) / 2) * 2, height: Math.round((h * scale) / 2) * 2 }
 }
 
+export const speedOf = (item) => item.speed ?? 1
+/** Segundos que ocupa en el montaje. */
+export const lengthOf = (item) => item.duration ?? item.hold ?? (item.out - item.in) / speedOf(item)
+/** Segundo del original que se ve en `time`. */
+export const sourceAt = ({ clip, start }, time) => (clip.hold ? clip.in : clip.in + (time - start) * speedOf(clip))
+
 /** Dónde cae cada clip en el montaje. `overlap`: segundos que comparte con el anterior. */
 export function layout(project) {
   let time = 0
   let previous = null
   return project.clips.map((clip) => {
-    const length = clip.out - clip.in
+    const length = lengthOf(clip)
     const wanted = previous && clip.transition ? clip.transition.duration : 0
     const overlap = previous ? Math.min(wanted, length / 2, previous / 2) : 0
     const start = time - overlap
@@ -46,7 +55,6 @@ export function layout(project) {
 }
 
 export const clipsEnd = (project) => layout(project).at(-1)?.end ?? 0
-export const lengthOf = (item) => item.duration ?? item.out - item.in
 /** Dura lo que el vídeo; sin vídeo, lo que el resto. */
 export const durationOf = (project) => clipsEnd(project) || Math.max(0, ...[...project.audio, ...project.texts].map((i) => i.at + lengthOf(i)))
 
@@ -95,10 +103,13 @@ export function trim(project, id, edge, delta) {
     const move = clamp(delta, -item.at, item.duration - MIN)
     return update(project, id, { at: round(item.at + move), duration: round(item.duration - move) })
   }
+  if (item.hold) return update(project, id, { hold: round(Math.max(MIN, item.hold + (edge === 'out' ? delta : -delta))) })
   const total = project.media[item.media]?.duration ?? item.out
-  if (edge === 'out') return update(project, id, { out: round(clamp(item.out + delta, item.in + MIN, total)) })
-  const move = clamp(delta, list === 'audio' ? Math.max(-item.in, -item.at) : -item.in, item.out - item.in - MIN)
-  return update(project, id, { in: round(item.in + move), ...(list === 'audio' && { at: round(item.at + move) }) })
+  const speed = speedOf(item)
+  const least = MIN * speed
+  if (edge === 'out') return update(project, id, { out: round(clamp(item.out + delta * speed, item.in + least, total)) })
+  const move = clamp(delta * speed, list === 'audio' ? Math.max(-item.in, -item.at * speed) : -item.in, item.out - item.in - least)
+  return update(project, id, { in: round(item.in + move), ...(list === 'audio' && { at: round(item.at + move / speed) }) })
 }
 
 /** Parte en dos lo elegido o, si no, el clip que hay en `time`. */
@@ -110,17 +121,82 @@ export function split(project, time, id) {
     if (offset < MIN || lengthOf(item) - offset < MIN) return project
     const [a, b] = list === 'texts'
       ? [{ ...item, duration: round(offset) }, { ...item, id: newId(), at: round(time), duration: round(item.duration - offset) }]
-      : [{ ...item, out: round(item.in + offset), fade: 0 }, { ...item, id: newId(), at: round(time), in: round(item.in + offset) }]
+      : [{ ...item, out: round(item.in + offset * speedOf(item)), fade: 0 }, { ...item, id: newId(), at: round(time), in: round(item.in + offset * speedOf(item)), fadeIn: 0 }]
     return { ...project, [list]: project[list].flatMap((i) => (i.id === item.id ? [a, b] : [i])) }
   }
   const spot = layout(project).findLast((l) => time > l.start && time < l.end)
   if (!spot) return project
-  const at = spot.clip.in + time - spot.start
-  if (at - spot.clip.in < MIN || spot.clip.out - at < MIN) return project
-  const second = { ...spot.clip, id: newId(), in: round(at) }
+  if (time - spot.start < MIN || spot.end - time < MIN) return project
+  const { clip } = spot
+  const at = round(sourceAt(spot, time))
+  const second = { ...clip, id: newId(), ...(clip.hold ? { hold: round(spot.end - time) } : { in: at }) }
   delete second.transition
-  return { ...project, clips: project.clips.flatMap((c) => (c.id === spot.clip.id ? [{ ...c, out: round(at) }, second] : [c])) }
+  return { ...project, clips: project.clips.flatMap((c) => (c === clip ? [{ ...c, ...(c.hold ? { hold: round(time - spot.start) } : { out: at }) }, second] : [c])) }
 }
+
+/** Congela el fotograma de `time` durante `seconds`, partiendo el clip. */
+export function freeze(project, time, seconds = 2) {
+  const spot = layout(project).findLast((l) => time >= l.start && time < l.end)
+  if (!spot || spot.clip.hold) return project
+  const { clip } = spot
+  const at = round(sourceAt(spot, time))
+  const { transition, ...rest } = clip
+  const least = MIN * speedOf(clip)
+  const pieces = [
+    ...(at - clip.in >= least ? [{ ...rest, out: at }] : []),
+    { ...rest, id: newId(), in: at, out: at, hold: seconds },
+    ...(clip.out - at >= least ? [{ ...rest, id: newId(), in: at }] : []),
+  ]
+  if (transition) pieces[0] = { ...pieces[0], transition }
+  return { ...project, clips: project.clips.flatMap((c) => (c === clip ? pieces : [c])) }
+}
+
+/** Pone una copia de `item` (de la lista `list`): los clips, tras el que hay en `time`; lo demás, en `time`. */
+export function paste(project, list, item, time) {
+  const copy = { ...item, id: newId() }
+  if (list !== 'clips') return [{ ...project, [list]: [...project[list], { ...copy, at: round(time) }] }, copy.id]
+  const index = layout(project).findLastIndex((p) => time >= p.start) + 1
+  return [{ ...project, clips: project.clips.toSpliced(index, 0, copy) }, copy.id]
+}
+export function duplicate(project, id) {
+  const { list, index, item } = find(project, id)
+  return paste(project, list, item, list === 'clips' ? layout(project)[index].start : item.at + lengthOf(item))
+}
+
+/** Pasa el sonido de un clip a la pista de audio, para moverlo por separado. */
+export function detachAudio(project, id) {
+  const spot = layout(project).find((p) => p.clip.id === id)
+  if (!spot || spot.clip.hold) return project
+  const { media, in: from, out, volume, speed } = spot.clip
+  const audio = { id: newId(), media, at: round(spot.start), in: from, out, volume: volume || 1, fade: 0, ...(speed && { speed }) }
+  return { ...update(project, id, { volume: 0 }), audio: [...project.audio, audio] }
+}
+
+/** Quita los silencios de un clip. `peaks`: volumen del original, `rate` valores por segundo. */
+export function cutSilences(project, id, peaks, rate) {
+  const { item } = find(project, id)
+  const from = Math.floor(item.in * rate)
+  const levels = Array.from({ length: Math.ceil(item.out * rate) - from }, (_, i) => peaks[from + i] ?? 0)
+  const loud = [...levels].sort((a, b) => a - b)[Math.floor(levels.length * 0.95)] ?? 0
+  const limit = Math.max(0.015, loud * 0.12)
+  const [gap, margin] = [0.5 * rate, 0.12 * rate]
+  const parts = [] // trozos con sonido, en posiciones de `levels`
+  levels.forEach((level, i) => {
+    if (level < limit) return
+    if (parts.length && i - parts.at(-1)[1] < gap) parts.at(-1)[1] = i
+    else parts.push([i, i])
+  })
+  const kept = parts
+    .map(([a, b]) => [Math.max(item.in, item.in + (a - margin) / rate), Math.min(item.out, item.in + (b + 1 + margin) / rate)])
+    .filter(([a, b]) => b - a >= MIN * speedOf(item) && b - a > 0.3)
+  if (!kept.length || (kept.length === 1 && kept[0][1] - kept[0][0] > item.out - item.in - 0.3)) return project
+  const { transition, ...rest } = item
+  const pieces = kept.map(([a, b], i) => ({ ...rest, id: i ? newId() : item.id, in: round(a), out: round(b) }))
+  if (transition) pieces[0].transition = transition
+  return { ...project, clips: project.clips.flatMap((c) => (c.id === id ? pieces : [c])) }
+}
+
+export const updateClips = (project, values) => ({ ...project, clips: project.clips.map((c) => ({ ...c, ...values })) })
 
 /** `index`: entre qué clips van los vídeos; por defecto, al final. */
 export function addMedia(project, items, time, index = project.clips.length) {
@@ -161,12 +237,15 @@ const PAUSE = 0.7 // un silencio así empieza otro subtítulo
 /** Subtítulos en su sitio del montaje: [{ id, key, at, end, words: [{ w, at, end }] }]. */
 export function placeCaptions(project, places = layout(project)) {
   const list = []
-  for (const { clip, start } of places) {
+  for (const place of places) {
+    const { clip, start } = place
+    if (clip.hold) continue
+    const speed = speedOf(clip)
     for (const item of project.captions?.items ?? []) {
       if (item.media !== clip.media) continue
       const words = item.words
         .filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out)
-        .map((w) => ({ w: w.w, at: start + Math.max(w.in, clip.in) - clip.in, end: start + Math.min(w.out, clip.out) - clip.in }))
+        .map((w) => ({ w: w.w, at: start + (Math.max(w.in, clip.in) - clip.in) / speed, end: start + (Math.min(w.out, clip.out) - clip.in) / speed }))
       if (words.length) list.push({ id: item.id, key: `${clip.id}-${item.id}`, at: words[0].at, end: words.at(-1).end, words })
     }
   }
@@ -183,9 +262,8 @@ export function buildCaptions(project, words) {
   let last = null // { place, end, length }
   for (const { w: text, in: from, out: to } of words) {
     const place = places.findLast((p) => (from + to) / 2 >= p.start && (from + to) / 2 < p.end)
-    if (!place) continue
-    const shift = place.clip.in - place.start
-    const word = { w: text, in: round(from + shift), out: round(Math.max(to, from + 0.05) + shift) }
+    if (!place || place.clip.hold) continue
+    const word = { w: text, in: round(sourceAt(place, from)), out: round(sourceAt(place, Math.max(to, from + 0.05))) }
     const follows = last && last.place === place && from - last.end < PAUSE && last.length + text.length < limit && !/[.?!…]$/.test(items.at(-1).words.at(-1).w)
     if (follows) {
       items.at(-1).words.push(word)
@@ -222,16 +300,24 @@ export function writeCaption(project, id, text) {
   })
 }
 
-/** Todo lo que suena, en segundos del montaje: { media, at, in, out, volume, fadeIn, fadeOut }. */
+/** Todo lo que suena, en segundos del montaje: { media, at, in, out, volume, speed, fadeIn, fadeOut, dips? }. */
 export function soundtrack(project) {
   const end = durationOf(project)
   const places = layout(project)
+  // Tramos con voz, para bajar la música: se juntan los que van seguidos.
+  const dips = []
+  for (const { at, end: until } of project.audio.some((a) => a.duck) ? placeCaptions(project, places) : []) {
+    if (dips.length && at - dips.at(-1).end < 1.2) dips.at(-1).end = until
+    else dips.push({ at, end: until })
+  }
   const clips = places.map(({ clip, start, overlap }, i) => ({
-    media: clip.media, at: start, in: clip.in, out: clip.out, volume: clip.volume ?? 1, fadeIn: overlap, fadeOut: places[i + 1]?.overlap ?? 0,
+    media: clip.media, at: start, in: clip.in, out: clip.out, volume: clip.volume ?? 1, speed: speedOf(clip), fadeIn: overlap, fadeOut: places[i + 1]?.overlap ?? 0,
   }))
   const audio = project.audio.filter((a) => a.at < end).map((a) => {
-    const out = Math.min(a.out, a.in + end - a.at)
-    return { media: a.media, at: a.at, in: a.in, out, volume: a.volume ?? 1, fadeIn: 0, fadeOut: Math.min(a.fade ?? 0, (out - a.in) / 2) }
+    const speed = speedOf(a)
+    const out = Math.min(a.out, a.in + (end - a.at) * speed)
+    const half = (out - a.in) / speed / 2
+    return { media: a.media, at: a.at, in: a.in, out, volume: a.volume ?? 1, speed, fadeIn: Math.min(a.fadeIn ?? 0, half), fadeOut: Math.min(a.fade ?? 0, half), dips: a.duck ? dips : null }
   })
   return [...clips, ...audio].filter((s) => s.volume > 0 && s.out > s.in)
 }

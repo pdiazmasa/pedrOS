@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { clamp, clipsEnd, durationOf, layout, lengthOf, moveClip, trim, update } from './model'
+import { clamp, clipsEnd, durationOf, layout, lengthOf, moveClip, speedOf, trim, update } from './model'
 import { PEAKS, thumbnails, waveform } from './library'
 
 const PAD = 16 // px a cada lado
@@ -7,7 +7,7 @@ const SNAP = 8 // px
 const HEIGHT = { texts: 32, clips: 60, audio: 40 }
 
 /** Fila de miniaturas del trozo que se ve. */
-function Strip({ media, info, from, width, px }) {
+function Strip({ media, info, from, width, px, speed }) {
   const [strip, setStrip] = useState(null)
   useEffect(() => {
     let alive = true
@@ -19,20 +19,20 @@ function Strip({ media, info, from, width, px }) {
   return (
     <span className="absolute inset-0 flex overflow-hidden rounded-md" aria-hidden="true">
       {Array.from({ length: Math.ceil(width / tile) }, (_, i) => {
-        const url = strip.urls[clamp(Math.floor((from + ((i + 0.5) * tile) / px) / strip.step), 0, strip.urls.length - 1)]
+        const url = strip.urls[clamp(Math.floor((from + ((i + 0.5) * tile * speed) / px) / strip.step), 0, strip.urls.length - 1)]
         return url && <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} />
       })}
     </span>
   )
 }
 
-function Wave({ media, from, to }) {
+function Wave({ media, kind, from, to }) {
   const [peaks, setPeaks] = useState(null)
   useEffect(() => {
     let alive = true
-    waveform(media).then((p) => alive && setPeaks(p)).catch(() => {})
+    waveform(media, kind).then((p) => alive && setPeaks(p)).catch(() => {})
     return () => { alive = false }
-  }, [media])
+  }, [media, kind])
   const path = useMemo(() => {
     if (!peaks) return ''
     const part = Array.from({ length: 300 }, (_, i) => {
@@ -216,7 +216,8 @@ export default function Timeline({ project, captions, onCaption, time, playing, 
           const info = project.media[clip.media]
           return block(clip, 'clips', start, end - start, topClips, `Clip: ${info.name}`, (
             <>
-              <Strip media={clip.media} info={info} from={clip.in} width={(end - start) * px} px={px} />
+              <Strip media={clip.media} info={info} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : speedOf(clip)} />
+              {(clip.hold || speedOf(clip) !== 1) && <span className="absolute bottom-0.5 left-1 rounded bg-black/70 px-1 text-[#fff]">{clip.hold ? 'Congelado' : `${String(speedOf(clip)).replace('.', ',')}×`}</span>}
               {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-primary/60" style={{ width: overlap * px }} />}
             </>
           ))
@@ -224,7 +225,7 @@ export default function Timeline({ project, captions, onCaption, time, playing, 
         {places.slice(1).map(({ clip, start }) => <span key={clip.id} aria-hidden="true" className="pointer-events-none absolute w-px bg-background" style={{ left: PAD + start * px, top: topClips, height: HEIGHT.clips - 4 }} />)}
         {audio.map(({ item, row }) => block(item, 'audio', item.at, lengthOf(item), topAudio + row * HEIGHT.audio, `Audio: ${project.media[item.media].name}`, (
           <>
-            <Wave media={item.media} from={item.in} to={item.out} />
+            <Wave media={item.media} kind={project.media[item.media].kind} from={item.in} to={item.out} />
             <span className="relative block truncate px-2 py-0.5">{project.media[item.media].name}</span>
           </>
         )))}

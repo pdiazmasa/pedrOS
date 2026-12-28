@@ -7,11 +7,11 @@ import { scheduleSound } from './player'
 const RATE = 16000
 export const canTranscribe = () => (disk?.version ?? 0) >= 2
 
-/** Palabras con tiempos del montaje. La música y los efectos no cuentan. */
+/** Palabras con tiempos del montaje. La música y los efectos no cuentan; el sonido separado de un clip, sí. */
 export async function transcribe(project, language, onProgress) {
   const context = new OfflineAudioContext(1, Math.max(RATE, Math.ceil(durationOf(project) * RATE)), RATE)
   let voices = 0
-  for (const sound of soundtrack({ ...project, audio: [] })) {
+  for (const sound of soundtrack({ ...project, audio: project.audio.filter((a) => project.media[a.media].kind === 'video') })) {
     const source = await preview(sound.media, 'video')
     if (!source?.audio) continue
     voices++

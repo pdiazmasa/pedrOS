@@ -2,7 +2,7 @@
 import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full } from './library'
 import { ensureAac, pickEncoder } from './media'
-import { durationOf, frameSize, layout, placeCaptions, soundtrack, usedMedia } from './model'
+import { durationOf, frameSize, layout, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
 import { scheduleSound } from './player'
 import { drawFrame, loadFonts } from './render'
 
@@ -62,7 +62,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
           if (!readers.has(clip.id)) {
             const first = i
             const times = (function* times() {
-              for (let n = first; n / fps < place.end; n++) yield Math.min(clip.in + n / fps - place.start, clip.out)
+              for (let n = first; n / fps < place.end; n++) yield Math.min(sourceAt(place, n / fps), clip.out)
             })()
             readers.set(clip.id, new VideoSampleSink(opened.get(clip.media).video).samplesAtTimestamps(times))
           }

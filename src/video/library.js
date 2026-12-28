@@ -299,10 +299,10 @@ export function thumbnails(id, duration) {
 
 const peaks = new Map()
 export const PEAKS = 40 // valores por segundo
-export function waveform(id) {
+export function waveform(id, kind = 'audio') {
   if (!peaks.has(id)) {
     const promise = (async () => {
-      const source = await preview(id, 'audio')
+      const source = await preview(id, kind)
       const values = []
       for await (const { buffer, timestamp } of new AudioBufferSink(source.audio).buffers()) {
         const data = buffer.getChannelData(0)
