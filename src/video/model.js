@@ -13,7 +13,8 @@ export { lengthOf, speedOf } from './speed'
  * media:  { [id]: { name, size, modified, kind: 'video' | 'audio' | 'image' | 'lut', duration, width, height, fps } }
  * clips:  [{ id, media, at, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
  *           speed? | curve? (speed.js), pitch?, hold?, angle?, opacity?, flip?: true, turn?: 90 | 180 | 270, color?, filter?, lut?: { id, amount },
- *           chroma?: { color, range, soft }, enter?, exit? (animate.js), keys? (keys.js), fadeIn?, fade?, gain?, denoise? }]
+ *           chroma?: { color, range, soft }, cutout?: true, brush?: [{ erase, size, points }] (cutout.js), stable?: 'low' | 'mid' | 'high' (steady.js),
+ *           smooth?: 'mix' | 'flow' (smooth.js), enter?, exit? (animate.js), keys? (keys.js), fadeIn?, fade?, gain?, denoise? }]
  *         `speed`: 2 = el doble de rápido. `hold`: imagen congelada en `in` durante esos segundos.  `color` y `filter`: ver look.js.
  *         `lut`: 'vlog', 'slog3' o el id de un archivo .cube. Una foto es un clip con `hold`.
  * overlays: [{ id, media, at, x, y, size, …}]   Encima del vídeo: con `duration` si es imagen; con `in`, `out`, `speed?`

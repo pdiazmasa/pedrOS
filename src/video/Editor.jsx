@@ -16,6 +16,7 @@ import {
 import { Player } from './player'
 import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
+import Brush from './Brush'
 import Handles from './Handles'
 import { renameProject, useProject } from './store'
 import Timeline from './Timeline'
@@ -68,6 +69,9 @@ export default function Editor() {
     return selected.map((key) => find(project, key) ?? (() => { const item = project.captions?.items.find((c) => c.id === key); return item && { list: 'captions', item, index: -1 } })()).filter(Boolean)
   }, [project, selected])
   const found = chosen.length === 1 ? chosen[0] : null
+  const [paint, setPaint] = useState(null) // brocha de «Quitar fondo», del clip `paint.id`
+  const brush = paint && paint.id === found?.item.id ? paint : null
+  const setBrush = (next) => setPaint(next && { ...next, id: found.item.id })
 
   useEffect(() => {
     if (!ready) return undefined
@@ -376,7 +380,8 @@ export default function Editor() {
           <div className="flex h-[42vh] items-center justify-center overflow-hidden p-2 [container-type:size] lg:h-auto lg:min-h-0 lg:flex-1">
             <div className="relative" style={{ aspectRatio: `${ratio[0]} / ${ratio[1]}`, width: `min(100cqw - 1rem, (100cqh - 1rem) * ${ratio[0] / ratio[1]})` }}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
-              {found && !playing && ['clips', 'texts', 'overlays'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onDouble={() => document.querySelector('[aria-label="Texto"]')?.focus()} />}
+              {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
+              {found && !brush && !playing && ['clips', 'texts', 'overlays'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onDouble={() => document.querySelector('[aria-label="Texto"]')?.focus()} />}
             </div>
           </div>
           <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 lg:h-9">
@@ -396,7 +401,7 @@ export default function Editor() {
       title: found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>

@@ -3,9 +3,11 @@ import { motion } from './animate'
 import { stack } from './fonts'
 import { keyTime, resolve } from './keys'
 import { cssFilter, lookOf, tint } from './look'
-import { applyLut } from './lut'
-import { layout, layoutOverlays, placeCaptions, shownTexts, trackState } from './model'
+import { applyLut, transparent } from './lut'
+import { layout, layoutOverlays, placeCaptions, shownTexts, sourceAt, trackState } from './model'
+import { smooth } from './smooth'
 import { lengthOf } from './speed'
+import { steady } from './steady'
 
 /** Clips que se ven en `time`: uno, o dos durante una transición. */
 const visibleAt = (places, time) => places.filter((p) => time >= p.start && time < p.end).slice(-2)
@@ -27,14 +29,18 @@ export function widthOf(item, { width, height }, W, H) {
 }
 
 /** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
-function drawPicture(ctx, W, H, place, frames, time, extra = 1) {
-  const frame = frames.get(place.clip.id)
+function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
+  let frame = frames.get(place.clip.id)
   if (!frame) return
   const clip = resolve(place.clip, keyTime(place, time))
   const pose = motion(clip, time - place.start, lengthOf(place.clip))
   const box = boxOf(clip, frame.width, frame.height, W, H)
   const look = lookOf(clip)
   const [w, h] = clip.turn % 180 ? [box.h, box.w] : [box.w, box.h]
+  if (!frame.image && !clip.hold) {
+    const at = sourceAt(place, time)
+    frame = steady(smooth(frame, clip, at, sourceAt(place, time + 1 / (project.fps ?? 30)) - at, w), clip)
+  }
   const graded = applyLut(frame, clip, w, h)
   ctx.save()
   if (extra !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(extra, extra); ctx.translate(-W / 2, -H / 2) }
@@ -47,7 +53,7 @@ function drawPicture(ctx, W, H, place, frames, time, extra = 1) {
   drawTurned(ctx, clip, graded, { x: -box.w / 2, y: -box.h / 2, w: box.w, h: box.h })
   ctx.filter = 'none'
   // La capa de color taparía lo transparente de un logo o de un croma.
-  if (look && !frame.image && !clip.chroma) tint(ctx, look, -box.w / 2, -box.h / 2, box.w, box.h)
+  if (look && !frame.image && !transparent(clip)) tint(ctx, look, -box.w / 2, -box.h / 2, box.w, box.h)
   ctx.restore()
 }
 
@@ -216,16 +222,16 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   const [a, b] = seen
   const p = b?.overlap ? Math.min(1, (time - b.start) / b.overlap) : 1
   if (!b || p >= 1) {
-    if (seen.length) drawPicture(ctx, W, H, seen.at(-1), frames, time)
+    if (seen.length) drawPicture(ctx, W, H, project, seen.at(-1), frames, time)
   } else {
     const type = b.clip.transition?.type
     const ease = p * p * (3 - 2 * p)
     /** Dibuja un clip desplazado y recortado a su hueco. */
-    const moved = (place, x, y) => { ctx.save(); ctx.translate(x * W, y * H); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawPicture(ctx, W, H, place, frames, time); ctx.restore() }
+    const moved = (place, x, y) => { ctx.save(); ctx.translate(x * W, y * H); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawPicture(ctx, W, H, project, place, frames, time); ctx.restore() }
     if (type === 'black' || type === 'white') {
       if (type === 'white') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H) }
       ctx.globalAlpha = Math.abs(1 - 2 * p)
-      drawPicture(ctx, W, H, p < 0.5 ? a : b, frames, time)
+      drawPicture(ctx, W, H, project, p < 0.5 ? a : b, frames, time)
     } else if (type === 'slide') {
       moved(a, -ease, 0)
       moved(b, 1 - ease, 0)
@@ -233,7 +239,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
       moved(a, 0, -ease)
       moved(b, 0, 1 - ease)
     } else if (type === 'wipe' || type === 'circle') {
-      drawPicture(ctx, W, H, a, frames, time)
+      drawPicture(ctx, W, H, project, a, frames, time)
       ctx.save()
       ctx.beginPath()
       if (type === 'wipe') ctx.rect(0, 0, ease * W, H)
@@ -241,22 +247,22 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
       ctx.clip()
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, W, H)
-      drawPicture(ctx, W, H, b, frames, time)
+      drawPicture(ctx, W, H, project, b, frames, time)
       ctx.restore()
     } else if (type === 'blur') {
-      drawPicture(ctx, W, H, a, frames, time)
+      drawPicture(ctx, W, H, project, a, frames, time)
       ctx.globalAlpha = p
-      drawPicture(ctx, W, H, b, frames, time)
+      drawPicture(ctx, W, H, project, b, frames, time)
       ctx.globalAlpha = 1
       smear(ctx, W, H, 1 - Math.abs(1 - 2 * p))
     } else {
-      drawPicture(ctx, W, H, a, frames, time, type === 'zoom' ? 1 + p * 0.35 : 1)
+      drawPicture(ctx, W, H, project, a, frames, time, type === 'zoom' ? 1 + p * 0.35 : 1)
       ctx.globalAlpha = p
-      drawPicture(ctx, W, H, b, frames, time, type === 'zoom' ? 1.35 - p * 0.35 : 1)
+      drawPicture(ctx, W, H, project, b, frames, time, type === 'zoom' ? 1.35 - p * 0.35 : 1)
     }
     ctx.globalAlpha = 1
   }
-  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, place, frames, time)
+  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, project, place, frames, time)
   for (const text of shownTexts(project)) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption && !trackState(project, 'captions').hidden) drawCaption(ctx, W, H, caption, project.captions, time)

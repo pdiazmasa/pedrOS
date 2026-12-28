@@ -1,6 +1,7 @@
 /** Exporta el montaje desde los originales, fotograma a fotograma. */
 import { AudioBufferSource, CanvasSource, MovOutputFormat, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full, picture } from './library'
+import { requireCutout } from './cutout'
 import { requireLuts } from './lut'
 import { AAC, ensureAac, pickEncoder } from './media'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
@@ -8,14 +9,41 @@ import { loadFonts } from './fonts'
 import { drawable } from './player'
 import { scheduleSound } from './sound'
 import { drawFrame } from './render'
+import { requireSmooth, smoothAll } from './smooth'
+import { loadPaths } from './steady'
 
 const RATE = 48000
 
 /** Megabits por segundo recomendados. HEVC necesita menos para verse igual. */
 export const bitrateFor = (project, { short, fps, quality = 1, codec }) => { const { width, height } = frameSize(project.format, short); return Math.round(width * height * fps * (codec === 'hevc' ? 0.1 : 0.15) * quality) }
 
+const framed = (sample, media, next) => ({ at: sample.timestamp, media, next, width: sample.displayWidth, height: sample.displayHeight, draw: (ctx, ...box) => sample.draw(ctx, ...box) })
+/** Para crear imágenes intermedias: cada fotograma con el que le sigue. */
+async function* pairsAt(sink, times, media) {
+  const samples = sink.samples((times = [...times])[0])
+  let now = (await samples.next()).value
+  let next = now && (await samples.next()).value
+  try {
+    for (const time of times) {
+      while (next && next.timestamp <= time + 1e-4) { now.close(); now = next; next = (await samples.next()).value }
+      yield now && framed(now, media, next && framed(next))
+    }
+  } finally {
+    now?.close()
+    next?.close()
+    await samples.return()
+  }
+}
+async function* singlesAt(sink, times, media) {
+  let now = null
+  try {
+    for await (const sample of sink.samplesAtTimestamps(times)) { if (sample) { now?.close(); now = sample } yield now && framed(now, media) }
+  } finally { now?.close() }
+}
+
 /** `quality`: 1 es la tasa de bits recomendada. `format`: 'mp4' o 'mov'. */
-export async function exportVideo(project, { short, fps = project.fps ?? 30, quality = 1, codec: wanted = 'hevc', format = 'mp4', target, onProgress, signal }) {
+export async function exportVideo(project, { short, fps = project.fps ?? 30, quality = 1, codec: wanted = 'hevc', format = 'mp4', flow = false, target, onProgress, signal }) {
+  project = { ...(flow ? smoothAll(project) : project), fps }
   const { width, height } = frameSize(project.format, short)
   const duration = durationOf(project)
   const total = Math.max(1, Math.round(duration * fps))
@@ -40,6 +68,9 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
   }
   await loadFonts(project)
   await requireLuts(project)
+  await requireCutout(project)
+  requireSmooth(project)
+  await loadPaths(project, signal)
   await ensureAac()
 
   // El sonido se mezcla entero antes: ocupa poco y así no puede desajustarse.
@@ -63,7 +94,6 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
   if (audio) output.addAudioTrack(audio)
 
   const readers = new Map() // id de clip → fotogramas en orden
-  const samples = new Map()
   try {
     await output.start()
     const sound = audio ? audio.add(mixed).then(() => audio.close()) : null
@@ -83,17 +113,15 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
             const times = (function* times() {
               for (let n = first; n / fps < place.end; n++) yield Math.min(sourceAt(place, n / fps), clip.out)
             })()
-            readers.set(clip.id, new VideoSampleSink(opened.get(clip.media).video).samplesAtTimestamps(times))
+            readers.set(clip.id, (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(opened.get(clip.media).video), times, clip.media))
           }
           const { value } = await readers.get(clip.id).next()
-          if (value) { samples.get(clip.id)?.close(); samples.set(clip.id, value) }
-        } else if (samples.has(clip.id)) {
-          samples.get(clip.id).close()
-          samples.delete(clip.id)
+          if (value) frames.set(clip.id, value)
+        } else if (readers.has(clip.id)) {
           await readers.get(clip.id).return()
+          readers.delete(clip.id)
         }
       }
-      for (const [id, sample] of samples) frames.set(id, { width: sample.displayWidth, height: sample.displayHeight, draw: (ctx, ...box) => sample.draw(ctx, ...box) })
       drawFrame(context, width, height, project, time, frames, places, captions)
       await video.add(time, 1 / fps)
       if (i % 10 === 0) onProgress(i / total)
@@ -105,8 +133,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
     await output.cancel().catch(() => {})
     throw e
   } finally {
-    for (const sample of samples.values()) sample.close()
-    for (const reader of readers.values()) reader.return().catch(() => {})
+    for (const reader of readers.values()) await reader.return().catch(() => {})
     for (const { input } of opened.values()) input.dispose()
   }
 }

@@ -14,6 +14,7 @@ import { normalizeGain } from './sound'
 import SpeedPanel from './SpeedPanel'
 import TextPanel from './TextPanel'
 import Sample from './Sample'
+import { LEVELS, useSteadyState } from './steady'
 import { useProp } from './useProp'
 import { frameOf } from './frame'
 
@@ -146,6 +147,37 @@ function Sound({ item, media, set, context, endGroup, children }) {
   )
 }
 
+/** Quitar temblor. */
+function Steady({ item, set }) {
+  const state = useSteadyState(item.media)
+  return (
+    <Group title="Estabilizar">
+      <Toggle label="Quitar el temblor" checked={Boolean(item.stable)} onChange={(on) => set({ stable: on ? 'mid' : undefined })}>
+        {item.stable && state !== undefined && <span role="status" className="ml-2 text-muted-foreground">{state instanceof Error ? state.message : `Midiendo… ${Math.round(state * 100)} %`}</span>}
+      </Toggle>
+      {item.stable && <Segmented label="Nivel" options={LEVELS} value={item.stable} onChange={(stable) => set({ stable })} />}
+    </Group>
+  )
+}
+
+/** Quitar el fondo: solo, con la brocha o por su color. */
+function Cutout({ item, set, endGroup, brush, onBrush }) {
+  return (
+    <>
+      <Group title="Automático">
+        <Toggle label="Dejar solo a las personas" checked={Boolean(item.cutout)} onChange={(on) => set({ cutout: on || undefined })} />
+      </Group>
+      <Group title="Brocha">
+        <Segmented label="Brocha" options={[{ id: 'off', label: 'Ninguna' }, { id: 'erase', label: 'Quitar' }, { id: 'keep', label: 'Conservar' }]} value={brush ? (brush.erase ? 'erase' : 'keep') : 'off'} onChange={(mode) => onBrush(mode === 'off' ? null : { size: 0.08, ...brush, erase: mode === 'erase' })} />
+        {brush && <Slider label="Tamaño" value={brush.size} min={0.01} max={0.4} onChange={(size) => onBrush({ ...brush, size })} />}
+        {brush && <p className="text-[11px] text-muted-foreground">Pinta sobre el vídeo. Lo pintado se queda en el mismo sitio todo el clip.</p>}
+        {item.brush && <button type="button" onClick={() => set({ brush: undefined })} className={`mt-1 w-full ${SECONDARY}`}>Borrar lo pintado</button>}
+      </Group>
+      <Chroma item={item} set={set} endGroup={endGroup} />
+    </>
+  )
+}
+
 /** Quitar el fondo por su color. */
 function Chroma({ item, set, endGroup }) {
   const chroma = item.chroma
@@ -174,7 +206,7 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState('basic')
@@ -214,13 +246,13 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
   return (
     <div className="space-y-3">
       <div role="tablist" className="-mx-3 -mt-3 flex overflow-x-auto border-b border-border px-1.5 [scrollbar-width:none]">
-        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => onSection(id)} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
+        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null) }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
       {section === 'image' && list === 'texts' && <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}
 
-      {section === 'image' && media?.kind === 'video' && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, { id: 'cutout', label: 'Quitar fondo' }]} value={part} onChange={setPart} />}
-      {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Chroma item={item} set={set} endGroup={endGroup} />}
+      {section === 'image' && media?.kind === 'video' && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, { id: 'cutout', label: 'Quitar fondo' }]} value={part} onChange={(next) => { setPart(next); onBrush(null) }} />}
+      {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout item={item} set={set} endGroup={endGroup} brush={brush} onBrush={onBrush} />}
 
       {section === 'image' && list !== 'texts' && (media.kind !== 'video' || part === 'basic') && (
         <>
@@ -233,6 +265,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
               <button type="button" onClick={() => edit((p) => (over ? toClip : toOverlay)(p, item.id))} className={`col-span-2 flex items-center justify-center gap-1.5 ${SECONDARY}`}><Layers className="h-3.5 w-3.5" />{over ? 'Pasar al montaje' : 'Poner encima'}</button>
             </div>
           </Group>
+          {media.kind === 'video' && !item.hold && <Steady item={item} set={set} />}
           {item.hold && !over && <Slider label="Duración" value={item.hold} min={0.2} max={30} step={0.1} scale={1} digits={1} suffix="s" onChange={(hold) => set({ hold }, 'hold')} onEnd={endGroup} />}
           {!over && (item.transition || joined(layout(project), index)) && (
             <Group title="Transición">
@@ -255,7 +288,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         </Sound>
       )}
 
-      {section === 'speed' && <SpeedPanel item={item} set={set} endGroup={endGroup} />}
+      {section === 'speed' && <SpeedPanel item={item} video={list !== 'audio'} set={set} endGroup={endGroup} />}
       {section === 'motion' && <Motion item={item} set={set} endGroup={endGroup} text={list === 'texts'} />}
 
       {section === 'color' && (

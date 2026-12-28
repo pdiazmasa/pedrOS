@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { Slider, Toggle } from './controls'
 import { SECONDARY, Segmented } from './kit'
 import { clamp } from './model'
+import { SMOOTH } from './smooth'
 import { CURVES, FASTEST, lengthOf, SLOWEST, speedOf, toCurve, toPoints } from './speed'
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4]
@@ -43,7 +44,7 @@ function Curve({ points, onChange, onEnd }) {
 }
 
 /** Velocidad de un vídeo o un audio: la misma todo el rato o en curva. */
-export default function SpeedPanel({ item, set, endGroup }) {
+export default function SpeedPanel({ item, video, set, endGroup }) {
   const mode = item.curve ? 'curve' : 'steady'
   return (
     <div className="space-y-3">
@@ -68,6 +69,7 @@ export default function SpeedPanel({ item, set, endGroup }) {
         </>
       )}
       <p className="flex justify-between text-xs"><span className="text-muted-foreground">Duración</span><span className="tabular-nums">{comma(lengthOf({ ...item, curve: undefined, speed: undefined }))} s → {comma(lengthOf(item))} s</span></p>
+      {video && <div><p className="mb-1 text-xs text-muted-foreground">Cámara lenta fluida</p><Segmented label="Cámara lenta fluida" options={SMOOTH} value={item.smooth ?? 'none'} onChange={(mode) => set({ smooth: mode === 'none' ? undefined : mode })} /></div>}
       <Toggle label="Cambiar el tono del audio" checked={Boolean(item.pitch)} onChange={(on) => set({ pitch: on || undefined })} />
       {(item.curve || item.speed) && <button type="button" onClick={() => set({ curve: undefined, speed: undefined })} className={`w-full ${SECONDARY}`}>Volver a 1×</button>}
     </div>

@@ -5,14 +5,17 @@ import { picture, preview } from './library'
 import { loadLuts } from './lut'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt } from './model'
 import { fontsOf, loadFonts } from './fonts'
+import { loadCutout } from './cutout'
 import { drawFrame, widthOf } from './render'
 import { scheduleSound } from './sound'
+import { loadPaths } from './steady'
 
 const AHEAD = 1 // s de antelación con que se abre el clip siguiente
 const QUEUE = 8 // fotogramas listos por clip
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export const drawable = (canvas) => ({ width: canvas.width, height: canvas.height, image: canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
+/** `at`: segundo del original. `next`: el fotograma siguiente, si se sabe. */
+export const drawable = (canvas, at, next, media) => ({ at, next, media, width: canvas.width, height: canvas.height, image: canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
 const PREVIEW = 720 // lado corto de la vista previa
 /** Fotogramas ya reducidos al tamaño en que se ven: en 4K cada uno ocuparía 33 MB. */
 function sinkOf(video, poolSize, project, clip) {
@@ -44,10 +47,17 @@ export async function framesAt(project, layers, time, rough = false, cache = new
       const key = `${place.clip.media}|${Math.round(at * 1000)}`
       const known = old.get(key)
       // Mientras no haga falta más detalle, sirve el que ya está leído.
-      const frame = known && (known.source === source) && known.width >= sink.wanted ? known : { source, width: sink.wanted, canvas: (await sink.getCanvas(at))?.canvas }
+      const both = Boolean(place.clip.smooth && !place.clip.hold && !rough)
+      let frame = known && known.source === source && known.width >= sink.wanted && (known.both || !both) ? known : null
+      if (!frame) {
+        const read = []
+        if (both) for await (const one of sinkOf(source.video, 2, project, place.clip).canvases(at)) { read.push(one); if (read.length === 2) break }
+        else read.push(await sink.getCanvas(at))
+        frame = { source, width: sink.wanted, both, canvas: read[0]?.canvas, at: read[0]?.timestamp, next: read[1] && drawable(read[1].canvas, read[1].timestamp) }
+      }
       if (!frame.canvas) continue
       cache.set(key, frame)
-      frames.set(place.clip.id, drawable(frame.canvas))
+      frames.set(place.clip.id, drawable(frame.canvas, frame.at, frame.next, place.clip.media))
     } catch (e) {
       console.error('Fotograma:', e)
     }
@@ -59,6 +69,7 @@ export async function framesAt(project, layers, time, rough = false, cache = new
 class Reader {
   constructor(clip, from, project) {
     this.project = project
+    this.media = clip.media
     this.queue = []
     this.current = null
     this.closed = false
@@ -88,9 +99,10 @@ class Reader {
   }
 
   at(time) {
-    while (this.queue.length && (this.queue[0].timestamp <= time + 0.001 || !this.current)) this.current = this.queue.shift().canvas
+    while (this.queue.length && (this.queue[0].timestamp <= time + 0.001 || !this.current)) this.current = this.queue.shift()
     if (this.queue.length < QUEUE) { this.wake?.(); this.wake = null }
-    return this.current
+    const [next] = this.queue
+    return this.current && drawable(this.current.canvas, this.current.timestamp, next && drawable(next.canvas, next.timestamp), this.media)
   }
 
   close() { this.closed = true; this.wake?.() }
@@ -113,7 +125,7 @@ export class Player {
     this.project = project
     this.places = layout(project)
     this.layers = [...this.places, ...layoutOverlays(project)]
-    loadLuts(project).then((fresh) => { if (fresh && !this.playing && this.project === project) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
+    for (const load of [loadLuts, loadPaths, loadCutout]) load(project).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
     const fonts = fontsOf(project).join()
     if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(project).then(() => { if (!this.playing) this.seek(this.time) }) }
     this.captions = placeCaptions(project, this.places)
@@ -195,8 +207,8 @@ export class Player {
       for (const place of this.layers) {
         const { clip } = place
         if (time < place.start || time >= place.end) continue
-        const canvas = this.readers.get(clip.id)?.at(sourceAt(place, time))
-        if (canvas) frames.set(clip.id, drawable(canvas))
+        const frame = this.readers.get(clip.id)?.at(sourceAt(place, time))
+        if (frame) frames.set(clip.id, frame)
       }
       this.draw(time, frames)
       this.onTime(time)

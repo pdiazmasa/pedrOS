@@ -1,4 +1,5 @@
 /** Tablas de color (LUT): archivos .cube y las conversiones de V-Log y S-Log3, calculadas aquí. */
+import { brushOf, personIn, SIDE } from './cutout'
 import { original } from './library'
 
 export const LOGS = [{ id: 'vlog', label: 'V-Log (Panasonic)' }, { id: 'slog3', label: 'S-Log3 (Sony)' }]
@@ -79,14 +80,20 @@ function start() {
     out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); p.y = 1. - p.y; }`)
   add(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float; precision highp sampler3D;
-    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount, soft, range; uniform vec3 key;
+    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount, soft, range, person, brush; uniform vec3 key; uniform sampler2D mask, paint;
     vec2 tone(vec3 c) { return vec2(-.169 * c.r - .331 * c.g + .5 * c.b, .5 * c.r - .419 * c.g - .081 * c.b); }
+    // El recorte llega en pequeño: cada punto se fía de los vecinos que se le parecen, y así el borde sigue al dibujo.
+    float cut(vec3 c) { float sum = 0., total = 0.;
+      for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 q = p + vec2(x, y) / float(textureSize(mask, 0).x); vec3 d = texture(image, q).rgb - c; float w = exp(-dot(d, d) * 40. - float(x * x + y * y) * .15); sum += texture(mask, q).r * w; total += w; }
+      return smoothstep(.3, .75, sum / total); }
     void main() { vec4 c = texture(image, p); float a = 1.;
+      if (person > 0.) a = cut(c.rgb);
       if (range > 0.) {
-        a = smoothstep(range, range + soft, distance(tone(c.rgb), tone(key)));
+        a *= smoothstep(range, range + soft, distance(tone(c.rgb), tone(key)));
         // El reflejo del fondo en los bordes: ese color no puede destacar sobre los otros dos.
         if (key.g >= key.r && key.g >= key.b) c.g = min(c.g, max(c.r, c.b)); else if (key.b >= key.r) c.b = min(c.b, max(c.r, c.g)); else c.r = min(c.r, max(c.g, c.b));
       }
+      if (brush > 0.) { vec4 b = texture(paint, p); a = max(a, b.r) * (1. - b.g); }
       if (amount > 0.) c.rgb = mix(c.rgb, texture(lut, clamp(c.rgb, 0., 1.) * (size - 1.) / size + .5 / size).rgb, amount);
       o = vec4(c.rgb * a, a); }`)
   gl.linkProgram(program)
@@ -95,11 +102,14 @@ function start() {
   const at = (name) => gl.getUniformLocation(program, name)
   gl.uniform1i(at('image'), 0)
   gl.uniform1i(at('lut'), 1)
-  const image = gl.createTexture()
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_2D, image)
-  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value)
-  return { canvas, gl, size: at('size'), amount: at('amount'), range: at('range'), soft: at('soft'), key: at('key'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
+  gl.uniform1i(at('mask'), 2)
+  gl.uniform1i(at('paint'), 3)
+  for (const unit of [2, 3, 0]) {
+    gl.activeTexture(gl.TEXTURE0 + unit)
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value)
+  }
+  return { canvas, gl, size: at('size'), amount: at('amount'), range: at('range'), soft: at('soft'), key: at('key'), person: at('person'), brush: at('brush'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
 }
 
 function textureOf({ gl, textures }, id) {
@@ -138,16 +148,20 @@ export async function loadLuts(project) {
 /** Para exportar: mejor parar que sacar el vídeo sin su color. */
 export async function requireLuts(project) {
   await loadLuts(project)
-  for (const { lut, chroma } of [...project.clips, ...project.overlays]) {
+  for (const { lut, ...clip } of [...project.clips, ...project.overlays]) {
     if (lut && !tables.has(lut.id)) throw failed.get(lut.id) ?? new Error('Falta una LUT.')
-    if (chroma && !ready()) throw new Error('Este ordenador no puede quitar el fondo.')
+    if (transparent(clip) && !ready()) throw new Error('Este ordenador no puede quitar el fondo.')
   }
 }
 
+/** Si al clip se le quita parte de la imagen. */
+export const transparent = ({ chroma, cutout, brush }) => Boolean(chroma || cutout || brush?.length)
+
 const plain = { size: 2, data: new Float32Array(24) } // sin LUT: no se usa, pero la gráfica pide una
-/** El fotograma con su LUT y su croma aplicados, listo para dibujar, o el mismo si no lleva. */
-export function applyLut(frame, { lut, chroma }, width, height) {
-  const table = (lut && tables.get(lut.id)) || (chroma && plain)
+/** El fotograma con su LUT y sin su fondo, listo para dibujar, o el mismo si no lleva. */
+export function applyLut(frame, clip, width, height) {
+  const { lut, chroma, cutout, brush } = clip
+  const table = (lut && tables.get(lut.id)) || (transparent(clip) && plain)
   if (!table || !ready()) return frame
   const { gl, canvas, input } = gpu
   tables.set('plain', plain)
@@ -163,6 +177,14 @@ export function applyLut(frame, { lut, chroma }, width, height) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, input)
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_3D, texture)
+  const person = cutout ? personIn(frame, clip) : null
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+  gl.activeTexture(gl.TEXTURE2)
+  if (person) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, SIDE, SIDE, 0, gl.RED, gl.FLOAT, person)
+  gl.activeTexture(gl.TEXTURE3)
+  if (brush?.length) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, brushOf(brush, frame.width / frame.height))
+  gl.uniform1f(gpu.person, person ? 1 : 0)
+  gl.uniform1f(gpu.brush, brush?.length ? 1 : 0)
   gl.uniform1f(gpu.size, table.size)
   gl.uniform1f(gpu.amount, table === plain ? 0 : lut.amount ?? 1)
   gl.uniform1f(gpu.range, chroma?.range ?? 0)

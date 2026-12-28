@@ -44,11 +44,11 @@ export default defineConfig({
       },
       workbox: {
         importScripts: ['push-sw.js'],
-        globIgnores: ['**/rnnoise-*.js'], // 5 MB: se guarda la primera vez que se usa
+        globIgnores: ['**/rnnoise-*.js', '**/vision_*'], // muy grandes: se guardan la primera vez que se usan
         runtimeCaching: [
           {
-            // Letras y reducción de ruido del editor: se guardan al usarlas.
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && (url.pathname.endsWith('.woff2') || url.pathname.includes('/rnnoise-')),
+            // Letras, reducción de ruido y recorte de personas del editor: se guardan al usarlas.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && (url.pathname.endsWith('.woff2') || /\/rnnoise-|\/vision_|personas\.tflite$/.test(url.pathname)),
             handler: 'CacheFirst',
             options: { cacheName: 'letras', expiration: { maxEntries: 200 } },
           },
