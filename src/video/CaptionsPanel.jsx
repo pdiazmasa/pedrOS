@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { DANGER, ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
-import { captionText, clearCaptions, removeCaption, styleCaptions, writeCaption } from './model'
+import { Slider, Toggle } from './controls'
+import { CAPTIONS, captionText, clearCaptions, removeCaption, styleCaptions, writeCaption } from './model'
 import { canTranscribe, stopTranscribing } from './speech'
 
 const LANGUAGES = [{ id: 'es', label: 'Español' }, { id: 'en', label: 'Inglés' }]
@@ -22,18 +23,13 @@ function Line({ item, active, onSeek, onWrite, onRemove }) {
 
 /** Aspecto de todos los subtítulos. */
 export function CaptionStyle({ captions, edit, endGroup }) {
-  const slider = (label, key, min, max) => (
-    <label className="flex items-center gap-3 text-sm">
-      <span className="w-16 text-muted-foreground">{label}</span>
-      <input type="range" min={min} max={max} step="0.005" value={captions[key]} onChange={(e) => edit((p) => styleCaptions(p, { [key]: Number(e.target.value) }), `caption-${key}`)} onPointerUp={endGroup} onKeyUp={endGroup} className="h-8 min-w-0 flex-1 accent-primary" />
-    </label>
-  )
+  const slider = (label, key, min, max) => <Slider label={label} value={captions[key]} min={min} max={max} step={0.005} digits={1} rest={CAPTIONS[key]} onChange={(v) => edit((p) => styleCaptions(p, { [key]: v }), `caption-${key}`)} onEnd={endGroup} />
   return (
     <>
       <Segmented label="Estilo" options={STYLES} value={captions.style} onChange={(style) => edit((p) => styleCaptions(p, { style }))} />
       {slider('Tamaño', 'size', 0.03, 0.15)}
       {slider('Altura', 'y', 0.05, 0.95)}
-      <label className="flex min-h-9 items-center justify-between text-sm">Resaltar palabra<input type="checkbox" checked={captions.highlight} onChange={(e) => edit((p) => styleCaptions(p, { highlight: e.target.checked }))} className="h-4 w-4 accent-primary" /></label>
+      <Toggle label="Resaltar palabra" checked={captions.highlight} onChange={(highlight) => edit((p) => styleCaptions(p, { highlight }))} />
     </>
   )
 }

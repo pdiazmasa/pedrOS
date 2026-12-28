@@ -11,7 +11,7 @@ import { FIELD, Icon, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import { BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
-import { normalizeGain, VOICES } from './sound'
+import { normalizeGain } from './sound'
 import SpeedPanel from './SpeedPanel'
 import TextPanel from './TextPanel'
 import Sample from './Sample'
@@ -49,14 +49,14 @@ function Transform({ context, over, size }) {
   const reset = () => context.edit((p) => setAt(p, context.id, { x: zero, y: zero, angle: 0, ...(over ? {} : { zoom: 1 }) }, context.clock.get()))
   return (
     <>
-      <Prop context={context} prop={over ? 'size' : 'zoom'} label="Escala" min={0.05} max={over ? 3 : 5} />
+      <Prop context={context} prop={over ? 'size' : 'zoom'} label="Escala" min={0.1} max={over ? 3 : 5} log rest={over ? undefined : 1} />
       <div className="flex min-h-8 items-center gap-2">
-        <span className="w-[4.6rem] shrink-0 text-xs text-muted-foreground">Posición</span>
+        <span className="w-14 shrink-0 text-xs text-foreground-secondary">Posición</span>
         <span className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground">X<Num label="Posición X" value={(x - zero) * W} onChange={(v) => setX(v / W + zero)} onEnd={context.endGroup} />Y<Num label="Posición Y" value={(y - zero) * H} onChange={(v) => setY(v / H + zero)} onEnd={context.endGroup} /></span>
         <Key {...context} props={['x', 'y']} />
       </div>
-      <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" />
-      <Prop context={context} prop="opacity" label="Opacidad" />
+      <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
+      <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
       {over && <div className="flex min-h-9 items-center gap-2"><span className="w-[4.6rem] shrink-0 text-xs text-muted-foreground">Fusión</span><select aria-label="Modo de fusión" value={context.item.blend ?? ''} onChange={(e) => context.edit((p) => update(p, context.id, { blend: e.target.value || undefined }))} className={FIELD}>{BLENDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>}
       {context.item.keys && <Toggle label="Suavizar entre claves" checked={Boolean(context.item.ease)} onChange={(on) => context.edit((p) => update(p, context.id, { ease: on || undefined }))} />}
       <div className="mt-1 flex justify-between rounded-md bg-surface-elevated px-1">
@@ -80,7 +80,7 @@ function Motion({ item, set, endGroup, text }) {
   return (
     <div className="space-y-3">
       <Segmented label="Animación" options={[{ id: 'enter', label: 'Entrada' }, { id: 'exit', label: 'Salida' }, { id: 'loop', label: 'Continua' }]} value={key} onChange={setKey} />
-      {now && looping && <Slider label="Velocidad" value={now.speed ?? 1} min={0.2} max={3} step={0.1} scale={1} digits={1} suffix="×" onChange={(speed) => set({ loop: { ...now, speed } }, 'loop')} onEnd={endGroup} />}
+      {now && looping && <Slider label="Velocidad" log rest={1} value={now.speed ?? 1} min={0.2} max={3} step={0.1} scale={1} digits={1} suffix="×" onChange={(speed) => set({ loop: { ...now, speed } }, 'loop')} onEnd={endGroup} />}
       {now && !looping && <Slider label="Duración" value={now.duration} min={0.1} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ [key]: { ...now, duration } }, key)} onEnd={endGroup} />}
       <div className="grid grid-cols-3 gap-2">
         {[{ id: null, label: 'Ninguna' }, ...(looping ? LOOPS : ANIMATIONS.filter((a) => text || !a.text))].map(({ id, label }) => {
@@ -139,14 +139,13 @@ function Sound({ item, media, set, context, endGroup, children }) {
   }
   return (
     <div className="space-y-2">
-      <Prop context={context} prop="volume" label="Volumen" max={2} />
-      <Slider label="Aparición" value={item.fadeIn ?? 0} max={10} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fadeIn: v || undefined }, 'fadeIn')} onEnd={endGroup} />
-      <Slider label="Desaparición" value={item.fade ?? 0} max={10} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fade: v || undefined }, 'fade')} onEnd={endGroup} />
+      <Prop context={context} prop="volume" label="Volumen" max={2} rest={1} />
+      <Slider label="Aparición" rest={0} value={item.fadeIn ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fadeIn: v || undefined }, 'fadeIn')} onEnd={endGroup} />
+      <Slider label="Desaparición" rest={0} value={item.fade ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fade: v || undefined }, 'fade')} onEnd={endGroup} />
       <div className="border-t border-border pt-1">
         <Toggle label="Normalizar intensidad" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
         <Toggle label="Reducir ruido" checked={Boolean(item.denoise)} onChange={(on) => set({ denoise: on || undefined })} />
       </div>
-      <div className="flex min-h-9 items-center gap-2"><span className="w-[4.6rem] shrink-0 text-xs text-muted-foreground">Voz</span><select aria-label="Efecto de voz" value={item.voice ?? ''} onChange={(e) => set({ voice: e.target.value || undefined })} className={FIELD}><option value="">Normal</option>{VOICES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
       <Beats item={item} media={media} set={set} />
       {children}
     </div>
@@ -179,7 +178,7 @@ function Crop({ item, media, set, endGroup }) {
   return (
     <Group title="Recortar">
       <div className="mb-1 flex gap-1">{[['Entero', 0], ['16:9', 16 / 9], ['1:1', 1], ['4:5', 4 / 5], ['9:16', 9 / 16]].map(([label, ratio]) => <button key={label} type="button" aria-label={`Recortar: ${label}`} onClick={() => (ratio ? shape(ratio) : put(WHOLE))} className="h-7 min-w-0 flex-1 rounded bg-surface-elevated text-xs hover:bg-border">{label}</button>)}</div>
-      {SIDES.map(([side, label]) => { const other = crop[{ l: 'r', r: 'l', t: 'b', b: 't' }[side]]; return <Slider key={side} label={label} value={crop[side]} max={0.9} onChange={(v) => put({ ...crop, [side]: Math.min(v, 0.95 - other) }, 'crop')} onEnd={endGroup} /> })}
+      {SIDES.map(([side, label]) => { const other = crop[{ l: 'r', r: 'l', t: 'b', b: 't' }[side]]; return <Slider key={side} label={label} rest={0} value={crop[side]} max={0.9} onChange={(v) => put({ ...crop, [side]: Math.min(v, 0.95 - other) }, 'crop')} onEnd={endGroup} /> })}
     </Group>
   )
 }

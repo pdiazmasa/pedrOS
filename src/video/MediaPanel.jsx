@@ -33,7 +33,7 @@ export function MediaTabs({ tab, onTab }) {
   )
 }
 
-function Card({ item, used, common, disabled, onAdd, onCommon }) {
+function Card({ item, used, proxy, common, disabled, onAdd, onCommon }) {
   const ref = useRef(null)
   const [info, setInfo] = useState(null)
   useEffect(() => {
@@ -54,6 +54,7 @@ function Card({ item, used, common, disabled, onAdd, onCommon }) {
         {info?.url ? <img src={info.url} alt="" draggable="false" className="h-full w-full object-contain" /> : item.kind === 'audio' && <AudioLines className="h-7 w-7 text-link" strokeWidth={1.5} />}
       </div>
       {used && <span className="absolute left-1 top-1 rounded-sm bg-black/75 px-1 text-[10px] text-[#fff]">Añadido</span>}
+      {proxy !== undefined && <span title="Proxy: copia ligera para editar" className={`absolute bottom-6 left-1 rounded-sm bg-black/75 px-1 text-[10px] tabular-nums ${proxy === 1 ? 'text-[#7ee2a8]' : 'text-[#fff]'}`}>{proxy === 1 ? 'Proxy' : `Proxy ${Math.round(proxy * 100)} %`}</span>}
       {info?.duration && <span className="absolute right-1 top-1 rounded-sm bg-black/60 px-1 text-[10px] tabular-nums text-[#fff] group-hover:opacity-0">{clock(info.duration)}</span>}
       <button type="button" aria-label={`${common ? 'Quitar de' : 'Guardar en'} comunes: ${item.file.name}`} title={common ? 'Quitar de comunes' : 'Guardar en comunes, para todos los proyectos'} aria-pressed={common} onClick={() => onCommon(item)} className={`absolute bottom-6 right-1 rounded-full bg-black/70 p-1 focus:opacity-100 group-hover:opacity-100 ${common ? 'text-[#ffd60a]' : 'text-[#fff] opacity-0'}`}><Star className={`h-3 w-3 ${common ? 'fill-current' : ''}`} /></button>
       {!broken && <button type="button" aria-label={`Añadir ${item.file.name}`} disabled={disabled} onClick={() => onAdd(item)} className="absolute right-1 top-1 rounded-full bg-primary p-1 text-primary-foreground opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100"><Plus className="h-3.5 w-3.5" /></button>}
@@ -63,7 +64,7 @@ function Card({ item, used, common, disabled, onAdd, onCommon }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ files, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, onEffect, onSticker, tab, children }) {
+export default function MediaPanel({ files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, onEffect, onSticker, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -81,7 +82,7 @@ export default function MediaPanel({ files, common, onCommon, folder, canFolder,
       {isMedia && <div className="px-2 pb-1"><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }]} value={place} onChange={setPlace} /></div>}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {isMedia && place === 'common' && !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Guarda aquí lo que uses en todos los vídeos, como un final o un logo: pulsa la estrella de un archivo o Importar.</p>}
-        {isMedia && <ul className={GRID}>{shown.map((item) => <Card key={item.id} item={item} used={used.has(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
+        {isMedia && <ul className={GRID}>{shown.map((item) => <Card key={item.id} item={item} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
         {tab === 'text' && (
           <div className={GRID}>
             {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}

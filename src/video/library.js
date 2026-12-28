@@ -6,10 +6,13 @@
  * - Las copias y los audios se guardan en el disco privado del navegador.
  */
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, EncodedPacketSink, Input, StreamTarget } from 'mediabunny'
-import { calm, pause, quick } from './background'
+import { pause, quick, steadily } from './background'
 import { disk, DiskFile, sourceOf } from './disk'
 import { convert, openAudio, openVideo, readsFast } from './media'
+import { onView, viewNow } from './view'
 
+/** Desde la versión 5, el programa crea los proxies con su propio motor de vídeo, fuera de la ventana. */
+const canProxy = (disk?.version ?? 0) >= 5
 const PROXY = { short: 720, bitrate: 5e6, keyFrameInterval: 0.5 }
 export const ACCEPT = { video: 'video/mp4,video/quicktime,video/*,.mkv,image/png,image/jpeg,image/webp', lut: '.cube', audio: 'audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac' }
 
@@ -68,7 +71,12 @@ async function saveCopy(id, file) {
   await remember(`copy:${id}`, true)
 }
 async function readCopy(id) {
-  if (!(await recall(`copy:${id}`))) return null
+  const copy = await recall(`copy:${id}`)
+  if (!copy) return null
+  if (copy.path) {
+    const stat = await disk?.stat(copy.path).catch(() => null)
+    return stat?.size === copy.size ? new DiskFile({ ...copy, kind: 'video' }) : null
+  }
   return (await (await folder()).getFileHandle(id)).getFile().catch(() => null)
 }
 
@@ -256,7 +264,7 @@ export async function prepare(media) {
     if (kind !== 'video') {
       setStatus(id, { ready: 'original' })
       if (!disk) saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Archivo sin guardar:', e))
-    } else if (canPick() && (await fast(file))) {
+    } else if (canPick() && !(await heavy(file)) && (await fast(file))) {
       setStatus(id, { ready: 'original' })
     } else {
       setStatus(id, { ready: 'original', progress: 0 })
@@ -264,6 +272,17 @@ export async function prepare(media) {
     }
   }
   work()
+}
+
+/** Más grande que Full HD: siempre con proxy, aunque se lea bien, para que varias pistas y efectos vayan sueltos. */
+async function heavy(file) {
+  try {
+    const video = await openVideo(file)
+    video.input.dispose()
+    return video.width * video.height > 1920 * 1088 * 1.05
+  } catch {
+    return false
+  }
 }
 
 async function fast(file) {
@@ -297,12 +316,21 @@ async function work() {
   const control = new AbortController()
   working = { id, control }
   try {
+    if (canProxy) {
+      const off = disk.onProxy((done) => { if (done.id === id) setStatus(id, { ready: 'original', progress: done.progress }) })
+      try {
+        await remember(`copy:${id}`, { ...(await disk.makeProxy(id, originals.get(id).path)), name: id, whole: true })
+      } finally { off() }
+      sources.delete(id)
+      setStatus(id, { ready: 'copy' })
+      return
+    }
     const video = await openVideo(originals.get(id))
     const handle = await (await folder()).getFileHandle(id, { create: true })
     const target = new StreamTarget(await handle.createWritable(), { chunked: true })
     let shown = 0
     await convert(video, {
-      ...PROXY, target, signal: control.signal, pace: calm,
+      ...PROXY, target, signal: control.signal, pace: steadily,
       onProgress: (progress) => { if (progress - shown >= 0.01) { shown = progress; setStatus(id, { ready: 'original', progress }) } },
     })
     video.input.dispose()
@@ -325,7 +353,8 @@ export async function forget(ids) {
   for (const id of ids.filter((i) => !common.has(i))) {
     const index = queue.indexOf(id)
     if (index >= 0) queue.splice(index, 1)
-    if (working?.id === id) working.control.abort()
+    if (working?.id === id) { working.control.abort(); if (canProxy) disk.stopProxy().catch(() => {}) }
+    if (canProxy) disk.dropProxy(id).catch(() => {})
     originals.delete(id); sources.delete(id); status.delete(id); pictures.delete(id); peaks.delete(id)
     await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`notas:${id}`), forgetKey(`camino:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     for (const key of thumbs.keys()) if (key.startsWith(`${id}/`)) thumbs.delete(key)
@@ -340,11 +369,15 @@ async function tracks(file) {
   const [video, audio] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()])
   return { input, video, audio: audio && (await audio.canDecode()) ? audio : null }
 }
-/** Pistas para la vista previa: la copia ligera si está; si no, el original. */
+onView(({ proxy }) => { if (proxy !== using) { using = proxy; sources.clear(); for (const [id, value] of status) if (value.ready) setStatus(id, value) } })
+let using = viewNow().proxy
+/** Pistas para la vista previa: el proxy si está (y se quieren usar); si no, el original. */
 export function preview(id, kind) {
   if (!sources.has(id)) {
     const promise = (async () => {
-      const copy = await readCopy(id)
+      const known = await readCopy(id)
+      // Sin el original a mano, el proxy es lo único que hay.
+      const copy = known && (viewNow().proxy || !(await original(id, kind))) ? known : null
       const file = copy ?? (await original(id, kind))
       const source = file && (await tracks(file))
       // Copias antiguas que se quedaron sin sonido: se toma del original.
@@ -357,6 +390,17 @@ export function preview(id, kind) {
   }
   return sources.get(id)
 }
+/** Espera a que acabe el proxy de un archivo, si se está haciendo. */
+export async function proxyReady(id, urgent = () => false) {
+  while (!urgent() && (status.get(id)?.progress !== undefined || queue.includes(id))) await new Promise((resolve) => setTimeout(resolve, 400))
+}
+/** Proxies del proyecto: { done, total, progress del que se está haciendo }. */
+export function proxiesOf(media) {
+  const states = Object.entries(media).filter(([, m]) => m.kind === 'video').map(([id]) => status.get(id)).filter((s) => s?.ready === 'copy' || s?.progress !== undefined)
+  return { total: states.length, done: states.filter((s) => s.ready === 'copy').length, progress: Math.max(0, ...states.map((s) => s.progress ?? 0)) }
+}
+/** Si el proxy tiene todos los fotogramas del original, vale para medir. */
+export const wholeCopy = async (id) => Boolean((await recall(`copy:${id}`))?.whole && (await readCopy(id)))
 /** Pistas del original, para exportar. */
 export async function full(id, kind) {
   const file = await original(id, kind)

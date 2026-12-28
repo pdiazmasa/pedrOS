@@ -170,46 +170,11 @@ function shape(gain, sound, origin, first, end) {
   for (const t of points.filter((p) => p > first && p <= end).sort((a, b) => a - b)) gain.gain.linearRampToValueAtTime(level(t), when(t))
 }
 
-/* ── Efectos de voz ── */
-export const VOICES = [
-  { id: 'deep', label: 'Grave', tone: 0.8 }, { id: 'high', label: 'Aguda', tone: 1.25 }, { id: 'chipmunk', label: 'Ardilla', tone: 1.7 }, { id: 'monster', label: 'Monstruo', tone: 0.6 },
-  { id: 'robot', label: 'Robot' }, { id: 'phone', label: 'Teléfono' }, { id: 'echo', label: 'Eco' }, { id: 'hall', label: 'Sala grande' },
-]
-/** Pone el efecto entre `input` y `output`. */
-function dress(context, input, output, voice, live) {
-  const link = (...nodes) => nodes.reduce((a, b) => { a.connect(b); return b })
-  const filter = (type, frequency) => new BiquadFilterNode(context, { type, frequency })
-  if (voice === 'phone') link(input, filter('highpass', 450), filter('highpass', 450), filter('lowpass', 3000), filter('lowpass', 3000), new GainNode(context, { gain: 1.5 }), output)
-  else if (voice === 'robot') {
-    // La voz se multiplica por un tono grave.
-    const ring = new GainNode(context, { gain: 0 })
-    const tone = new OscillatorNode(context, { type: 'square', frequency: 55 })
-    tone.connect(ring.gain)
-    tone.start()
-    live?.nodes.add(tone)
-    link(input, ring, filter('lowpass', 5000), output)
-  } else if (voice === 'echo') {
-    const delay = new DelayNode(context, { delayTime: 0.28 })
-    const back = new GainNode(context, { gain: 0.42 })
-    input.connect(output)
-    link(input, delay, back, delay)
-    link(delay, new GainNode(context, { gain: 0.6 }), output)
-  } else if (voice === 'hall') {
-    const { sampleRate: rate } = context
-    const room = context.createBuffer(2, Math.round(rate * 2.2), rate)
-    for (let c = 0; c < 2; c++) { const data = room.getChannelData(c); for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3 }
-    link(input, new GainNode(context, { gain: 0.75 }), output)
-    link(input, new ConvolverNode(context, { buffer: room }), new GainNode(context, { gain: 0.5 }), output)
-  } else input.connect(output)
-}
-
 /** Programa un sonido en `context`. `origin`: instante del contexto que equivale al segundo 0 del montaje. */
 export async function scheduleSound(context, output, media, sound, origin, from = 0, live = null) {
   if (sound.reverse) sound = { ...mirror(sound), total: sound.in + sound.out }
   const end = sound.at + lengthOf(sound)
   if (!media?.audio || end <= from) return
-  if (sound.voice) { const input = context.createGain(); dress(context, input, output, sound.voice, live); output = input }
-  const tone = VOICES.find((v) => v.id === sound.voice)?.tone ?? 1
   const gain = context.createGain()
   const first = Math.max(from, sound.at)
   if (sound.dips?.length) {
@@ -244,8 +209,8 @@ export async function scheduleSound(context, output, media, sound, origin, from 
   const pace = async (at) => { while (live && !live.stopped && origin + at > context.currentTime + AHEAD) await wait(100) }
 
   const start = sourceFrom(sound, first - sound.at)
-  const steady = tone === 1 && !sound.curve && (sound.speed ?? 1) === 1
-  if (steady || (sound.pitch && tone === 1)) {
+  const steady = !sound.curve && (sound.speed ?? 1) === 1
+  if (steady || sound.pitch) {
     for await (const chunk of source(media.audio, sound, start)) {
       if (live?.stopped) return
       const skip = Math.max(0, start - chunk.at)
@@ -257,14 +222,11 @@ export async function scheduleSound(context, output, media, sound, origin, from 
     }
     return
   }
-  // Para cambiar el tono se alarga `tone` veces y luego suena ese tanto más deprisa.
-  const long = tone === 1 ? sound : { ...sound, curve: sound.curve?.map(([s, v]) => [s, v / tone]), speed: sound.curve ? undefined : (sound.speed ?? 1) / tone }
-  for await (const chunk of gather(stretch(source(media.audio, sound, Math.max(0, start - 0.05)), long, (first - sound.at) * tone))) {
+  for await (const chunk of gather(stretch(source(media.audio, sound, Math.max(0, start - 0.05)), sound, first - sound.at))) {
     if (live?.stopped) return
-    const at = chunk.offset / tone
-    const length = Math.min(chunk.data[0].length / chunk.rate, (end - sound.at - at) * tone)
-    if (length > 0) play(chunk, sound.at + at, 0, length, tone)
-    await pace(sound.at + at)
+    const length = Math.min(chunk.data[0].length / chunk.rate, end - sound.at - chunk.offset)
+    if (length > 0) play(chunk, sound.at + chunk.offset, 0, length, 1)
+    await pace(sound.at + chunk.offset)
   }
 }
 

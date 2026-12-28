@@ -2,8 +2,7 @@
 import { CanvasSink } from 'mediabunny'
 import { useSyncExternalStore } from 'react'
 import { pause } from './background'
-import { full, pathsOf, writePaths } from './library'
-import { cameraOf, flowBetween, pyramid } from './motion'
+import { full, pathsOf, preview, proxyReady, wholeCopy, writePaths } from './library'
 
 /** `smooth`: segundos en que se reparte el movimiento. `most`: lo máximo que se amplía. */
 export const LEVELS = [
@@ -26,32 +25,44 @@ const rangeOf = (clip) => known.get(clip.media)?.find((r) => r.from <= clip.in +
 const wants = (project) => [...project.clips, ...project.overlays].filter((c) => c.stable && !c.hold && project.media[c.media]?.kind === 'video')
 
 async function measure(id, from, to, signal) {
-  const source = await full(id, 'video')
+  if (!signal) await proxyReady(id, () => exporting > 0) // primero el proxy: los dos a la vez se estorban
+  const light = await wholeCopy(id)
+  const source = light ? await preview(id, 'video') : await full(id, 'video')
   if (!source?.video) throw new Error('El vídeo no está en este ordenador.')
+  const worker = new Worker(new URL('./motion.worker.js', import.meta.url), { type: 'module' })
   try {
     const { video } = source
     const height = Math.max(64, Math.round((WIDTH * video.displayHeight) / video.displayWidth / 8) * 8)
     const context = new OffscreenCanvas(WIDTH, height).getContext('2d', { alpha: false, willReadFrequently: true })
     const [t, x, y, a] = [[], [], [], []]
-    let before = null
-    for await (const { canvas, timestamp } of new CanvasSink(video, { width: WIDTH, height, fit: 'fill', poolSize: 1 }).canvases(Math.max(0, from), to)) {
-      if (signal?.aborted) throw new DOMException('', 'AbortError')
-      context.drawImage(canvas, 0, 0)
-      const now = pyramid(context.getImageData(0, 0, WIDTH, height).data, WIDTH, height)
-      const flow = before && flowBetween(before, now, 2)
-      // Un cambio de plano no es movimiento de cámara.
-      const step = flow && flow.error < 0.12 ? cameraOf(flow, before[0]) : { x: 0, y: 0, angle: 0 }
-      t.push(timestamp)
+    const waiting = [] // fotogramas enviados que aún no han vuelto
+    let failed = null
+    worker.onerror = (e) => { failed = new Error(e.message || 'No se ha podido medir el movimiento.'); waiting.splice(0).forEach((done) => done()) }
+    worker.onmessage = ({ data: step }) => {
       x.push((x.at(-1) ?? 0) + step.x)
       y.push((y.at(-1) ?? 0) + step.y)
       a.push((a.at(-1) ?? 0) + step.angle)
-      before = now
+      waiting.shift()?.()
+    }
+    const sent = []
+    for await (const { canvas, timestamp } of new CanvasSink(video, { width: WIDTH, height, fit: 'fill', poolSize: 1 }).canvases(Math.max(0, from), to)) {
+      if (signal?.aborted) throw new DOMException('', 'AbortError')
+      context.drawImage(canvas, 0, 0)
+      const { buffer } = context.getImageData(0, 0, WIDTH, height).data
+      t.push(timestamp)
+      sent.push(new Promise((done) => waiting.push(done)))
+      worker.postMessage({ rgba: buffer, width: WIDTH, height }, [buffer])
+      if (sent.length > 3) await sent.shift()
+      if (failed) throw failed
       if (t.length % 5 === 0) { tell(id, Math.min(1, (timestamp - from) / (to - from))); await pause(() => exporting > 0); await new Promise((r) => setTimeout(r)) }
     }
+    await Promise.all(sent)
+    if (failed) throw failed
     if (t.length < 2) throw new Error('No se ha podido leer el vídeo.')
     return { from: from <= 0 ? -1 : from, to, t: Float64Array.from(t), x: Float32Array.from(x), y: Float32Array.from(y), a: Float32Array.from(a) }
   } finally {
-    source.input.dispose()
+    worker.terminate()
+    if (!light) source.input.dispose()
   }
 }
 

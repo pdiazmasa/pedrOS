@@ -246,3 +246,20 @@ html:has(dialog[open]) {
 @media (prefers-reduced-motion: reduce) {
   .animate-appear, .animate-beat { animation: none }
 }
+
+/* Barra de los ajustes del editor: fina, con el tramo cambiado en color y una marca en el valor sin tocar. */
+.bar { --h: 3px; appearance: none; display: block; width: 100%; height: 18px; background: transparent; cursor: pointer; outline: none; }
+.bar::-webkit-slider-runnable-track {
+  height: var(--h); border-radius: 9px;
+  background:
+    linear-gradient(hsl(var(--foreground) / .55), hsl(var(--foreground) / .55)) calc(var(--zero) * 100%) 50% / calc(var(--mark) * 2px) 100% no-repeat,
+    linear-gradient(to right, transparent calc(7px + var(--from) * (100% - 14px)), hsl(var(--link)) calc(7px + var(--from) * (100% - 14px)), hsl(var(--link)) calc(7px + var(--to) * (100% - 14px)), transparent calc(7px + var(--to) * (100% - 14px))),
+    hsl(var(--foreground) / .16);
+}
+.bar::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: calc((var(--h) - 14px) / 2); border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .35), 0 1px 3px rgb(0 0 0 / .45); transition: transform .12s; }
+.bar:hover::-webkit-slider-thumb { transform: scale(1.12); }
+.bar:active::-webkit-slider-thumb { transform: scale(1.22); }
+.bar:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px hsl(var(--link) / .55); }
+.bar::-moz-range-track { height: 3px; border-radius: 9px; background: hsl(var(--foreground) / .16); }
+.bar::-moz-range-progress { height: 3px; border-radius: 9px; background: hsl(var(--link)); }
+.bar::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }

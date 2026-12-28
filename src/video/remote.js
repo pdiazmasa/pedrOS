@@ -9,15 +9,15 @@ import { loadCutout } from './cutout'
 import { disk } from './disk'
 import { EFFECTS } from './effects'
 import { LEVELS } from './steady'
-import { VOICES } from './sound'
+import { viewNow } from './view'
 import { keyTime } from './keys'
 import { normalizeGain } from './sound'
-import { importFiles, notesOf, PEAKS, picture, preview, waveform } from './library'
+import { full, importFiles, notesOf, PEAKS, picture, preview, statusOf, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
   addEffect, addMedia, addText, BLENDS, buildCaptions, CAPTIONS, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
-  placeCaptions, placeOf, splitAt, putTransition, remove, removeCaption, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, writeCaption,
+  placeCaptions, placeOf, splitAt, putTransition, remove, removeCaption, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, usedMedia, writeCaption,
 } from './model'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
@@ -75,7 +75,6 @@ Operaciones para «editar» (en orden):
   · con sonido (clips, capas de vídeo, audio): volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
   · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
   · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua), ease true (claves suaves). Textos: behind true (detrás de las personas del clip)
-  · con sonido: voice ${VOICES.map((v) => v.id).join('|')}
   · efectos: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
 - {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
@@ -204,6 +203,21 @@ export async function annotate(state) {
   const working = progress()
   return { ...state, archivos, ...(working && { analizando: working }) }
 }
+/** Cómo va este ordenador: gráfica, códec de cada vídeo y proxies. Sirve para saber por qué algo va lento. */
+export async function health(project) {
+  const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
+  const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  const videos = {}
+  for (const [id, m] of Object.entries(usedMedia(project))) {
+    if (m.kind !== 'video') continue
+    const source = await full(id, 'video').catch(() => null)
+    const config = await source?.video?.getDecoderConfig()
+    videos[m.name] = { codec: config?.codec ?? null, estado: statusOf(id) ?? null, ...(config && { por_grafica: (await VideoDecoder.isConfigSupported({ ...config, hardwareAcceleration: 'prefer-hardware' }).catch(() => null))?.supported ?? null }) }
+    source?.input.dispose()
+  }
+  return { programa: disk?.version ?? null, grafica: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null, vista: viewNow(), videos }
+}
+
 /** Operaciones que miran archivos y no tocan el montaje. */
 export const isStudy = (o) => o?.op === 'analizar' || o?.op === 'transcribir'
 export async function startStudy(operations, files) {
@@ -231,7 +245,6 @@ POSE.loop = shape({ type: one(...LOOPS.map((l) => l.id)), speed: number(0.2, 3) 
 POSE.ease = bool
 const SOUND = { volume: number(0, 2), speed: number(0.1, 10), pitch: bool, denoise: bool, fadeIn: number(0, 30), fade: number(0, 30), curve: (v) => Array.isArray(v) && v.length > 1 && v.length < 50 && v.every((c) => Array.isArray(c) && time(c[0]) && number(0.1, 10)(c[1])) }
 const PLACE = { ...POSE, flip: bool, turn: one(0, 90, 180, 270), color: COLOR, filter: FILTER, lut: shape({ id: (v) => typeof v === 'string', amount: number(0, 1) }, ['id']), chroma: shape({ color: hex, range: number(0.01, 0.5), soft: number(0.01, 0.4) }, ['color', 'range', 'soft']) }
-SOUND.voice = one(...VOICES.map((v) => v.id))
 SOUND.reverse = bool
 const side = number(0, 0.9)
 PLACE.crop = (v) => shape({ l: side, t: side, r: side, b: side }, ['l', 't', 'r', 'b'])(v) && v.l + v.r < 0.96 && v.t + v.b < 0.96

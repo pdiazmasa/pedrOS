@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { annotate, describe, guide, isStudy, operate, serve, sheet, startStudy } from './remote'
+import { annotate, describe, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { canTranscribe } from './speech'
 import { loadProjects } from './store'
 
@@ -17,7 +17,7 @@ export function useRemote({ id, project, name, files, edit, maker }) {
     if (!ready) return undefined
     const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
     return serve({
-      ver_montaje: async () => ({ ...(await annotate(see())), guia: guide() }),
+      ver_montaje: async () => ({ ...(await annotate(see())), equipo: await health(live.current.project), guia: guide() }),
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()
         if (!projects.some((p) => p.id === wanted)) throw new Error(`No existe. Proyectos: ${JSON.stringify(projects.map((p) => ({ id: p.id, nombre: p.name })))}`)

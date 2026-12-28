@@ -26,7 +26,7 @@ export function ColorLook({ item, set, endGroup, lut, luts, onLut, action }) {
       </Group>
       <Group title="Ajustes">
         {action}
-        {ADJUST.map(({ id, label, min = -1 }) => <Slider key={id} label={label} min={min} suffix="" value={item.color?.[id] ?? 0} onChange={(v) => set({ color: { ...item.color, [id]: v } }, `color-${id}`)} onEnd={endGroup} />)}
+        {ADJUST.map(({ id, label, min = -1 }) => <Slider key={id} label={label} min={min} rest={0} scale={100} suffix="" value={item.color?.[id] ?? 0} onChange={(v) => set({ color: { ...item.color, [id]: v } }, `color-${id}`)} onEnd={endGroup} />)}
       </Group>
     </>
   )

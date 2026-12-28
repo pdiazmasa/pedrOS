@@ -32,6 +32,12 @@ export async function pause(urgent = () => false) {
   while (holds && !urgent()) await sleep(80)
 }
 
+/** Para los proxies: hay que acabarlos cuanto antes. Solo paran al reproducir o exportar, y aflojan mientras tocas algo. */
+export async function steadily() {
+  while (holds) await sleep(80)
+  if (performance.now() - last < 250) await sleep(12)
+}
+
 /** Para las tareas largas: se llama a cada paso y espera a que no haya nada más importante. */
 export async function calm() {
   while (holds || waiting || performance.now() - last < CALM) await sleep(80)

@@ -28,7 +28,7 @@ export { lengthOf, speedOf } from './speed'
  * effects: [{ id, type, at, duration, amount?, speed?, color?, filter?, lut? }]   Efecto (effects.js) o capa de ajuste (`type: 'adjust'`) sobre todo lo de abajo.
  * background?: color del fondo.   Cualquier elemento puede llevar `group`: los del mismo grupo se eligen y se mueven juntos.
  * Otros ajustes de clips y capas: reverse?: true, crop?: { l, t, r, b } (partes que se quitan de cada lado), blend? (solo capas), loop?: { type, speed } (animate.js),
- *         ease?: true (claves suaves), voice? (sound.js). Textos: behind?: true (detrás de las personas).
+ *         ease?: true (claves suaves). Textos: behind?: true (detrás de las personas).
  * captions?: { style, size, y, highlight, items: [{ id, media, words: [{ w, in, out }] }] }
  *         Subtítulos. Los tiempos son del archivo original, no del montaje: al cortar o mover un clip, lo siguen.
  */
@@ -355,9 +355,9 @@ export function duplicate(project, id) {
 export function detachAudio(project, id) {
   const spot = layout(project).find((p) => p.clip.id === id)
   if (!spot || spot.clip.hold) return project
-  const { media, in: from, out, volume, speed, curve, pitch, gain, denoise, fade, fadeIn, keys, reverse, voice } = spot.clip
+  const { media, in: from, out, volume, speed, curve, pitch, gain, denoise, fade, fadeIn, keys, reverse } = spot.clip
   const { volume: heard, ...left } = keys ?? {}
-  const audio = { id: newId(), media, at: round(spot.start), in: from, out, volume: volume || 1, speed, curve, pitch, gain, denoise, fade, fadeIn, reverse, voice, keys: heard && { volume: heard } }
+  const audio = { id: newId(), media, at: round(spot.start), in: from, out, volume: volume || 1, speed, curve, pitch, gain, denoise, fade, fadeIn, reverse, keys: heard && { volume: heard } }
   return { ...update(project, id, { volume: 0, keys: Object.keys(left).length ? left : undefined }), audio: [...project.audio, audio] }
 }
 
@@ -452,7 +452,7 @@ export function setGroup(project, ids, on) {
 /* ── Copiar el aspecto de un elemento a otros ── */
 const LOOK = {
   picture: ['color', 'filter', 'lut', 'opacity', 'enter', 'exit', 'loop', 'flip', 'chroma', 'cutout', 'stable', 'smooth'],
-  sound: ['volume', 'gain', 'denoise', 'fadeIn', 'fade', 'voice'],
+  sound: ['volume', 'gain', 'denoise', 'fadeIn', 'fade'],
   texts: ['size', 'color', 'font', 'bold', 'italic', 'stroke', 'box', 'shadow', 'align', 'spacing', 'line', 'opacity', 'enter', 'exit', 'loop', 'behind'],
 }
 const looks = (list) => (list === 'texts' ? LOOK.texts : list === 'audio' ? LOOK.sound : list === 'effects' ? ['color', 'filter', 'lut', 'amount'] : [...LOOK.picture, ...LOOK.sound])
@@ -608,8 +608,8 @@ export function soundtrack(project) {
     else dips.push({ at, end: until })
   }
   /** Con lo que hace falta para que suene: lo del elemento, más dónde empieza y los fundidos. */
-  const sound = ({ media, in: from, out, volume = 1, speed, curve, pitch, gain, denoise, keys, reverse, voice, fadeIn = 0, fade = 0 }, at, extra) => {
-    const base = { media, at, in: from, out, volume, speed, curve, pitch, gain, denoise, reverse, voice, keys: keys?.volume && { volume: keys.volume } }
+  const sound = ({ media, in: from, out, volume = 1, speed, curve, pitch, gain, denoise, keys, reverse, fadeIn = 0, fade = 0 }, at, extra) => {
+    const base = { media, at, in: from, out, volume, speed, curve, pitch, gain, denoise, reverse, keys: keys?.volume && { volume: keys.volume } }
     if (at + lengthOf(base) > end) base[reverse ? 'in' : 'out'] = sourceFrom({ ...base }, end - at)
     const half = lengthOf({ ...base }) / 2
     return { ...base, fadeIn: Math.min(fadeIn, half), fadeOut: Math.min(fade, half), ...extra }

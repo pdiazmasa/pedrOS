@@ -8,7 +8,7 @@ import { disk } from './disk'
 import ExportSheet from './ExportSheet'
 import Inspector from './Inspector'
 import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
-import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
+import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
   addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, placeCaptions, removeAll, setGroup, setTransition, split, swapMedia, toggleMarker, update, usedMedia, withGroups,
@@ -17,7 +17,7 @@ import { exportStill } from './exporter'
 import { Player } from './player'
 import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
-import { Color } from './controls'
+import { Color, Toggle } from './controls'
 import Brush from './Brush'
 import Handles from './Handles'
 import { renameProject, useProject } from './store'
@@ -26,6 +26,7 @@ import { useCaptions } from './useCaptions'
 import { useRemote } from './useRemote'
 import { createClock, useTime } from './useTime'
 import { useWorkspace } from './useWorkspace'
+import { QUALITIES, setView, useView, viewSize } from './view'
 import Workspace from './Workspace'
 
 const MAX_ZOOM = 400 // px por segundo
@@ -92,6 +93,16 @@ export default function Editor() {
   }, [])
 
   useEffect(() => { if (project) player.current?.setProject(project) }, [project, ready])
+  // Calidad de la vista previa y proxies.
+  const view = useView()
+  useEffect(() => {
+    const now = player.current
+    if (!now) return
+    now.auto = view.quality === 'auto'
+    now.resize(viewSize())
+    now.cache.clear()
+    if (now.project && !now.playing) now.seek(now.time)
+  }, [view, ready])
   const mediaKey = project && Object.keys(project.media).join()
   const usedKey = project && Object.keys(usedMedia(project)).join()
   useEffect(() => { if (project) prepare(usedMedia(project)).catch((e) => console.error('Copias:', e)) }, [usedKey, files]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -358,7 +369,7 @@ export default function Editor() {
 
   const missing = project ? [...new Set([...Object.keys(project.media).filter((m) => statusOf(m)?.missing), ...needed])].filter((m) => usedMedia(project)[m]) : []
   const locked = missing.some((m) => statusOf(m)?.locked)
-  const copying = project ? Object.keys(project.media).map(statusOf).filter((s) => s?.progress !== undefined) : []
+  const proxies = proxiesOf(project?.media ?? {})
 
   /** Pulsar en el visor elige lo que hay debajo. */
   function grab(event) {
@@ -401,6 +412,7 @@ export default function Editor() {
           folder={folder}
           canFolder={Boolean(disk)}
           used={used}
+          proxyOf={(key) => { const s = statusOf(key); return s?.ready === 'copy' ? 1 : s?.progress }}
           busy={busy}
           onFolder={chooseFolder}
           onPick={importFrom}
@@ -433,6 +445,7 @@ export default function Editor() {
               {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}
             </button>
             <span className="flex items-center justify-end gap-1">
+              <select aria-label="Calidad de visualización" title="Calidad de la vista previa. El vídeo exportado no cambia." value={view.quality} onChange={(e) => setView({ quality: e.target.value })} className="h-7 rounded border border-border bg-surface px-1 text-xs">{QUALITIES.map(([quality, label]) => <option key={quality} value={quality}>{label}{quality === 'auto' ? '' : ` · ${quality}p`}</option>)}</select>
               <select aria-label="Formato" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className="h-7 rounded border border-border bg-surface px-1 text-xs">{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>
               <Icon icon={Camera} label="Guardar fotograma" title="Guardar este fotograma como foto" disabled={!duration || busy} onClick={snap} />
               <Icon icon={Expand} label="Pantalla completa" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : viewer.current.requestFullscreen())} />
@@ -462,6 +475,7 @@ export default function Editor() {
                 ['Imágenes/s', <select key="i" aria-label="Imágenes por segundo" value={project.fps ?? 30} onChange={(e) => edit((p) => ({ ...p, fps: Number(e.target.value) }))} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, project.fps ?? 30])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select>],
                 ['Fondo', <Color key="b" label="Color del fondo" value={project.background ?? '#000000'} onChange={(background) => edit((p) => ({ ...p, background }), 'background')} onEnd={endGroup} />],
                 ...(disk ? [['Carpeta', <button key="c" type="button" title={folder ?? undefined} onClick={chooseFolder} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir carpeta'}</button>]] : []),
+                ['Proxies', <Toggle key="p" label={proxies.total ? `${proxies.done} de ${proxies.total} listos` : 'Al añadir vídeos en 4K'} checked={view.proxy} onChange={(proxy) => setView({ proxy })} />],
                 ['Duración', <span key="d" className="tabular-nums">{minutes(duration)}</span>],
               ].map(([label, control]) => <div key={label} className="flex min-h-8 items-center gap-2"><span className="w-20 shrink-0 text-muted-foreground">{label}</span><span className="min-w-0 flex-1">{control}</span></div>)}
             </div>
@@ -493,7 +507,7 @@ export default function Editor() {
           <Icon icon={FoldHorizontal} label="Juntar los clips" title="Quitar los huecos del vídeo base" disabled={!project.clips.length} onClick={() => edit(closeGaps)} />
           <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
-            {said ? <span className="text-foreground">Claude: {said}</span> : busy ? 'Abriendo…' : copying.length > 0 && `Copia ligera ${Math.round((copying[0].progress ?? 0) * 100)} %${copying.length > 1 ? ` · ${copying.length}` : ''}`}
+            {said ? <span className="text-foreground">Claude: {said}</span> : busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`}
           </span>
           <Icon icon={Magnet} label="Imán" title="Pegarse a cortes y marcadores" active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />

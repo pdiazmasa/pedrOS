@@ -10,17 +10,18 @@ import { loadCutout } from './cutout'
 import { drawFrame, widthOf } from './render'
 import { scheduleSound } from './sound'
 import { loadPaths } from './steady'
+import { viewSize } from './view'
 
 const AHEAD = 1 // s de antelación con que se abre el clip siguiente
 const QUEUE = 8 // fotogramas listos por clip
+const LATE = 0.35 // s de retraso a partir de los que se salta
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** `at`: segundo del original. `next`: el fotograma siguiente, si se sabe. */
 export const drawable = (canvas, at, next, media) => ({ at, next, media, width: canvas.width, height: canvas.height, image: canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
-const PREVIEW = 720 // lado corto de la vista previa
 /** Fotogramas ya reducidos al tamaño en que se ven: en 4K cada uno ocuparía 33 MB. */
-function sinkOf(video, poolSize, project, clip) {
-  const { width: W, height: H } = frameSize(project.format, PREVIEW)
+function sinkOf(video, poolSize, project, clip, short) {
+  const { width: W, height: H } = frameSize(project.format, short)
   const { width } = project.media[clip.media]
   const shown = widthOf(clip, project.media[clip.media], W, H)
   const wanted = Math.max(16, Math.round(Math.min(width, shown)))
@@ -28,7 +29,7 @@ function sinkOf(video, poolSize, project, clip) {
 }
 
 /** Fotogramas de un instante: { id del clip → imagen }. `layers`: clips y capas, colocados. `rough`: vale el fotograma clave más próximo, mucho más rápido. `cache`: fotogramas de la última vez, por si siguen valiendo. */
-export async function framesAt(project, layers, time, rough = false, cache = new Map()) {
+export async function framesAt(project, layers, time, rough = false, cache = new Map(), short = 720) {
   const frames = new Map()
   const old = new Map(cache)
   cache.clear()
@@ -44,7 +45,7 @@ export async function framesAt(project, layers, time, rough = false, cache = new
       if (!source?.video) continue
       let at = sourceAt(place, time)
       if (rough) at = (await new EncodedPacketSink(source.video).getKeyPacket(at, { metadataOnly: true }))?.timestamp ?? at
-      const sink = sinkOf(source.video, 1, project, place.clip)
+      const sink = sinkOf(source.video, 1, project, place.clip, short)
       const key = `${place.clip.media}|${Math.round(at * 1000)}`
       const known = old.get(key)
       // Mientras no haga falta más detalle, sirve el que ya está leído.
@@ -52,7 +53,7 @@ export async function framesAt(project, layers, time, rough = false, cache = new
       let frame = known && known.source === source && known.width >= sink.wanted && (known.both || !both) ? known : null
       if (!frame) {
         const read = []
-        if (both) for await (const one of sinkOf(source.video, 2, project, place.clip).canvases(at)) { read.push(one); if (read.length === 2) break }
+        if (both) for await (const one of sinkOf(source.video, 2, project, place.clip, short).canvases(at)) { read.push(one); if (read.length === 2) break }
         else read.push(await sink.getCanvas(at))
         frame = { source, width: sink.wanted, both, canvas: read[0]?.canvas, at: read[0]?.timestamp, next: read[1] && drawable(read[1].canvas, read[1].timestamp) }
       }
@@ -68,7 +69,8 @@ export async function framesAt(project, layers, time, rough = false, cache = new
 
 /** Lee un clip seguido y da el fotograma que toca en cada momento. */
 class Reader {
-  constructor(clip, from, project) {
+  constructor(clip, from, project, short) {
+    this.short = short
     this.project = project
     this.media = clip.media
     this.queue = []
@@ -87,21 +89,29 @@ class Reader {
     const source = await preview(clip.media, 'video')
     if (!source?.video || this.closed) return
     if (clip.hold) {
-      const frame = await sinkOf(source.video, 1, this.project, clip).getCanvas(clip.in)
+      const frame = await sinkOf(source.video, 1, this.project, clip, this.short).getCanvas(clip.in)
       if (frame) this.queue.push(frame)
       return
     }
     this.back = Boolean(clip.reverse)
-    const sink = sinkOf(source.video, QUEUE + 3, this.project, clip)
-    for await (const frame of this.back ? framesBackwards(source.video, sink.wanted, from, clip.in, this.project.media[clip.media].fps) : sink.canvases(from, clip.out)) {
-      if (this.closed) return
-      this.queue.push(frame)
-      this.onFrame?.()
-      if (this.queue.length >= QUEUE) await new Promise((resolve) => { this.wake = resolve })
+    const sink = sinkOf(source.video, QUEUE + 3, this.project, clip, this.short)
+    let start = from
+    while (start !== null) {
+      const at = start
+      start = null
+      for await (const frame of this.back ? framesBackwards(source.video, sink.wanted, at, clip.in, this.project.media[clip.media].fps) : sink.canvases(at, clip.out)) {
+        if (this.closed) return
+        // Si no da abasto, salta hasta donde va el sonido en vez de quedarse cada vez más atrás.
+        if (!this.back && this.wanted - frame.timestamp > LATE) { start = Math.min(this.wanted + 0.2, clip.out - 0.02); this.skips = (this.skips ?? 0) + 1; break }
+        this.queue.push(frame)
+        if (this.queue.length >= QUEUE) await new Promise((resolve) => { this.wake = resolve })
+      }
+      if (start !== null && start <= at) return
     }
   }
 
   at(time) {
+    this.wanted = time
     // Hacia atrás, el que toca es el primero que empieza antes de `time`.
     const due = () => (this.back ? this.current?.timestamp > time + 0.001 : this.queue[0].timestamp <= time + 0.001)
     while (this.queue.length && (!this.current || due())) this.current = this.queue.shift()
@@ -123,7 +133,7 @@ export class Player {
     this.playing = false
     this.readers = new Map()
     this.cache = new Map() // fotogramas del instante quieto
-    this.still = 0
+    this.short = viewSize()
   }
 
   setProject(project) {
@@ -135,10 +145,21 @@ export class Player {
     if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(project).then(() => { if (!this.playing) this.seek(this.time) }) }
     this.captions = placeCaptions(project, this.places)
     this.duration = durationOf(project)
-    const { width, height } = frameSize(project.format, PREVIEW)
+    const { width, height } = frameSize(project.format, this.short)
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height })
     if (this.playing) this.play(this.time)
     else this.seek(Math.min(this.time, this.duration))
+  }
+
+  /** Cambia la resolución de la vista previa. */
+  resize(short) {
+    this.short = short
+    if (!this.project) return
+    const size = frameSize(this.project.format, short)
+    if (this.canvas.width === size.width && this.canvas.height === size.height) return
+    Object.assign(this.canvas, size)
+    this.cache.clear()
+    if (!this.playing) this.seek(this.time)
   }
 
   draw(time, frames) { drawFrame(this.context, this.canvas.width, this.canvas.height, this.project, time, frames, this.places, this.captions) }
@@ -161,7 +182,7 @@ export class Player {
         this.again = false
         // Al final del todo se ve el último fotograma, no negro.
         const now = Math.min(this.time, Math.max(0, this.duration - 0.03))
-        const frames = await framesAt(this.project, this.layers, now, this.rough, this.cache)
+        const frames = await framesAt(this.project, this.layers, now, this.rough, this.cache, this.short)
         if (!this.again && !this.playing) {
           this.draw(now, frames)
           if (frames.size) this.drawn = true // ya hay algo que enseñar en la portada
@@ -198,8 +219,16 @@ export class Player {
       }
       lead().catch((e) => { if (!run.stopped) console.error('Sonido:', e) })
     }
+    let [count, since] = [0, performance.now()]
     const step = () => {
       if (run.stopped) return
+      // En automático, si no llega a las imágenes por segundo que tocan, baja la resolución hasta que pares.
+      if (++count === 40) {
+        const now = performance.now()
+        const fps = 40000 / (now - since)
+        if (this.auto && fps < Math.min(this.project.fps ?? 30, 60) * 0.7 && this.short > 360) this.resize(this.short > 540 ? 540 : 360)
+        ;[count, since] = [0, now]
+      }
       const time = Math.max(start, this.audio.currentTime - origin)
       if (time >= this.duration) {
         this.pause()
@@ -228,7 +257,7 @@ export class Player {
       const { clip, start, end } = place
       const near = time < end && time >= start - AHEAD
       const reader = this.readers.get(clip.id)
-      if (near && !reader) this.readers.set(clip.id, new Reader(clip, sourceAt(place, Math.max(time, start)), this.project))
+      if (near && !reader) this.readers.set(clip.id, new Reader(clip, sourceAt(place, Math.max(time, start)), this.project, this.short))
       else if (!near && reader) { reader.close(); this.readers.delete(clip.id) }
     }
   }
@@ -250,6 +279,7 @@ export class Player {
     this.release = null
     this.halt()
     this.onState(false)
+    if (this.auto && this.short !== viewSize()) this.resize(viewSize())
   }
 
   close() { this.closed = true; clearTimeout(this.settle); this.pause(); this.halt(); this.audio?.close() }
