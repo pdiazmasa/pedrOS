@@ -6,6 +6,9 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron')
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
+const os = require('node:os')
+const crypto = require('node:crypto')
+const { spawn } = require('node:child_process')
 
 const HOME = (!app.isPackaged && process.env.EDITATOR_URL) || 'https://pedroserp.vercel.app'
 const ORIGIN = new URL(HOME).origin
@@ -91,7 +94,102 @@ const cleanName = (name) => String(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '
 const exportsOpen = new Map()
 let counter = 0
 
+/* ── Voz a texto, en este ordenador (whisper.cpp) ── */
+const MODEL = {
+  name: 'ggml-large-v3-turbo-q5_0.bin',
+  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin',
+  sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
+}
+const engine = (file) => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'whisper', file)
+let listening = null // { control, child }
+const tell = (stage, progress) => window?.webContents.send('editator:transcribing', { stage, progress })
+
+/** Se descarga una vez (unos 570 MB) y se comprueba que ha llegado entero. */
+async function model(signal) {
+  const folder = path.join(app.getPath('userData'), 'modelos')
+  const file = path.join(folder, MODEL.name)
+  if (fs.existsSync(file)) return file
+  await fsp.mkdir(folder, { recursive: true })
+  tell('model', 0)
+  const response = await fetch(MODEL.url, { signal })
+  if (!response.ok) throw new Error('No se ha podido descargar el reconocedor de voz.')
+  const total = Number(response.headers.get('content-length')) || 574e6
+  const hash = crypto.createHash('sha256')
+  const temporary = `${file}.tmp`
+  const out = await fsp.open(temporary, 'w')
+  let done = 0
+  let shown = 0
+  try {
+    for await (const chunk of response.body) {
+      await out.write(chunk)
+      hash.update(chunk)
+      done += chunk.length
+      if (done - shown > total / 200) { shown = done; tell('model', Math.min(1, done / total)) }
+    }
+    await out.close()
+    if (hash.digest('hex') !== MODEL.sha256) throw new Error('El reconocedor de voz ha llegado incompleto. Inténtalo de nuevo.')
+    await fsp.rename(temporary, file)
+  } catch (error) {
+    await out.close().catch(() => {})
+    await fsp.rm(temporary, { force: true })
+    throw error
+  }
+  return file
+}
+
+/** `samples`: sonido mono a 16 kHz (Int16). Devuelve [{ w, in, out }], una entrada por palabra. */
+async function transcribe(samples, language) {
+  if (listening) throw new Error('Ya se están creando unos subtítulos.')
+  const control = new AbortController()
+  listening = { control, child: null }
+  const folder = await fsp.mkdtemp(path.join(os.tmpdir(), 'editator-'))
+  try {
+    const weights = await model(control.signal)
+    tell('speech', 0)
+    const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)
+    const head = Buffer.alloc(44)
+    head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16)
+    head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(16000, 24); head.writeUInt32LE(32000, 28)
+    head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40)
+    await fsp.writeFile(path.join(folder, 'voz.wav'), Buffer.concat([head, data]))
+    const threads = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+    const args = ['-m', weights, '-f', 'voz.wav', '-l', language === 'en' ? 'en' : 'es', '-t', String(threads), '-ml', '1', '-sow', '-sns', '-mc', '0', '-oj', '-of', 'voz', '-pp', '-np']
+    if (fs.existsSync(engine('vad.bin'))) args.push('--vad', '-vm', engine('vad.bin'))
+    await new Promise((resolve, reject) => {
+      const child = spawn(engine(process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli'), args, { cwd: folder, windowsHide: true })
+      listening.child = child
+      let log = ''
+      const read = (chunk) => {
+        log = (log + chunk).slice(-4000)
+        const last = [...String(chunk).matchAll(/progress\s*=\s*(\d+)%/g)].at(-1)
+        if (last) tell('speech', Number(last[1]) / 100)
+      }
+      child.stdout.on('data', read)
+      child.stderr.on('data', read)
+      child.on('error', reject)
+      child.on('close', (code) => {
+        if (control.signal.aborted) reject(new Error('Cancelado'))
+        else if (code) reject(new Error(`El reconocedor de voz ha fallado (${code}). ${log.trim().split('\n').at(-1) ?? ''}`))
+        else resolve()
+      })
+    })
+    const { transcription } = JSON.parse(await fsp.readFile(path.join(folder, 'voz.json'), 'utf8'))
+    return transcription.map(({ text, offsets }) => ({ w: text.trim(), in: offsets.from / 1000, out: offsets.to / 1000 })).filter((word) => word.w)
+  } catch (error) {
+    if (control.signal.aborted) throw new Error('Cancelado')
+    throw error
+  } finally {
+    listening = null
+    await fsp.rm(folder, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 const actions = {
+  async transcribe(_, samples, language) {
+    if (!(samples instanceof Int16Array) || !samples.length) throw new Error('No hay sonido.')
+    return transcribe(samples, language)
+  },
+  async stopTranscribing() { listening?.control.abort(); listening?.child?.kill() },
   async pickFolder(_, start) {
     const defaultPath = start && fs.existsSync(start) ? start : drive() ?? app.getPath('videos')
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Carpeta del proyecto', buttonLabel: 'Usar esta carpeta', defaultPath, properties: ['openDirectory', 'createDirectory'] })
@@ -243,4 +341,7 @@ app.whenReady().then(() => {
   createWindow()
 })
 app.on('window-all-closed', () => app.quit())
-app.on('before-quit', () => { for (const { temporary } of exportsOpen.values()) fs.rmSync(temporary, { force: true }) })
+app.on('before-quit', () => {
+  listening?.child?.kill()
+  for (const { temporary } of exportsOpen.values()) fs.rmSync(temporary, { force: true })
+})

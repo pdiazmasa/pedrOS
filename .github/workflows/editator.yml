@@ -1,4 +1,4 @@
-# Crea el instalador de Editator para Windows cuando cambia la carpeta desktop/.
+# Crea el instalador de Editator para Windows cuando cambia la carpeta desktop/, lo instala y lo prueba.
 name: Editator
 on:
   workflow_dispatch:
@@ -7,10 +7,12 @@ on:
     paths: ['desktop/**', '.github/workflows/editator.yml']
 permissions:
   contents: read
+env:
+  WHISPER: v1.9.5
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: desktop
@@ -19,10 +21,43 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/cache@v4
+        id: whisper
+        with:
+          path: desktop/whisper
+          key: whisper-${{ env.WHISPER }}-3
+      - name: Reconocedor de voz
+        if: steps.whisper.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone --depth 1 --branch $WHISPER https://github.com/ggml-org/whisper.cpp ../../whisper-src
+          cmake -S ../../whisper-src -B ../../whisper-build -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build ../../whisper-build --config Release --target whisper-cli -j 4
+          mkdir -p whisper
+          cp $(find ../../whisper-build -name whisper-cli.exe | head -1) whisper/
+          cp ../../whisper-src/LICENSE whisper/LICENSE.txt
+          curl -fL -o whisper/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
+          ls -la whisper
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: editator
           path: desktop/dist/*.exe
-          retention-days: 30
+          retention-days: 90
+      - name: Voz de prueba
+        shell: bash
+        run: |
+          pip install -q piper-tts playwright
+          python -m piper.download_voices es_ES-davefx-medium
+          echo "Hola, somos Conca Films. Hoy grabamos la fiesta de San Mateo en Cuenca. La música empieza a las diez y media, y después viene el pregón." | python -m piper -m es_ES-davefx-medium -f larga.wav
+          ffmpeg -v error -y -i larga.wav -ar 16000 -ac 1 -c:a pcm_s16le voz.wav
+      - name: Instalar y probar
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath "dist/Instalar Editator.exe" -ArgumentList "/S"
+          Start-Sleep 5
+          Get-Process Editator -ErrorAction SilentlyContinue | Stop-Process -Force
+          $env:PYTHONIOENCODING = "utf-8"
+          python prueba.py
+          exit $LASTEXITCODE

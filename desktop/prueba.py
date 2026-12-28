@@ -1,0 +1,53 @@
+"""Prueba en Windows el programa ya instalado: que abre, que lee y guarda en una carpeta y que transcribe."""
+import json, os, shutil, subprocess, sys, time, wave
+from playwright.sync_api import sync_playwright
+
+app = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'editator', 'Editator.exe')
+print('instalado', os.path.exists(app))
+folder = os.path.join(os.environ['TEMP'], 'Prueba ñandú')
+shutil.rmtree(folder, ignore_errors=True)
+os.makedirs(folder)
+shutil.copy('voz.wav', os.path.join(folder, 'voz.wav'))
+data = os.path.join(os.environ['APPDATA'], 'Editator')
+os.makedirs(data, exist_ok=True)
+json.dump([folder], open(os.path.join(data, 'permitido.json'), 'w', encoding='utf8'))
+process = subprocess.Popen([app, '--remote-debugging-port=9333'])
+with sync_playwright() as p:
+    for _ in range(60):
+        try:
+            browser = p.chromium.connect_over_cdp('http://127.0.0.1:9333')
+            page = browser.contexts[0].pages[0]
+            break
+        except Exception:
+            time.sleep(1)
+    page.wait_for_function('() => document.body.innerText.length > 10', timeout=60000)
+    print('página', page.url, '|', page.locator('body').inner_text()[:80].replace('\n', ' · '), '| versión', page.evaluate('editator.version'))
+    listed = page.evaluate('f => editator.list(f)', folder)
+    print('carpeta', [x['name'] for x in listed])
+    print('lectura', page.evaluate('async f => [...(await editator.read(f, 0, 4))]', listed[0]['path']))
+    print('proyecto', page.evaluate("f => editator.saveProject(f, 'Mi año: 1/2', { id: 'x', data: {} })", folder), page.evaluate("f => editator.findProject(f, 'x')", folder))
+    try:
+        page.evaluate("editator.list('C:\\\\Windows')")
+        sys.exit('ERROR: lee carpetas sin permiso')
+    except Exception as e:
+        print('sin permiso', str(e)[-60:])
+    with wave.open('voz.wav') as w:
+        assert w.getframerate() == 16000 and w.getnchannels() == 1
+        seconds = w.getnframes() / 16000
+        samples = list(memoryview(w.readframes(w.getnframes())).cast('h'))
+    start = time.time()
+    words = page.evaluate("""async ([s, l]) => {
+      const seen = []
+      const off = editator.onTranscribing(v => seen.push(v))
+      const words = await editator.transcribe(new Int16Array(s), l)
+      off()
+      return { words, seen: [seen.length, seen[0], seen.at(-1)] }
+    }""", [samples, 'es'])
+    print('transcripción', round(time.time() - start, 1), 's para', round(seconds, 1), 's (con la descarga)', words['seen'])
+    print(' '.join(f"{w['w']}[{w['in']:.2f}-{w['out']:.2f}]" for w in words['words']))
+    start = time.time()
+    page.evaluate("s => editator.transcribe(new Int16Array(s), 'es')", samples)
+    print('segunda vez', round(time.time() - start, 1), 's')
+    assert len(words['words']) > 10
+process.terminate()
+print('ok')
