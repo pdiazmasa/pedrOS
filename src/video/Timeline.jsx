@@ -60,7 +60,7 @@ function rows(items) {
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Timeline({ project, time, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
+export default function Timeline({ project, captions, onCaption, time, playing, px, selected, onSelect, onSeek, onDropMedia, edit, endGroup }) {
   const scroller = useRef(null)
   const drag = useRef(null)
   const [moving, setMoving] = useState(null) // clip que se está recolocando: { id, dx }
@@ -184,7 +184,8 @@ export default function Timeline({ project, time, playing, px, selected, onSelec
 
   const textRows = Math.max(0, ...texts.map((t) => t.row + 1))
   const audioRows = Math.max(0, ...audio.map((a) => a.row + 1))
-  const topClips = 28 + textRows * HEIGHT.texts
+  const topTexts = 28 + (captions.length ? 26 : 0)
+  const topClips = topTexts + textRows * HEIGHT.texts
   const topAudio = topClips + HEIGHT.clips
   const step = [1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 56) ?? 600
 
@@ -205,7 +206,12 @@ export default function Timeline({ project, time, playing, px, selected, onSelec
         >
           {Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => <span key={i} className="absolute top-1.5 border-l border-border pl-1" style={{ left: PAD + i * step * px }}>{clock(i * step)}</span>)}
         </div>
-        {texts.map(({ item, row }) => block(item, 'texts', item.at, item.duration, 28 + row * HEIGHT.texts, `Texto: ${item.text}`, <span className="block truncate px-2">{item.text}</span>))}
+        {captions.map((c) => (
+          <button key={c.key} type="button" aria-label={`Subtítulo: ${c.words.map((w) => w.w).join(' ')}`} onClick={() => onCaption(c.at)} className="absolute top-7 h-[22px] touch-manipulation overflow-hidden truncate rounded bg-[#ff9f0a]/25 px-1 text-left text-[11px]" style={{ left: PAD + c.at * px, width: Math.max(3, (c.end - c.at) * px - 1) }}>
+            {c.words.map((w) => w.w).join(' ')}
+          </button>
+        ))}
+        {texts.map(({ item, row }) => block(item, 'texts', item.at, item.duration, topTexts + row * HEIGHT.texts, `Texto: ${item.text}`, <span className="block truncate px-2">{item.text}</span>))}
         {places.map(({ clip, start, end, overlap }) => {
           const info = project.media[clip.media]
           return block(clip, 'clips', start, end - start, topClips, `Clip: ${info.name}`, (

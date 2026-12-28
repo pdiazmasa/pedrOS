@@ -4,11 +4,12 @@ import { ChevronLeft, Film, Music, Pause, Play, Redo2, Scissors, Trash2, Type, U
 import { ErrorNote, LoadError, PRIMARY, SECONDARY, Segmented } from '../components/ui'
 import { disk } from './disk'
 import { ACCEPT, canPick, folderOf, importFiles, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, unlock } from './library'
-import { addMedia, addText, clamp, durationOf, find, FORMATS, importMedia, layout, remove, setTransition, split, update, usedMedia } from './model'
+import { addMedia, addText, clamp, durationOf, find, FORMATS, importMedia, layout, placeCaptions, remove, setTransition, split, update, usedMedia } from './model'
 import { Player } from './player'
 import { loadFonts, placeClip } from './render'
 import { renameProject, useProject } from './store'
 import ExportSheet from './ExportSheet'
+import CaptionsPanel from './CaptionsPanel'
 import Inspector from './Inspector'
 import MediaPanel from './MediaPanel'
 import Timeline from './Timeline'
@@ -37,6 +38,7 @@ export default function Editor() {
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const [needed, setNeeded] = useState([]) // originales que hacen falta para exportar
+  const [tab, setTab] = useState('video') // pestaña del panel izquierdo
   const [folder, setFolder] = useState(null) // carpeta del proyecto (solo en el programa)
   const [files, setFiles] = useState([]) // lo que hay en esa carpeta
   const [others, setOthers] = useState([]) // importado de otros sitios
@@ -245,6 +247,8 @@ export default function Editor() {
   }
   const drop = () => { drag.current = null; endGroup() }
 
+  const captions = useMemo(() => (project ? placeCaptions(project) : []), [project])
+  const caption = captions.findLast((c) => time >= c.at && time < c.end)?.id
   const ratio = useMemo(() => (project ? FORMATS[project.format] : [9, 16]), [project])
   const under = project && layout(project).some((p) => time > p.start && time < p.end)
 
@@ -282,7 +286,11 @@ export default function Editor() {
                   onAdd={(item) => add([{ file: item.file }])}
                   onText={(style) => { const [next, textId] = addText(project, time, style); edit(() => next); setSelected(textId) }}
                   onTransition={(type) => edit((p) => setTransition(p, type, time, selected))}
-                />
+                  tab={tab}
+                  onTab={setTab}
+                >
+                  <CaptionsPanel project={project} placed={captions} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} />
+                </MediaPanel>
               </div>
               <div className="flex min-h-0 flex-col">
                 <div className="flex h-[46vh] items-center justify-center [container-type:size] lg:h-auto lg:min-h-0 lg:flex-1">
@@ -327,7 +335,7 @@ export default function Editor() {
               <button type="button" aria-label="Alejar" onClick={() => zoom(1 / 1.5)} className={TOOL}><ZoomOut className="h-5 w-5" /></button>
               <button type="button" aria-label="Acercar" onClick={() => zoom(1.5)} className={TOOL}><ZoomIn className="h-5 w-5" /></button>
             </div>
-            <Timeline project={project} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} />
+            <Timeline project={project} captions={captions} onCaption={(at) => { setTab('captions'); setSelected(null); seek(at + 0.01) }} time={time} playing={playing} px={scale} selected={selected} onSelect={setSelected} onSeek={seek} onDropMedia={(mediaId, at, index) => { const item = [...files, ...others].find((f) => f.id === mediaId); if (item) add([{ file: item.file }], { time: at, index }) }} edit={edit} endGroup={endGroup} />
           </>
         )}
       </div>

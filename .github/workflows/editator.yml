@@ -48,10 +48,13 @@ jobs:
       - name: Voz de prueba
         shell: bash
         run: |
-          pip install -q piper-tts playwright
+          pip install -q piper-tts playwright numpy
           python -m piper.download_voices es_ES-davefx-medium
           echo "Hola, somos Conca Films. Hoy grabamos la fiesta de San Mateo en Cuenca. La música empieza a las diez y media, y después viene el pregón." | python -m piper -m es_ES-davefx-medium -f larga.wav
-          ffmpeg -v error -y -i larga.wav -ar 16000 -ac 1 -c:a pcm_s16le voz.wav
+          python -c "
+          import wave, numpy as np
+          r = wave.open('larga.wav'); a = np.frombuffer(r.readframes(r.getnframes()), np.int16); n = int(len(a) * 16000 / r.getframerate())
+          w = wave.open('voz.wav', 'wb'); w.setparams((1, 2, 16000, 0, 'NONE', '')); w.writeframes(np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.int16).tobytes()); w.close()"
       - name: Instalar y probar
         shell: pwsh
         run: |

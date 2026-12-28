@@ -1,7 +1,7 @@
 /** Reproduce el montaje: el sonido marca el tiempo y la imagen lo sigue. */
 import { AudioBufferSink, CanvasSink } from 'mediabunny'
 import { preview } from './library'
-import { durationOf, frameSize, layout, soundtrack } from './model'
+import { durationOf, frameSize, layout, placeCaptions, soundtrack } from './model'
 import { drawFrame } from './render'
 
 const AHEAD = 1 // s de antelación con que se abre el clip siguiente
@@ -89,6 +89,7 @@ export class Player {
   setProject(project) {
     this.project = project
     this.places = layout(project)
+    this.captions = placeCaptions(project, this.places)
     this.duration = durationOf(project)
     const { width, height } = frameSize(project.format, 720)
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height })
@@ -96,7 +97,7 @@ export class Player {
     else this.seek(Math.min(this.time, this.duration))
   }
 
-  draw(time, frames) { drawFrame(this.context, this.canvas.width, this.canvas.height, this.project, time, frames, this.places) }
+  draw(time, frames) { drawFrame(this.context, this.canvas.width, this.canvas.height, this.project, time, frames, this.places, this.captions) }
 
   /** Instante quieto. Si se piden muchos seguidos, solo se dibuja el último. */
   async seek(time) {

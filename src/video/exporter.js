@@ -2,7 +2,7 @@
 import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full } from './library'
 import { ensureAac, pickEncoder } from './media'
-import { durationOf, frameSize, layout, soundtrack, usedMedia } from './model'
+import { durationOf, frameSize, layout, placeCaptions, soundtrack, usedMedia } from './model'
 import { scheduleSound } from './player'
 import { drawFrame, loadFonts } from './render'
 
@@ -14,6 +14,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
   const duration = durationOf(project)
   const total = Math.max(1, Math.round(duration * fps))
   const places = layout(project)
+  const captions = placeCaptions(project, places)
   const bitrate = Math.round(width * height * fps * 0.15)
   const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 
@@ -74,7 +75,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
         }
       }
       const frames = new Map([...samples].map(([id, sample]) => [id, { width: sample.displayWidth, height: sample.displayHeight, draw: (ctx, ...box) => sample.draw(ctx, ...box) }]))
-      drawFrame(context, width, height, project, time, frames, places)
+      drawFrame(context, width, height, project, time, frames, places, captions)
       await video.add(time, 1 / fps)
       if (i % 10 === 0) onProgress(i / total)
     }

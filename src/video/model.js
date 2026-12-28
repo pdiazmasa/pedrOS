@@ -10,6 +10,8 @@
  *         `x`/`y`: encuadre de -1 a 1 dentro de lo que sobra.
  * audio:  [{ id, media, at, in, out, volume, fade }]   `at`: segundo del montaje en que empieza. `fade`: segundos de fundido al final.
  * texts:  [{ id, text, at, duration, x, y, size, style: 'outline' | 'box' | 'plain' }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
+ * captions?: { style, size, y, highlight, items: [{ id, media, words: [{ w, in, out }] }] }
+ *         Subtítulos. Los tiempos son del archivo original, no del montaje: al cortar o mover un clip, lo siguen.
  */
 export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] }
 export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'slide', label: 'Deslizar' }, { id: 'zoom', label: 'Zoom' }]
@@ -149,6 +151,75 @@ export function setTransition(project, type, time, id) {
   if (!cuts.length) return project
   const chosen = cuts.find((c) => c.clip.id === id) ?? cuts.reduce((a, b) => (Math.abs(b.start - time) < Math.abs(a.start - time) ? b : a))
   return update(project, chosen.clip.id, { transition: { type, duration: chosen.clip.transition?.duration ?? TRANSITION } })
+}
+
+/* ── Subtítulos ── */
+export const CAPTIONS = { style: 'outline', size: 0.065, y: 0.8, highlight: false, items: [] }
+const HOLD = 0.4 // s que aguanta en pantalla tras la última palabra
+const PAUSE = 0.7 // un silencio así empieza otro subtítulo
+
+/** Subtítulos en su sitio del montaje: [{ id, key, at, end, words: [{ w, at, end }] }]. */
+export function placeCaptions(project, places = layout(project)) {
+  const list = []
+  for (const { clip, start } of places) {
+    for (const item of project.captions?.items ?? []) {
+      if (item.media !== clip.media) continue
+      const words = item.words
+        .filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out)
+        .map((w) => ({ w: w.w, at: start + Math.max(w.in, clip.in) - clip.in, end: start + Math.min(w.out, clip.out) - clip.in }))
+      if (words.length) list.push({ id: item.id, key: `${clip.id}-${item.id}`, at: words[0].at, end: words.at(-1).end, words })
+    }
+  }
+  list.sort((a, b) => a.at - b.at)
+  return list.map((c, i) => ({ ...c, end: Math.max(c.at + 0.1, Math.min(c.end + HOLD, list[i + 1]?.at ?? Infinity)) }))
+}
+
+/** `words`: palabras con tiempos del montaje. Las reparte en subtítulos cortos. */
+export function buildCaptions(project, words) {
+  const places = layout(project)
+  const [w, h] = FORMATS[project.format]
+  const limit = w < h ? 26 : 42
+  const items = []
+  let last = null // { place, end, length }
+  for (const { w: text, in: from, out: to } of words) {
+    const place = places.findLast((p) => (from + to) / 2 >= p.start && (from + to) / 2 < p.end)
+    if (!place) continue
+    const shift = place.clip.in - place.start
+    const word = { w: text, in: round(from + shift), out: round(Math.max(to, from + 0.05) + shift) }
+    const follows = last && last.place === place && from - last.end < PAUSE && last.length + text.length < limit && !/[.?!…]$/.test(items.at(-1).words.at(-1).w)
+    if (follows) {
+      items.at(-1).words.push(word)
+      last = { place, end: to, length: last.length + text.length + 1 }
+    } else {
+      items.push({ id: newId(), media: place.clip.media, words: [word] })
+      last = { place, end: to, length: text.length }
+    }
+  }
+  return { ...project, captions: { ...CAPTIONS, ...project.captions, items } }
+}
+
+export const captionText = (item) => item.words.map((w) => w.w).join(' ')
+export const styleCaptions = (project, values) => ({ ...project, captions: { ...project.captions, ...values } })
+export const removeCaption = (project, id) => styleCaptions(project, { items: project.captions.items.filter((i) => i.id !== id) })
+/** Corrige un subtítulo. Con las mismas palabras conserva sus tiempos; si no, las reparte por longitud. */
+export function writeCaption(project, id, text) {
+  const parts = text.trim().split(/\s+/).filter(Boolean)
+  if (!parts.length) return removeCaption(project, id)
+  return styleCaptions(project, {
+    items: project.captions.items.map((item) => {
+      if (item.id !== id) return item
+      if (parts.length === item.words.length) return { ...item, words: item.words.map((word, i) => ({ ...word, w: parts[i] })) }
+      const from = item.words[0].in
+      const total = parts.reduce((sum, p) => sum + p.length, 0)
+      let at = from
+      const words = parts.map((part) => {
+        const start = at
+        at += ((item.words.at(-1).out - from) * part.length) / total
+        return { w: part, in: round(start), out: round(at) }
+      })
+      return { ...item, words }
+    }),
+  })
 }
 
 /** Todo lo que suena, en segundos del montaje: { media, at, in, out, volume, fadeIn, fadeOut }. */

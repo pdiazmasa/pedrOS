@@ -4,7 +4,7 @@ import { PRIMARY, QUIET, SECONDARY } from '../components/ui'
 import { card } from './library'
 import { TRANSITIONS } from './model'
 
-const TABS = [{ id: 'video', label: 'Medios' }, { id: 'audio', label: 'Audio' }, { id: 'text', label: 'Texto' }, { id: 'transition', label: 'Transiciones' }]
+const TABS = [{ id: 'video', label: 'Medios' }, { id: 'audio', label: 'Audio' }, { id: 'text', label: 'Texto' }, { id: 'transition', label: 'Transición' }, { id: 'captions', label: 'Subtítulos' }]
 const TEXTS = [
   { id: 'outline', label: 'Borde', className: '[text-shadow:0_0_3px_#000,0_0_3px_#000,0_0_3px_#000]' },
   { id: 'box', label: 'Caja', className: 'rounded bg-black px-2' },
@@ -43,14 +43,13 @@ function Card({ item, used, disabled, onAdd }) {
 }
 
 /** Panel izquierdo del editor: lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ files, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition }) {
-  const [tab, setTab] = useState('video')
+export default function MediaPanel({ files, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, tab, onTab, children }) {
   const shown = files.filter((f) => f.kind === tab)
   return (
     <section aria-label="Medios" className="flex min-h-0 flex-col rounded-lg bg-surface">
-      <div role="tablist" className="flex shrink-0 gap-1 border-b border-border px-2">
+      <div role="tablist" className="flex shrink-0 justify-between border-b border-border px-1.5">
         {TABS.map(({ id, label }) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`-mb-px h-11 border-b-2 px-2 text-sm ${tab === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => onTab(id)} className={`-mb-px h-11 border-b-2 px-1.5 text-sm ${tab === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -68,6 +67,7 @@ export default function MediaPanel({ files, folder, canFolder, used, busy, onFol
             {TEXTS.map(({ id, label, className }) => <button key={id} type="button" onClick={() => onText(id)} className="flex aspect-video items-center justify-center rounded-md bg-[#48484a] font-bold text-[#fff] hover:ring-2 hover:ring-primary"><span className={className}>{label}</span></button>)}
           </div>
         )}
+        {tab === 'captions' && children}
         {tab === 'transition' && (
           <>
             <div className="grid grid-cols-2 gap-2">

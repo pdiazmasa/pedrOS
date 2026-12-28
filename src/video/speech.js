@@ -1,0 +1,36 @@
+/** Subtítulos automáticos: junta la voz de los clips y se la pasa al reconocedor del programa. */
+import { disk } from './disk'
+import { preview } from './library'
+import { durationOf, soundtrack } from './model'
+import { scheduleSound } from './player'
+
+const RATE = 16000
+export const canTranscribe = () => (disk?.version ?? 0) >= 2
+
+/** Palabras con tiempos del montaje. La música y los efectos no cuentan. */
+export async function transcribe(project, language, onProgress) {
+  const context = new OfflineAudioContext(1, Math.max(RATE, Math.ceil(durationOf(project) * RATE)), RATE)
+  let voices = 0
+  for (const sound of soundtrack({ ...project, audio: [] })) {
+    const source = await preview(sound.media, 'video')
+    if (!source?.audio) continue
+    voices++
+    await scheduleSound(context, context.destination, source, { ...sound, volume: 1 }, 0)
+  }
+  if (!voices) throw new Error('Estos clips no tienen sonido.')
+  const data = (await context.startRendering()).getChannelData(0)
+  const samples = new Int16Array(data.length)
+  for (let i = 0; i < data.length; i++) samples[i] = Math.max(-1, Math.min(1, data[i])) * 32767
+  const off = disk.onTranscribing(onProgress)
+  try {
+    return await disk.transcribe(samples, language)
+  } catch (e) {
+    // Electron antepone el nombre de la llamada al mensaje.
+    const message = e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
+    if (message === 'Cancelado') throw new DOMException('', 'AbortError')
+    throw new Error(message)
+  } finally {
+    off()
+  }
+}
+export const stopTranscribing = () => disk.stopTranscribing()
