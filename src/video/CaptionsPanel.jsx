@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { DANGER, ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from '../components/ui'
+import { DANGER, ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { captionText, clearCaptions, removeCaption, styleCaptions, writeCaption } from './model'
 import { canTranscribe, stopTranscribing } from './speech'
 
@@ -20,18 +20,29 @@ function Line({ item, active, onSeek, onWrite, onRemove }) {
   )
 }
 
+/** Aspecto de todos los subtítulos. */
+export function CaptionStyle({ captions, edit, endGroup }) {
+  const slider = (label, key, min, max) => (
+    <label className="flex items-center gap-3 text-sm">
+      <span className="w-16 text-muted-foreground">{label}</span>
+      <input type="range" min={min} max={max} step="0.005" value={captions[key]} onChange={(e) => edit((p) => styleCaptions(p, { [key]: Number(e.target.value) }), `caption-${key}`)} onPointerUp={endGroup} onKeyUp={endGroup} className="h-8 min-w-0 flex-1 accent-primary" />
+    </label>
+  )
+  return (
+    <>
+      <Segmented label="Estilo" options={STYLES} value={captions.style} onChange={(style) => edit((p) => styleCaptions(p, { style }))} />
+      {slider('Tamaño', 'size', 0.03, 0.15)}
+      {slider('Altura', 'y', 0.05, 0.95)}
+      <label className="flex min-h-9 items-center justify-between text-sm">Resaltar palabra<input type="checkbox" checked={captions.highlight} onChange={(e) => edit((p) => styleCaptions(p, { highlight: e.target.checked }))} className="h-4 w-4 accent-primary" /></label>
+    </>
+  )
+}
+
 /** `maker`: lo que devuelve useCaptions. */
 export default function CaptionsPanel({ project, maker, placed, active, edit, endGroup, onSeek }) {
   const [language, setLanguage] = useState('es')
   const { job, error } = maker
   const { captions } = project
-
-  const slider = (label, key, min, max) => (
-    <label className="flex items-center gap-3 text-sm">
-      <span className="w-16 text-muted-foreground">{label}</span>
-      <input type="range" min={min} max={max} step="0.005" value={captions[key]} onChange={(e) => edit((p) => styleCaptions(p, { [key]: Number(e.target.value) }), `caption-${key}`)} onPointerUp={endGroup} onKeyUp={endGroup} className="h-9 min-w-0 flex-1 accent-primary" />
-    </label>
-  )
 
   return (
     <div className="space-y-3">
@@ -53,10 +64,7 @@ export default function CaptionsPanel({ project, maker, placed, active, edit, en
 
       {captions?.items.length > 0 && !job && (
         <>
-          <Segmented label="Estilo" options={STYLES} value={captions.style} onChange={(style) => edit((p) => styleCaptions(p, { style }))} />
-          {slider('Tamaño', 'size', 0.03, 0.15)}
-          {slider('Altura', 'y', 0.05, 0.95)}
-          <label className="flex min-h-9 items-center justify-between text-sm">Resaltar palabra<input type="checkbox" checked={captions.highlight} onChange={(e) => edit((p) => styleCaptions(p, { highlight: e.target.checked }))} className="h-5 w-5 accent-primary" /></label>
+          <CaptionStyle captions={captions} edit={edit} endGroup={endGroup} />
           <button type="button" onClick={() => edit(clearCaptions)} className={`w-full ${DANGER}`}>Quitar todos los subtítulos</button>
           <ul className="border-t border-border pt-2">
             {captions.items.map((item) => (

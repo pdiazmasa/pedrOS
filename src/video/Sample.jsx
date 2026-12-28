@@ -1,0 +1,58 @@
+import { useEffect, useRef } from 'react'
+import { drawFrame } from './render'
+
+/** Muestras de transiciones y filtros: dos paisajes de mentira pasados por el mismo dibujo que el vídeo. */
+const [W, H] = [192, 108]
+function scene(sky, land, light) {
+  const canvas = new OffscreenCanvas(W, H)
+  const ctx = canvas.getContext('2d')
+  const back = ctx.createLinearGradient(0, 0, 0, H)
+  sky.forEach((color, i) => back.addColorStop(i / (sky.length - 1), color))
+  ctx.fillStyle = back
+  ctx.fillRect(0, 0, W, H)
+  ctx.fillStyle = light.color
+  ctx.beginPath(); ctx.arc(light.x, light.y, light.r, 0, 7); ctx.fill()
+  land.forEach((color, n) => {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.moveTo(0, H)
+    for (let x = 0; x <= W; x += 4) ctx.lineTo(x, 62 + n * 16 + Math.sin(x / (21 + n * 9) + n * 2.1 + light.x) * (11 - n * 2))
+    ctx.lineTo(W, H)
+    ctx.fill()
+  })
+  return { width: W, height: H, draw: (target, ...box) => target.drawImage(canvas, ...box) }
+}
+let scenes = null
+const both = () => (scenes ??= [
+  scene(['#28406e', '#d9795d', '#f6c56f'], ['#6b4a63', '#3f3350', '#241f38'], { x: 132, y: 58, r: 13, color: '#ffe9b0' }),
+  scene(['#0d5a78', '#5fb6bd', '#d8efe2'], ['#3f8f7a', '#22685f', '#123f45'], { x: 46, y: 26, r: 9, color: '#ffffff' }),
+])
+
+const LENGTH = 1.1 // s que dura la muestra
+export default function Sample({ transition, filter }) {
+  const ref = useRef(null)
+  const frame = useRef(0)
+  const paint = (p) => {
+    const [a, b] = both()
+    const look = { zoom: 1, x: 0, y: 0, speed: 1 }
+    const clips = transition
+      ? [{ id: 'a', in: 0, out: 2, ...look }, { id: 'b', in: 0, out: 2, ...look, transition: { type: transition, duration: 1 } }]
+      : [{ id: 'a', in: 0, out: 2, ...look, filter }]
+    const project = { format: '16:9', media: {}, clips, audio: [], texts: [], overlays: [] }
+    drawFrame(ref.current.getContext('2d', { alpha: false }), W, H, project, transition ? 1 + p : 0, new Map([['a', a], ['b', b]]))
+  }
+  const rest = transition === 'black' || transition === 'white' ? 0.28 : 0.5
+  useEffect(() => { paint(rest); return () => cancelAnimationFrame(frame.current) })  
+  function play() {
+    if (!transition) return
+    cancelAnimationFrame(frame.current)
+    const from = performance.now()
+    const step = () => {
+      const t = ((performance.now() - from) / 1000) % (LENGTH + 0.5)
+      paint(Math.min(0.999, t / LENGTH))
+      frame.current = requestAnimationFrame(step)
+    }
+    step()
+  }
+  return <canvas ref={ref} width={W} height={H} onPointerEnter={play} onPointerLeave={() => { cancelAnimationFrame(frame.current); paint(rest) }} className="block aspect-video w-full" />
+}

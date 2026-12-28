@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { unwrap } from '../lib/db'
-import { emptyProject, tidy } from './model'
+import { emptyProject, settle, tidy } from './model'
 import { disk } from './disk'
 import { allDrafts, draftOf, dropDraft, folderOf, forget, keepDraft, setFolder } from './library'
 
@@ -143,7 +143,7 @@ export function useProject(id) {
   /** `change`: función proyecto → proyecto. Los cambios seguidos con la misma `key` se deshacen de una vez. */
   const edit = useCallback((change, key = null) => {
     const before = current.current
-    const project = change(before)
+    const project = settle(change(before), before)
     if (project === before) return
     const joined = key !== null && key === group.current
     group.current = key

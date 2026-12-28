@@ -1,7 +1,7 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
 import { cssFilter, lookOf, tint } from './look'
 import { applyLut } from './lut'
-import { layout, layoutOverlays, placeCaptions } from './model'
+import { layout, layoutOverlays, placeCaptions, shownTexts, trackState } from './model'
 
 const FONT = '"Geist Variable", Geist, -apple-system, sans-serif'
 export const loadFonts = () => Promise.all([document.fonts.load(`600 40px ${FONT}`), document.fonts.load(`700 40px ${FONT}`)]).catch(() => {})
@@ -207,7 +207,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   ctx.globalAlpha = 1
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, W, H)
-  const seen = visibleAt(places, time)
+  const seen = trackState(project, 'clips').hidden ? [] : visibleAt(places, time)
   const [a, b] = seen
   const p = b?.overlap ? Math.min(1, (time - b.start) / b.overlap) : 1
   if (!b || p >= 1) {
@@ -252,7 +252,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     ctx.globalAlpha = 1
   }
   for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawOverlay(ctx, W, H, place, frames, time)
-  for (const text of project.texts) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
+  for (const text of shownTexts(project)) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
-  if (caption) drawCaption(ctx, W, H, caption, project.captions, time)
+  if (caption && !trackState(project, 'captions').hidden) drawCaption(ctx, W, H, caption, project.captions, time)
 }

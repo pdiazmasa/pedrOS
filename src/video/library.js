@@ -6,7 +6,7 @@
  * - Las copias y los audios se guardan en el disco privado del navegador.
  */
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, EncodedPacketSink, Input, StreamTarget } from 'mediabunny'
-import { calm, quick } from './background'
+import { calm, pause, quick } from './background'
 import { disk, DiskFile, sourceOf } from './disk'
 import { convert, openAudio, openVideo, readsFast } from './media'
 
@@ -82,7 +82,8 @@ export const setFolder = (project, path) => remember(`folder:${project}`, path)
 
 /** Archivos de la carpeta. Los del proyecto que estén ahí quedan enlazados solos, aunque vengan de otro ordenador. */
 export async function scan(path) {
-  const files = await Promise.all((await disk.list(path)).map(async (item) => ({ id: await idOf(item), file: new DiskFile(item), kind: item.kind })))
+  const all = await Promise.all((await disk.list(path)).map(async (item) => ({ id: await idOf(item), file: new DiskFile(item), kind: item.kind })))
+  const files = [...new Map(all.map((f) => [f.id, f])).values()] // el mismo archivo puede estar en dos carpetas
   for (const { id, file } of files) {
     originals.set(id, file)
     if (status.get(id)?.missing) status.delete(id)
@@ -91,10 +92,10 @@ export async function scan(path) {
 }
 
 /** Ficha de un archivo para el panel: miniatura y duración. */
-export function card({ id, file, kind }) {
+export async function card({ id, file, kind }) {
+  const known = await recall(`card:${id}`)
+  if (known) return known
   return quick(async () => {
-    const known = await recall(`card:${id}`)
-    if (known) return known
     let value
     if (kind === 'audio') {
       const { input, duration } = await openAudio(file)
@@ -286,7 +287,7 @@ export async function forget(ids) {
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()
     originals.delete(id); sources.delete(id); status.delete(id); pictures.delete(id); peaks.delete(id)
-    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
+    await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`path:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
     for (const key of thumbs.keys()) if (key.startsWith(`${id}/`)) thumbs.delete(key)
     await kv('readwrite', (store) => store.delete(IDBKeyRange.bound(`thumb:${id}/`, `thumb:${id}/\uffff`))).catch(() => {})
     await (await folder()).removeEntry(id).catch(() => {})
@@ -353,15 +354,22 @@ export const PEAKS = 40 // valores por segundo
 export function waveform(id, kind = 'audio') {
   if (!peaks.has(id)) {
     const promise = (async () => {
+      const known = await recall(`wave:${id}`)
+      if (known) return known
       const source = await preview(id, kind)
       const values = []
+      if (!source) throw new Error('Falta el archivo.')
+      if (!source.audio) return values
+      let count = 0
       for await (const { buffer, timestamp } of new AudioBufferSink(source.audio).buffers()) {
+        if (count++ % 40 === 0) await pause()
         const data = buffer.getChannelData(0)
         for (let i = 0; i < data.length; i += 16) {
           const slot = Math.floor((timestamp + i / buffer.sampleRate) * PEAKS)
           if (slot >= 0) values[slot] = Math.max(values[slot] ?? 0, Math.abs(data[i]))
         }
       }
+      remember(`wave:${id}`, values).catch(() => {})
       return values
     })()
     peaks.set(id, promise)

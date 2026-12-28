@@ -45,6 +45,20 @@
   color-scheme: dark;
 }
 
+/* El editor de vídeo va siempre en oscuro, con grises que dejan ver el color del vídeo. */
+.studio {
+  --background: 240 5% 6%;
+  --surface: 240 4% 11%;
+  --surface-elevated: 240 4% 18%;
+  --link: 210 100% 62%;
+  --foreground: 240 11% 95%;
+  --foreground-secondary: 240 5% 80%;
+  --muted-foreground: 240 3% 60%;
+  --border: 240 4% 20%;
+  --radius: 6px;
+  color-scheme: dark;
+}
+
 @theme inline {
   --animate-appear: appear 0.5s ease-out;
   --animate-shake: shake 0.3s ease-out;

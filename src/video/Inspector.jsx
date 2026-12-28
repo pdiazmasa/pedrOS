@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { FlipHorizontal2, Layers, RotateCw } from 'lucide-react'
-import { FIELD, SECONDARY, Segmented } from '../components/ui'
+import { FIELD, SECONDARY, Segmented } from './kit'
+import { CaptionStyle } from './CaptionsPanel'
 import { PEAKS, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
 import { LOGS } from './lut'
-import { cutSilences, detachAudio, FORMATS, speedOf, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips } from './model'
+import { captionText, cutSilences, detachAudio, FORMATS, speedOf, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 
 const STYLES = [{ id: 'outline', label: 'Borde' }, { id: 'box', label: 'Caja' }, { id: 'plain', label: 'Limpio' }]
 const FITS = [{ id: 'cover', label: 'Rellenar' }, { id: 'contain', label: 'Entero' }, { id: 'blur', label: 'Con fondo' }]
@@ -16,9 +17,9 @@ const SECTIONS = [{ id: 'image', label: 'Imagen' }, { id: 'color', label: 'Color
 function Slider({ label, value, min = 0, max = 1, step = 0.01, show, onChange, onEnd }) {
   return (
     <label className="flex items-center gap-3">
-      <span className="w-20 shrink-0 text-sm text-muted-foreground">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={onEnd} onKeyUp={onEnd} className="h-10 min-w-0 flex-1 accent-primary" />
-      <span className="w-12 text-right text-sm tabular-nums">{show(value)}</span>
+      <span className="w-[4.5rem] shrink-0 text-xs text-muted-foreground">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={onEnd} onKeyUp={onEnd} className="h-8 min-w-0 flex-1 accent-primary" />
+      <span className="w-11 rounded bg-background py-1 text-center text-xs tabular-nums">{show(value)}</span>
     </label>
   )
 }
@@ -46,16 +47,25 @@ export default function Inspector({ project, found, edit, endGroup, section: wan
   const speed = (
     <div className="space-y-2">
       <div className="grid grid-cols-3 gap-1.5">
-        {SPEEDS.map((v) => <button key={v} type="button" aria-pressed={speedOf(item) === v} onClick={() => set({ speed: v === 1 ? undefined : v })} className={`h-10 rounded-md text-sm tabular-nums ${speedOf(item) === v ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated'}`}>{times(v)}</button>)}
+        {SPEEDS.map((v) => <button key={v} type="button" aria-pressed={speedOf(item) === v} onClick={() => set({ speed: v === 1 ? undefined : v })} className={`h-8 rounded-md text-xs tabular-nums ${speedOf(item) === v ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated'}`}>{times(v)}</button>)}
       </div>
       <Slider label="Velocidad" value={speedOf(item)} min={0.1} max={8} step={0.05} show={times} onChange={(v) => set({ speed: v === 1 ? undefined : v }, 'speed')} onEnd={endGroup} />
     </div>
   )
 
+  if (list === 'captions') {
+    return (
+      <div className="space-y-3">
+        <textarea key={captionText(item)} aria-label="Texto del subtítulo" rows={2} defaultValue={captionText(item)} onBlur={(e) => e.target.value.trim() !== captionText(item) && edit((p) => writeCaption(p, item.id, e.target.value))} className={`${FIELD} !h-auto resize-none py-2`} />
+        <p className="pt-1 text-xs text-muted-foreground">Aspecto de todos los subtítulos</p>
+        <CaptionStyle captions={project.captions} edit={edit} endGroup={endGroup} />
+      </div>
+    )
+  }
   if (list === 'texts') {
     return (
       <div className="space-y-3">
-        <textarea aria-label="Texto" rows={2} value={item.text} onFocus={(e) => e.target.value === 'Texto' && e.target.select()} onChange={(e) => set({ text: e.target.value }, 'text')} onBlur={endGroup} className={`${FIELD} h-auto resize-none py-2`} />
+        <textarea aria-label="Texto" rows={2} value={item.text} onFocus={(e) => e.target.value === 'Texto' && e.target.select()} onChange={(e) => set({ text: e.target.value }, 'text')} onBlur={endGroup} className={`${FIELD} !h-auto resize-none py-2`} />
         <Segmented label="Estilo" options={STYLES} value={item.style} onChange={(style) => set({ style })} />
         <div className="flex items-center justify-between">
           {COLORS.map((c) => <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={(item.color ?? COLORS[0]) === c} onClick={() => set({ color: c })} style={{ background: c }} className={`h-8 w-8 rounded-full border border-border ${(item.color ?? COLORS[0]) === c ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface' : ''}`} />)}
@@ -110,8 +120,8 @@ export default function Inspector({ project, found, edit, endGroup, section: wan
 
   return (
     <div className="space-y-3">
-      <div role="tablist" className="-mt-2 flex justify-between border-b border-border">
-        {sections.map(({ id, label }) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => onSection(id)} className={`-mb-px h-10 border-b-2 px-1 text-sm ${section === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
+      <div role="tablist" className="-mx-3 -mt-3 flex border-b px-2 border-border">
+        {sections.map(({ id, label }) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => onSection(id)} className={`-mb-px h-9 border-b-2 px-2 text-xs ${section === id ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
       {section === 'image' && (
@@ -162,7 +172,7 @@ export default function Inspector({ project, found, edit, endGroup, section: wan
             </>
           )}
           <div className="grid grid-cols-3 gap-1.5">
-            {[{ id: null, label: 'Ninguno' }, ...FILTERS].map(({ id, label }) => <button key={label} type="button" aria-pressed={(item.filter?.id ?? null) === id} onClick={() => set({ filter: id ? { id, amount: item.filter?.amount ?? 1 } : undefined })} className={`h-10 rounded-md text-sm ${(item.filter?.id ?? null) === id ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated'}`}>{label}</button>)}
+            {[{ id: null, label: 'Ninguno' }, ...FILTERS].map(({ id, label }) => <button key={label} type="button" aria-pressed={(item.filter?.id ?? null) === id} onClick={() => set({ filter: id ? { id, amount: item.filter?.amount ?? 1 } : undefined })} className={`h-8 rounded-md text-xs ${(item.filter?.id ?? null) === id ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated'}`}>{label}</button>)}
           </div>
           {item.filter && <Slider label="Intensidad" value={item.filter.amount} show={percent} onChange={(amount) => set({ filter: { ...item.filter, amount } }, 'filter')} onEnd={endGroup} />}
           <div className="border-t border-border pt-2">

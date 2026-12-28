@@ -27,6 +27,11 @@ export function quick(task) {
   return next
 }
 
+/** Para tareas ligeras: solo espera a que acabes de reproducir o exportar. */
+export async function pause() {
+  while (holds) await sleep(80)
+}
+
 /** Para las tareas largas: se llama a cada paso y espera a que no haya nada más importante. */
 export async function calm() {
   while (holds || waiting || performance.now() - last < CALM) await sleep(80)
