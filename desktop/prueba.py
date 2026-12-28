@@ -20,7 +20,20 @@ with sync_playwright() as p:
             break
         except Exception:
             time.sleep(1)
-    page.wait_for_function('() => document.body.innerText.length > 10', timeout=60000)
+    try:
+        page.wait_for_selector('input[type=password]', timeout=60000)
+    except Exception:
+        print('NO CARGA', page.url, page.content()[:3000])
+        page.on('console', lambda m: print('consola', m.text[:300]))
+        page.on('pageerror', lambda e: print('error', str(e)[:300]))
+        page.on('requestfailed', lambda r: print('red', r.url[:200], r.failure))
+        page.on('response', lambda r: print(r.status, r.url[:150]))
+        page.reload()
+        time.sleep(15)
+        print(page.content()[:3000])
+        page.screenshot(path='fallo.png')
+        process.terminate()
+        sys.exit(1)
     print('página', page.url, '|', page.locator('body').inner_text()[:80].replace('\n', ' · '), '| versión', page.evaluate('editator.version'))
     listed = page.evaluate('f => editator.list(f)', folder)
     print('carpeta', [x['name'] for x in listed])

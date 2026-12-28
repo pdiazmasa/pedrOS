@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: whisper
         with:
           path: desktop/whisper
@@ -38,6 +38,11 @@ jobs:
           cp ../../whisper-src/LICENSE whisper/LICENSE.txt
           curl -fL -o whisper/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin
           ls -la whisper
+      - uses: actions/cache/save@v4
+        if: steps.whisper.outputs.cache-hit != 'true'
+        with:
+          path: desktop/whisper
+          key: whisper-${{ env.WHISPER }}-3
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-artifact@v4
