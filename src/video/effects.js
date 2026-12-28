@@ -71,7 +71,7 @@ function ready() {
 }
 /** Para exportar: mejor avisar que sacar el vídeo sin sus efectos. */
 export function requireEffects(project) {
-  if ((project.effects.some((e) => e.type !== 'adjust' && e.type !== 'filter') || project.clips.some((c) => ['glitch', 'pixel'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
+  if ((project.effects.some((e) => e.type !== 'adjust' && e.type !== 'filter') || project.clips.some((c) => ['glitch', 'pixel', 'colors'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
 }
 
 /** Pasa por el efecto lo que hay dibujado en `ctx`. */

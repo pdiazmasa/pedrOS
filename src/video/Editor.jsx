@@ -28,7 +28,8 @@ import Timeline from './Timeline'
 import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
-import { canRecord, record, saveVoice } from './voice'
+import { makeSound, SOUNDS } from './sfx'
+import { canRecord, record, saveSound } from './voice'
 import { toXml } from './xml'
 import { createClock, useTime } from './useTime'
 import { useWorkspace } from './useWorkspace'
@@ -273,7 +274,7 @@ export default function Editor() {
       player.current.pause()
       const sound = recording.session.stop()
       if (sound.duration < 0.3) return
-      const items = await importFiles([{ file: await saveVoice(sound, folder) }])
+      const items = await importFiles([{ file: await saveSound(sound, folder) }])
       edit((p) => addMedia(p, items, { time: recording.from }))
     } catch (e) {
       console.error('Voz en off:', e)
@@ -481,8 +482,22 @@ export default function Editor() {
   const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, size: 0.25, color: '#ffffff' }); edit(() => next); setSelected([textId]) }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
   const newFilter = (id) => { const [next, filterId] = addEffect(project, 'filter', clock.get(), { filter: { id, amount: 1 } }); edit(() => next); setSelected([filterId]) }
+  /** Un efecto de sonido de los del programa. La primera vez se guarda en la carpeta del proyecto. */
+  async function newSound(id, time = clock.get()) {
+    setError('')
+    try {
+      const file = `Efecto - ${SOUNDS.find((s) => s.id === id).label}`
+      const known = Object.entries(project.media).find(([, m]) => m.name === `${file}.wav`)
+      const items = known ? [{ id: known[0], ...known[1] }] : await importFiles([{ file: await saveSound(await makeSound(id), folder, file) }])
+      edit((p) => addMedia(p, items, { time }))
+    } catch (e) {
+      console.error('Efecto de sonido:', e)
+      setError(e.message || 'No se ha podido añadir el sonido.')
+    }
+  }
   /** Algo de un panel, soltado en la línea de tiempo. */
   function dropItem({ kind, id }, { time, joint }) {
+    if (kind === 'sound') { newSound(id, time); return }
     if (kind === 'transition') { edit((p) => setTransition(p, id, time, joint)); setSelected([joint]); setSection('image'); return }
     const [next, key] = kind === 'filter' ? addEffect(project, 'filter', time, { filter: { id, amount: 1 } })
       : kind === 'effect' ? addEffect(project, id, time)
@@ -536,6 +551,8 @@ export default function Editor() {
           onFilter={newFilter}
           onEffect={newEffect}
           onSticker={newSticker}
+          onSound={(sound) => newSound(sound)}
+          canSfx={canRecord}
           tab={tab}
         >
           <CaptionsPanel project={project} maker={maker} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} onAdd={() => { const [next, captionId] = addCaption(project, clock.get()); edit(() => next); setSelected([captionId]) }} />

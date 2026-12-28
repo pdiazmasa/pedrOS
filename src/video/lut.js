@@ -80,7 +80,7 @@ function start() {
     out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); p.y = 1. - p.y; }`)
   add(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float; precision highp sampler3D;
-    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount, soft, range, person, brush; uniform vec4 fine; uniform vec3 key; uniform sampler2D mask, paint;
+    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount, soft, range, person, brush; uniform vec4 fine; uniform vec3 low, high; uniform float sat; uniform vec3 key; uniform sampler2D mask, paint;
     vec2 tone(vec3 c) { return vec2(-.169 * c.r - .331 * c.g + .5 * c.b, .5 * c.r - .419 * c.g - .081 * c.b); }
     // El recorte llega en pequeño: cada punto se fía de los vecinos que se le parecen, y así el borde sigue al dibujo.
     float cut(vec3 c) { float sum = 0., total = 0.;
@@ -100,6 +100,8 @@ function start() {
       float light = dot(c.rgb, vec3(.299, .587, .114));
       c.rgb += c.rgb * (fine.x * .45 * smoothstep(.35, 1., light)) + fine.y * .3 * light * (1. - smoothstep(0., .6, light)) * 2.2 + fine.y * .03 * (1. - smoothstep(0., .4, light));
       c.rgb += vec3(.05, -.07, .05) * fine.z * smoothstep(0., .25, light);
+      c.rgb = mix(vec3(light), c.rgb, sat);
+      c.rgb += low * (1. - smoothstep(0., .55, light)) * (.25 + light) * 1.6 + high * smoothstep(.35, .9, light);
       c = clamp(c, 0., 1.);
       o = vec4(c.rgb * a, a); }`)
   gl.linkProgram(program)
@@ -115,7 +117,7 @@ function start() {
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value)
   }
-  return { canvas, gl, size: at('size'), amount: at('amount'), range: at('range'), soft: at('soft'), key: at('key'), fine: at('fine'), person: at('person'), brush: at('brush'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
+  return { canvas, gl, size: at('size'), amount: at('amount'), range: at('range'), soft: at('soft'), key: at('key'), fine: at('fine'), sat: at('sat'), low: at('low'), high: at('high'), person: at('person'), brush: at('brush'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
 }
 
 function textureOf({ gl, textures }, id) {
@@ -167,7 +169,7 @@ const plain = { size: 2, data: new Float32Array(24) } // sin LUT: no se usa, per
 /** El fotograma con su LUT y sin su fondo, listo para dibujar, o el mismo si no lleva. */
 export function applyLut(frame, clip, width, height, look = null) {
   const { lut, chroma, cutout, brush } = clip
-  const table = (lut && tables.get(lut.id)) || ((transparent(clip) || look?.highlights || look?.shadows || look?.tint || look?.sharp) && plain)
+  const table = (lut && tables.get(lut.id)) || ((transparent(clip) || look?.highlights || look?.shadows || look?.tint || look?.sharp || look?.low || look?.high) && plain)
   if (!table || !ready()) return frame
   const { gl, canvas, input } = gpu
   tables.set('plain', plain)
@@ -190,6 +192,9 @@ export function applyLut(frame, clip, width, height, look = null) {
   gl.activeTexture(gl.TEXTURE3)
   if (brush?.length) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, brushOf(brush, frame.width / frame.height))
   gl.uniform4f(gpu.fine, look?.highlights ?? 0, look?.shadows ?? 0, look?.tint ?? 0, look?.sharp ?? 0)
+  gl.uniform1f(gpu.sat, look?.low || look?.high ? 1 + look.saturation : 1)
+  gl.uniform3fv(gpu.low, look?.low ?? [0, 0, 0])
+  gl.uniform3fv(gpu.high, look?.high ?? [0, 0, 0])
   gl.uniform1f(gpu.person, person ? 1 : 0)
   gl.uniform1f(gpu.brush, brush?.length ? 1 : 0)
   gl.uniform1f(gpu.size, table.size)

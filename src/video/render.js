@@ -179,24 +179,48 @@ export function drawText(ctx, W, H, source, time) {
     ctx.shadowBlur = item.shadow.blur * size * ctx.getTransform().a
     ctx.shadowOffsetY = size * 0.03
   }
+  // En curva, letra a letra sobre un arco; si no, la línea entera.
+  const write = (method, i) => {
+    const [x, y] = place(rows[i], i)
+    if (!item.bend) { ctx[method](shown[i], x, y); return }
+    const radius = (w / 2 + size) / Math.sin(Math.abs(item.bend) * 1.5)
+    const way = Math.sign(item.bend)
+    let at = x
+    for (const letter of shown[i]) {
+      const width = ctx.measureText(letter).width
+      const angle = ((at + width / 2) / radius) * way
+      ctx.save()
+      ctx.translate(Math.sin(angle) * (radius * way - y), radius * way - Math.cos(angle) * (radius * way - y))
+      ctx.rotate(angle)
+      ctx[method](letter, -width / 2, 0)
+      ctx.restore()
+      at += width
+    }
+  }
   if (item.stroke?.width) {
     ctx.strokeStyle = item.stroke.color
     ctx.lineWidth = size * item.stroke.width
-    rows.forEach((row, i) => ctx.strokeText(shown[i], ...place(row, i)))
+    rows.forEach((_, i) => write('strokeText', i))
     ctx.shadowColor = 'transparent'
   }
   ctx.fillStyle = item.color ?? '#ffffff'
-  rows.forEach((row, i) => ctx.fillText(shown[i], ...place(row, i)))
+  if (item.gradient) {
+    const paint = item.bend ? ctx.createLinearGradient(0, -size / 2, 0, size / 2) : ctx.createLinearGradient(0, -h / 2, 0, h / 2)
+    paint.addColorStop(0.15, item.color ?? '#ffffff')
+    paint.addColorStop(0.85, item.gradient)
+    ctx.fillStyle = paint
+  }
+  rows.forEach((_, i) => write('fillText', i))
   ctx.restore()
 }
 
 /** Reparte un subtítulo en filas y mide su sitio. Deja la letra puesta en `ctx`. */
-function layCaption(ctx, W, H, caption, { size: part, y, font }) {
+function layCaption(ctx, W, H, caption, { size: part, y, font, upper }) {
   const size = part * Math.min(W, H)
   ctx.font = `700 ${size}px ${stack(font)}`
   const space = ctx.measureText(' ').width
   const rows = [{ words: [], width: 0 }]
-  for (const word of caption.words) {
+  for (const word of upper ? caption.words.map((w) => ({ ...w, w: w.w.toLocaleUpperCase('es') })) : caption.words) {
     const width = ctx.measureText(word.w).width
     let row = rows.at(-1)
     if (row.words.length && row.width + space + width > W * 0.86) { row = { words: [], width: 0 }; rows.push(row) }
@@ -215,29 +239,41 @@ export function captionBox(caption, style, W, H) {
 
 /** Subtítulo: como un texto, pero palabra a palabra, para poder resaltar la que suena. */
 function drawCaption(ctx, W, H, caption, look, time) {
-  const { style, highlight } = look
+  const { style, highlight, color = '#ffffff', accent = '#ffd60a', back = '#000000', only } = look
+  // Palabra a palabra: solo la que suena.
+  if (only) caption = { ...caption, words: [caption.words.findLast((w) => w.at <= time) ?? caption.words[0]] }
   ctx.save()
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
   const { size, rows, height, top } = layCaption(ctx, W, H, caption, look)
   // Se resalta la última palabra que ha empezado, para que no parpadee entre una y otra.
-  const now = highlight ? caption.words.findLast((w) => w.at <= time) ?? caption.words[0] : null
+  const words = rows.flatMap((r) => r.words)
+  const now = highlight ? words.findLast((w) => w.at <= time) ?? words[0] : null
   rows.forEach((row, i) => {
     const left = (W - row.width) / 2
     const middle = top + height * (i + 0.5)
     if (style === 'box') {
-      ctx.fillStyle = 'rgba(0,0,0,.72)'
+      ctx.globalAlpha = 0.78
+      ctx.fillStyle = back
       ctx.beginPath()
       ctx.roundRect(left - size * 0.3, middle - height / 2, row.width + size * 0.6, height + 1, size * 0.18)
       ctx.fill()
+      ctx.globalAlpha = 1
     }
     for (const word of row.words) {
+      const active = now?.at === word.at && now?.w === word.w
+      if (active && highlight === 'box') {
+        ctx.fillStyle = accent
+        ctx.beginPath()
+        ctx.roundRect(left + word.x - size * 0.12, middle - height * 0.46, ctx.measureText(word.w).width + size * 0.24, height * 0.92, size * 0.16)
+        ctx.fill()
+      }
       if (style === 'outline') {
-        ctx.strokeStyle = 'rgba(0,0,0,.9)'
+        ctx.strokeStyle = back
         ctx.lineWidth = size * 0.16
         ctx.strokeText(word.w, left + word.x, middle)
       }
-      ctx.fillStyle = now?.at === word.at ? '#ffd60a' : '#fff'
+      ctx.fillStyle = active && highlight !== 'box' ? accent : color
       ctx.fillText(word.w, left + word.x, middle)
     }
   })
@@ -275,6 +311,18 @@ function streak(ctx, W, H, amount) {
   ctx.globalAlpha = 1
 }
 
+/** Formas por las que aparece el clip que entra; `p` de 0 a 1. */
+const SHAPES = {
+  clock: (ctx, W, H, p) => { ctx.moveTo(W / 2, H / 2); ctx.arc(W / 2, H / 2, Math.hypot(W, H), -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); ctx.closePath() },
+  blinds: (ctx, W, H, p) => { for (let i = 0; i < 9; i++) ctx.rect(0, (i * H) / 9, W, (H / 9) * p + 0.5) },
+  diagonal: (ctx, W, H, p) => { const x = p * (W + H); ctx.moveTo(0, 0); ctx.lineTo(x, 0); ctx.lineTo(x - H, H); ctx.lineTo(0, H); ctx.closePath() },
+  iris: (ctx, W, H, p) => { const r = p * Math.hypot(W, H) * 0.62; for (let i = 0; i < 7; i++) { const t = (i / 7) * Math.PI * 2 + p; ctx[i ? 'lineTo' : 'moveTo'](W / 2 + Math.cos(t) * r, H / 2 + Math.sin(t) * r) } ctx.closePath() },
+  squares: (ctx, W, H, p) => {
+    const size = Math.max(W, H) / 12
+    for (let y = 0, j = 0; y < H; y += size, j++) for (let x = 0, i = 0; x < W; x += size, i++) if (((i * 73 + j * 151 + ((i * j * 37) % 97)) % 100) / 100 < p) ctx.rect(x, y, size + 0.5, size + 0.5)
+  },
+}
+
 /** `frames`: id de clip → { width, height, draw(ctx, x, y, w, h) }. */
 export function drawFrame(ctx, W, H, project, time, frames, places = layout(project), captions = placeCaptions(project)) {
   ctx.globalAlpha = 1
@@ -301,6 +349,42 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     } else if (type === 'up') {
       moved(a, 0, -ease)
       moved(b, 0, 1 - ease)
+    } else if (type === 'right') {
+      moved(a, ease, 0)
+      moved(b, ease - 1, 0)
+    } else if (type === 'down') {
+      moved(a, 0, ease)
+      moved(b, 0, ease - 1)
+    } else if (type === 'swap') {
+      drawPicture(ctx, W, H, project, a, frames, time, 1 - 0.25 * ease)
+      ctx.save()
+      ctx.shadowColor = 'rgba(0,0,0,.6)'
+      ctx.shadowBlur = W * 0.04
+      moved(b, 1 - ease, 0)
+      ctx.restore()
+    } else if (type === 'pull') {
+      drawPicture(ctx, W, H, project, b, frames, time, 1.5 - 0.5 * ease)
+      ctx.globalAlpha = 1 - ease
+      drawPicture(ctx, W, H, project, a, frames, time, 1 - 0.4 * ease)
+    } else if (type === 'burn' || type === 'strobe') {
+      const near = 1 - Math.abs(1 - 2 * p)
+      const place = type === 'strobe' ? (Math.floor(p * 9) % 2 ? b : a) : p < 0.5 ? a : b
+      drawPicture(ctx, W, H, project, place, frames, time, type === 'burn' ? 1 + near * 0.12 : 1)
+      ctx.globalCompositeOperation = type === 'burn' ? 'color-dodge' : 'source-over'
+      ctx.globalAlpha = type === 'burn' ? near : near * 0.25
+      ctx.fillStyle = type === 'burn' ? '#ff9a3c' : '#fff'
+      ctx.fillRect(0, 0, W, H)
+      ctx.globalCompositeOperation = 'source-over'
+    } else if (SHAPES[type]) {
+      drawPicture(ctx, W, H, project, a, frames, time)
+      ctx.save()
+      ctx.beginPath()
+      SHAPES[type](ctx, W, H, ease)
+      ctx.clip()
+      ctx.fillStyle = back
+      ctx.fillRect(0, 0, W, H)
+      drawPicture(ctx, W, H, project, b, frames, time)
+      ctx.restore()
     } else if (type === 'wipe' || type === 'circle') {
       drawPicture(ctx, W, H, project, a, frames, time)
       ctx.save()
@@ -338,9 +422,9 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
         drawPicture(ctx, W, H, project, a, frames, time)
         ctx.restore()
       }
-    } else if (type === 'glitch' || type === 'pixel') {
+    } else if (type === 'glitch' || type === 'pixel' || type === 'colors') {
       drawPicture(ctx, W, H, project, p < 0.5 ? a : b, frames, time)
-      drawEffect(ctx, W, H, type, 1 - Math.abs(1 - 2 * p), -1 - p) // con el tiempo negativo no se apaga a ratos
+      drawEffect(ctx, W, H, type === 'colors' ? 'rgb' : type, (1 - Math.abs(1 - 2 * p)) * (type === 'colors' ? 6 : 1), -1 - p) // con el tiempo negativo no se apaga a ratos
     } else if (type === 'blur') {
       drawPicture(ctx, W, H, project, a, frames, time)
       ctx.globalAlpha = p

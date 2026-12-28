@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, Italic, Star } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, Blend, Bold, ChevronDown, Italic, Star } from 'lucide-react'
 import { Color, Group, Prop, Slider, Toggle } from './controls'
 import { BASE, favorites, FONTS, loadFont, stack, systemFonts, TEXT_STYLES, toggleFavorite } from './fonts'
 import { FIELD, Icon } from './kit'
@@ -70,6 +70,8 @@ export default function TextPanel({ item, set, context, endGroup }) {
       <FontPicker value={item.font} onChange={(font) => set({ font: font === BASE ? undefined : font })} />
       <div className="flex items-center gap-0.5">
         <Color label="Color" value={item.color ?? '#ffffff'} onChange={(color) => set({ color }, 'color')} onEnd={endGroup} />
+        {item.gradient && <Color label="Segundo color" value={item.gradient} onChange={(gradient) => set({ gradient }, 'gradient')} onEnd={endGroup} />}
+        <Icon icon={Blend} label="Degradado" active={Boolean(item.gradient)} onClick={() => set({ gradient: item.gradient ? undefined : '#ff2d95' })} />
         <span className="w-1.5" />
         <Icon icon={Bold} label="Negrita" active={item.bold !== false} onClick={() => set({ bold: item.bold === false ? undefined : false })} />
         <Icon icon={Italic} label="Cursiva" active={Boolean(item.italic)} onClick={() => set({ italic: item.italic ? undefined : true })} />
@@ -81,10 +83,11 @@ export default function TextPanel({ item, set, context, endGroup }) {
       </div>
       <Group title="Transformar">
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={0.6} step={0.005} digits={1} />
-        <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" />
-        <Prop context={context} prop="opacity" label="Opacidad" />
-        <Slider label="Entre letras" value={item.spacing ?? 0} min={-0.1} max={0.6} onChange={(v) => set({ spacing: v || undefined }, 'spacing')} onEnd={endGroup} />
-        <Slider label="Entre líneas" value={item.line ?? 1.2} min={0.8} max={2.5} onChange={(line) => set({ line }, 'line')} onEnd={endGroup} />
+        <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
+        <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
+        <Slider label="Curva" value={item.bend ?? 0} min={-1} max={1} onChange={(v) => set({ bend: Math.abs(v) < 0.02 ? undefined : v }, 'bend')} onEnd={endGroup} />
+        <Slider label="Entre letras" rest={0} value={item.spacing ?? 0} min={-0.1} max={0.6} onChange={(v) => set({ spacing: v || undefined }, 'spacing')} onEnd={endGroup} />
+        <Slider label="Entre líneas" rest={1.2} value={item.line ?? 1.2} min={0.8} max={2.5} onChange={(line) => set({ line }, 'line')} onEnd={endGroup} />
       </Group>
       <Group title="Relieve">
         <Toggle label="Borde" checked={Boolean(item.stroke)} onChange={(on) => set({ stroke: on ? { color: '#000000', width: 0.16 } : undefined })} />

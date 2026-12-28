@@ -23,17 +23,17 @@ export { lengthOf, speedOf } from './speed'
  *         `x`/`y`: cuánto se aparta del centro, en partes del fotograma. `gain`: volumen para normalizar. `pitch`: el tono cambia con la velocidad.
  * audio:  [{ id, media, at, in, out, volume, fade, fadeIn?, speed?, duck?: true }]   `at`: segundo del montaje en que empieza.
  *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja cuando hay subtítulos (voz).
- * texts:  [{ id, text, at, duration, x, y, size, color, font?, bold?: false, italic?, stroke?: { color, width }, box?: { color, opacity },
+ * texts:  [{ id, text, at, duration, x, y, size, color, gradient? (segundo color), bend? (curva, de -1 a 1), font?, bold?: false, italic?, stroke?: { color, width }, box?: { color, opacity },
  *           shadow?: { color, blur }, align?, spacing?, line?, angle?, opacity?, enter?, exit?, keys? }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
  * effects: [{ id, type, at, duration, amount?, speed?, color?, filter?, lut? }]   Efecto (effects.js) o capa de ajuste (`type: 'adjust'`) sobre todo lo de abajo.
  * background?: color del fondo.   Cualquier elemento puede llevar `group`: los del mismo grupo se eligen y se mueven juntos.
  * Otros ajustes de clips y capas: reverse?: true, crop?: { l, t, r, b } (partes que se quitan de cada lado), blend? (solo capas), loop?: { type, speed } (animate.js),
  *         ease?: true (claves suaves). Textos: behind?: true (detrás de las personas).
  * captions: [{ id, at, duration, words: [{ w, in, out }] }]   Subtítulos: van por su cuenta, como los textos. `in`/`out`: segundos desde que empieza el subtítulo.
- * captionStyle: { style, size, y, highlight, font? }   Aspecto de todos los subtítulos.
+ * captionStyle: { style, size, y, highlight: false | true (color) | 'box' (caja), font?, color?, accent?, back?, upper?, only? (palabra a palabra) }   Aspecto de todos los subtítulos.
  */
 export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5], '3:4': [3, 4], '4:3': [4, 3], '21:9': [21, 9], '2:1': [2, 1] }
-export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'white', label: 'Destello' }, { id: 'slide', label: 'Deslizar' }, { id: 'up', label: 'Subir' }, { id: 'wipe', label: 'Barrido' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Desenfoque' }, { id: 'circle', label: 'Círculo' }, { id: 'whip', label: 'Latigazo' }, { id: 'spin', label: 'Giro' }, { id: 'doors', label: 'Puertas' }, { id: 'glitch', label: 'Interferencia' }, { id: 'pixel', label: 'Píxeles' }]
+export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'white', label: 'Destello' }, { id: 'slide', label: 'Deslizar' }, { id: 'up', label: 'Subir' }, { id: 'wipe', label: 'Barrido' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Desenfoque' }, { id: 'circle', label: 'Círculo' }, { id: 'whip', label: 'Latigazo' }, { id: 'spin', label: 'Giro' }, { id: 'doors', label: 'Puertas' }, { id: 'glitch', label: 'Interferencia' }, { id: 'pixel', label: 'Píxeles' }, { id: 'right', label: 'Deslizar al revés' }, { id: 'down', label: 'Bajar' }, { id: 'swap', label: 'Empujar' }, { id: 'pull', label: 'Alejar' }, { id: 'clock', label: 'Reloj' }, { id: 'blinds', label: 'Persianas' }, { id: 'iris', label: 'Diafragma' }, { id: 'diagonal', label: 'Diagonal' }, { id: 'squares', label: 'Cuadros' }, { id: 'colors', label: 'Colores separados' }, { id: 'burn', label: 'Quemado' }, { id: 'strobe', label: 'Parpadeo' }]
 export const BLENDS = [['', 'Normal'], ['screen', 'Trama'], ['multiply', 'Multiplicar'], ['overlay', 'Superponer'], ['soft-light', 'Luz suave'], ['hard-light', 'Luz fuerte'], ['lighten', 'Aclarar'], ['darken', 'Oscurecer'], ['color-dodge', 'Sobreexponer'], ['color-burn', 'Subexponer'], ['difference', 'Diferencia'], ['luminosity', 'Luminosidad']]
 const MIN = 0.2 // lo más corto que puede ser un trozo
 export const TRANSITION = 0.5

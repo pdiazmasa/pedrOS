@@ -70,7 +70,7 @@ Operaciones para «editar» (en orden):
   · clips: at, in, out, hold (solo congelados y fotos: segundos), zoom 0.02-10, x e y (cuánto se aparta del centro, en partes del fotograma), fit "cover"|"contain"|"blur", transition {type, duration} (solo si va pegado al anterior)
   · capas: at, duration (imagen) o in/out (vídeo), x e y 0..1 (centro), size 0.02-16 (ancho respecto al fotograma), track (0 = la de abajo)
   · clips y capas: angle (grados), opacity 0-1, flip, turn 0|90|180|270, color, filter, lut, chroma {color "#rrggbb", range 0-0.5, soft 0-0.4}
-  · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity
+  · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity, gradient "#rrggbb" (segundo color), bend -1..1 (en curva)
   · clips, capas y textos: enter y exit {type, duration}, con type ${ANIMATIONS.map((a) => a.id).join('|')} («type» solo en textos)
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
   · con sonido (clips, capas de vídeo, audio): volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
@@ -93,7 +93,7 @@ Operaciones para «editar» (en orden):
 - {op:"marcador", tiempo, id?}  Pone o quita un marcador en la línea de tiempo o en un elemento.
 - {op:"proyecto", valores:{format, fps, short, background "#rrggbb"}}  format: ${Object.keys(FORMATS).join('|')}. short: lado corto al exportar (480-2160).
 - {op:"subtitulo", id, texto}  Corrige; con texto vacío lo borra.   - {op:"borrar_subtitulos"}  Los quita todos.
-- {op:"estilo_subtitulos", valores:{style "outline"|"box"|"plain", size 0.03-0.15, y 0-1, highlight, font}}
+- {op:"estilo_subtitulos", valores:{style "outline"|"box"|"plain", size 0.03-0.15, y 0-1, highlight true|"box", font, color, accent (palabra que suena), back (borde o caja), upper, only (palabra a palabra)}}
 color: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1. filter: {id: ${FILTERS.map((f) => f.id).join('|')}, amount 0-1}. lut: {id: ${LOGS.map((l) => l.id).join('|')} o el id de un archivo lut, amount 0-1}.
 transition.type: ${TRANSITIONS.slice(1).map((t) => t.id).join('|')}.
 Letras: ${FONTS.join(', ')}.
@@ -256,12 +256,12 @@ const FIELDS = {
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   effects: { type: one('adjust', 'filter', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
-    ...POSE, behind: bool, text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
+    ...POSE, behind: bool, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
   },
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
 }
-const CAPTION = { style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: bool, font: (v) => typeof v === 'string' && v.length < 80 }
+const CAPTION = { color: hex, accent: hex, back: hex, upper: bool, only: bool, style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: (v) => bool(v) || v === 'box', font: (v) => typeof v === 'string' && v.length < 80 }
 const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'], effects: ['type', 'at', 'duration'], captions: ['at', 'duration'] }
 
 /** Repasa los valores antes de guardarlos. `null` quita el ajuste. */

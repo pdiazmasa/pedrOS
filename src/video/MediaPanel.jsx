@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Blend, Captions, FolderOpen, Plus, Search, Smile, Sparkles, SquarePlay, Star, Type, WandSparkles } from 'lucide-react'
+import { AudioLines, Blend, Captions, FolderOpen, Plus, Play, Search, Smile, Sparkles, SquarePlay, Star, Type, WandSparkles } from 'lucide-react'
 import { draggable } from './carry'
 import { FIELD, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
+import { hearSound, SOUNDS } from './sfx'
 import { EFFECTS } from './effects'
 import { FILTERS } from './look'
 import { TRANSITIONS } from './model'
@@ -65,11 +66,12 @@ function Card({ item, used, proxy, common, disabled, onAdd, onCommon }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, onEffect, onSticker, tab, children }) {
+export default function MediaPanel({ files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
   const isMedia = tab === 'video' || tab === 'audio'
+  const sfx = tab === 'audio' && canSfx && place === 'sfx'
   const shown = (place === 'common' ? common.filter((f) => !f.file.missing) : files).filter((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab) && f.file.name.toLowerCase().includes(query.trim().toLowerCase()))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -80,10 +82,24 @@ export default function MediaPanel({ files, proxyOf, common, onCommon, folder, c
           <span className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" /><input type="search" aria-label="Buscar en los medios" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} className={`${FIELD} pl-7`} /></span>
         </div>
       )}
-      {isMedia && <div className="px-2 pb-1"><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }]} value={place} onChange={setPlace} /></div>}
+      {isMedia && <div className="px-2 pb-1"><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }, ...(tab === 'audio' && canSfx ? [{ id: 'sfx', label: 'Efectos' }] : [])]} value={sfx ? 'sfx' : place === 'sfx' ? 'project' : place} onChange={setPlace} /></div>}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {isMedia && place === 'common' && !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Guarda aquí lo que uses en todos los vídeos, como un final o un logo: pulsa la estrella de un archivo o Importar.</p>}
-        {isMedia && <ul className={GRID}>{shown.map((item) => <Card key={item.id} item={item} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
+        {sfx && [...new Set(SOUNDS.map((x) => x.group))].map((group) => (
+          <section key={group} className="mb-3">
+            <h3 className="mb-1 text-xs font-semibold text-foreground-secondary">{group}</h3>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-1.5">
+              {SOUNDS.filter((x) => x.group === group && x.label.toLowerCase().includes(query.trim().toLowerCase())).map(({ id, label, length }) => (
+                <div key={id} {...draggable('sound', id)} className="group flex h-9 cursor-grab items-center gap-1 rounded bg-surface-elevated pl-1 pr-1 text-xs hover:bg-border">
+                  <button type="button" aria-label={`Oír ${label}`} onClick={() => hearSound(id)} className="rounded p-1 text-link hover:bg-background"><Play className="h-3.5 w-3.5 fill-current" /></button>
+                  <span className="min-w-0 flex-1 truncate">{label}</span><span className="text-[10px] tabular-nums text-muted-foreground group-hover:hidden">{String(length).replace('.', ',')}s</span>
+                  <button type="button" aria-label={`Añadir ${label}`} disabled={busy} onClick={() => onSound(id)} className="hidden rounded-full bg-primary p-0.5 text-primary-foreground group-hover:block"><Plus className="h-3.5 w-3.5" /></button>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+        {isMedia && !sfx && <ul className={GRID}>{shown.map((item) => <Card key={item.id} item={item} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
         {tab === 'text' && (
           <div className={GRID}>
             {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
@@ -105,9 +121,11 @@ export default function MediaPanel({ files, proxyOf, common, onCommon, folder, c
           </div>
         )}
         {tab === 'filter' && (
-          <div className={GRID}>
-            {FILTERS.map(({ id, label }) => <button key={label} type="button" {...draggable('filter', id)} onClick={() => onFilter(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample filter={{ id, amount: 1 }} /></span>{label}</button>)}
-          </div>
+          <>
+          {[...new Set(FILTERS.map((f) => f.group))].map((group) => <section key={group} className="mb-3"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{group}</h3><div className={GRID}>
+            {FILTERS.filter((f) => f.group === group).map(({ id, label }) => <button key={label} type="button" {...draggable('filter', id)} onClick={() => onFilter(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample filter={{ id, amount: 1 }} /></span>{label}</button>)}
+          </div></section>)}
+          </>
         )}
       </div>
       {folder && isMedia && place === 'project' && (

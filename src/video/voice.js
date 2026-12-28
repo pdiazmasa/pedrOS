@@ -42,9 +42,8 @@ function wav({ data, rate }) {
   return new Uint8Array(bytes.buffer)
 }
 
-/** Guarda la grabación. Devuelve el archivo, listo para importar. */
-export async function saveVoice(sound, folder) {
-  const name = `Voz en off ${new Date().toLocaleString('sv-SE').replaceAll(':', '.')}.wav`
+/** Guarda un sonido en la carpeta del proyecto. Devuelve el archivo, listo para importar. */
+export async function saveSound(sound, folder, name = `Voz en off ${new Date().toLocaleString('sv-SE').replaceAll(':', '.')}`) {
   const data = wav(sound)
-  return disk ? new DiskFile(await disk.saveFile(folder, name, data)) : new File([data], name, { type: 'audio/wav' })
+  return disk ? new DiskFile(await disk.saveFile(folder, `${name}.wav`, data)) : new File([data], `${name}.wav`, { type: 'audio/wav' })
 }

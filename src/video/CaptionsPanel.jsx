@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { DANGER, ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
-import { Slider, Toggle } from './controls'
+import { Color, Slider, Toggle } from './controls'
+import { CAPTION_STYLES, loadFont } from './fonts'
+import { drawFrame } from './render'
 import { CAPTIONS, captionText, clearCaptions, remove, styleCaptions, writeCaption } from './model'
 import { canTranscribe, stopTranscribing } from './speech'
 
@@ -21,15 +23,35 @@ function Line({ item, active, onSeek, onWrite, onRemove }) {
   )
 }
 
+const WORDS = [{ w: 'Así', in: 0, out: 1 }, { w: 'queda', in: 1, out: 2 }]
+/** Muestra de un aspecto, dibujada como en el vídeo. */
+function CaptionSample({ look }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    let alive = true
+    loadFont(look.font).then(() => {
+      if (!alive || !ref.current) return
+      const project = { format: '16:9', background: '#48484a', media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], captions: [{ id: 'c', at: 0, duration: 2, words: WORDS }], captionStyle: { ...CAPTIONS, ...look, size: 0.3, y: 0.5 } }
+      drawFrame(ref.current.getContext('2d', { alpha: false }), 160, 90, project, 1.2, new Map())
+    })
+    return () => { alive = false }
+  }, [look])
+  return <canvas ref={ref} width={160} height={90} className="block aspect-video w-full rounded" />
+}
+
 /** Aspecto de todos los subtítulos. */
 export function CaptionStyle({ style: captions, edit, endGroup }) {
   const slider = (label, key, min, max) => <Slider label={label} value={captions[key]} min={min} max={max} step={0.005} digits={1} rest={CAPTIONS[key]} onChange={(v) => edit((p) => styleCaptions(p, { [key]: v }), `caption-${key}`)} onEnd={endGroup} />
   return (
     <>
+      <div className="grid grid-cols-3 gap-1.5">{CAPTION_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={`Subtítulos: ${label}`} title={label} onClick={() => edit((p) => styleCaptions(p, values))} className="min-w-0 overflow-hidden rounded text-[11px] text-muted-foreground hover:text-foreground"><CaptionSample look={values} /><span className="block truncate pt-0.5">{label}</span></button>)}</div>
+      <div className="flex items-center gap-2 text-xs text-foreground-secondary"><Color label="Color de los subtítulos" value={captions.color ?? '#ffffff'} onChange={(color) => edit((p) => styleCaptions(p, { color }), 'caption-color')} onEnd={endGroup} />Letra<Color label="Color del borde o la caja" value={captions.back ?? '#000000'} onChange={(back) => edit((p) => styleCaptions(p, { back }), 'caption-back')} onEnd={endGroup} />Borde{captions.highlight && <><Color label="Color de la palabra que suena" value={captions.accent ?? '#ffd60a'} onChange={(accent) => edit((p) => styleCaptions(p, { accent }), 'caption-accent')} onEnd={endGroup} />Resaltado</>}</div>
       <Segmented label="Estilo" options={STYLES} value={captions.style} onChange={(style) => edit((p) => styleCaptions(p, { style }))} />
       {slider('Tamaño', 'size', 0.03, 0.15)}
       {slider('Altura', 'y', 0.05, 0.95)}
-      <Toggle label="Resaltar palabra" checked={captions.highlight} onChange={(highlight) => edit((p) => styleCaptions(p, { highlight }))} />
+      <Toggle label="Resaltar palabra" checked={Boolean(captions.highlight)} onChange={(highlight) => edit((p) => styleCaptions(p, { highlight }))} />
+      <Toggle label="Mayúsculas" checked={Boolean(captions.upper)} onChange={(on) => edit((p) => styleCaptions(p, { upper: on || undefined }))} />
+      <Toggle label="Palabra a palabra" checked={Boolean(captions.only)} onChange={(on) => edit((p) => styleCaptions(p, { only: on || undefined }))} />
     </>
   )
 }

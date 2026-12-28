@@ -44,7 +44,7 @@ export function toggleFavorite(name) {
 }
 
 /** Estilos de texto preparados. */
-const none = { stroke: undefined, box: undefined, shadow: undefined, font: undefined, bold: undefined, italic: undefined }
+const none = { stroke: undefined, box: undefined, shadow: undefined, font: undefined, bold: undefined, italic: undefined, gradient: undefined, bend: undefined }
 export const TEXT_STYLES = [
   { id: 'outline', label: 'Borde', values: { ...none, color: '#ffffff', stroke: { color: '#000000', width: 0.16 } } },
   { id: 'plain', label: 'Limpio', values: { ...none, color: '#ffffff' } },
@@ -57,5 +57,37 @@ export const TEXT_STYLES = [
   { id: 'poster', label: 'Cartel', values: { ...none, color: '#ffffff', font: 'Anton' } },
   { id: 'comic', label: 'Cómic', values: { ...none, color: '#ffffff', stroke: { color: '#e01f3d', width: 0.22 }, font: 'Bangers' } },
   { id: 'hand', label: 'A mano', values: { ...none, color: '#ffffff', font: 'Caveat', shadow: { color: '#000000', blur: 0.1 } } },
+  { id: 'gold', label: 'Oro', values: { ...none, color: '#fff3b0', gradient: '#c98a1b', font: 'Cinzel', stroke: { color: '#3b2503', width: 0.06 }, shadow: { color: '#000000', blur: 0.15 } } },
+  { id: 'fire', label: 'Fuego', values: { ...none, color: '#ffe55c', gradient: '#ff3b1f', font: 'Bebas Neue', shadow: { color: '#ff5a1f', blur: 0.3 } } },
+  { id: 'ice', label: 'Hielo', values: { ...none, color: '#ffffff', gradient: '#6fd3ff', font: 'Russo One', stroke: { color: '#0b3a66', width: 0.12 } } },
+  { id: 'sunset', label: 'Atardecer', values: { ...none, color: '#ff9a5c', gradient: '#ff2d95', font: 'Unbounded' } },
+  { id: 'chrome', label: 'Cromo', values: { ...none, color: '#ffffff', gradient: '#7d8794', font: 'Michroma', stroke: { color: '#1b2430', width: 0.08 } } },
+  { id: 'blue', label: 'Neón azul', values: { ...none, color: '#e6faff', shadow: { color: '#00b7ff', blur: 0.45 }, font: 'Audiowide' } },
+  { id: 'green', label: 'Neón verde', values: { ...none, color: '#eaffea', shadow: { color: '#19ff5a', blur: 0.45 }, font: 'Orbitron' } },
+  { id: 'arch', label: 'Arco', values: { ...none, color: '#ffffff', bend: 0.45, font: 'Bungee', stroke: { color: '#111111', width: 0.14 } } },
+  { id: 'tag', label: 'Rótulo rojo', values: { ...none, color: '#ffffff', box: { color: '#e01f3d', opacity: 1 }, font: 'Barlow Condensed' } },
+  { id: 'news', label: 'Noticias', values: { ...none, color: '#0b1e4a', box: { color: '#ffd60a', opacity: 1 }, font: 'Archivo Black' } },
+  { id: 'typewriter', label: 'Máquina', values: { ...none, color: '#f4ead5', font: 'Special Elite', shadow: { color: '#000000', blur: 0.08 } } },
+  { id: 'pixel', label: 'Videojuego', values: { ...none, color: '#7ee2a8', font: 'Press Start 2p', stroke: { color: '#06281a', width: 0.18 } } },
+  { id: 'retro', label: 'Retro', values: { ...none, color: '#ffd9a0', gradient: '#ff6b4a', font: 'Shrikhand', stroke: { color: '#4a1530', width: 0.14 } } },
+  { id: 'horror', label: 'Terror', values: { ...none, color: '#e02020', font: 'Creepster', shadow: { color: '#000000', blur: 0.3 } } },
+  { id: 'sign', label: 'Firma', values: { ...none, color: '#ffffff', font: 'Great Vibes', shadow: { color: '#000000', blur: 0.1 } } },
+  { id: 'wedding', label: 'Boda', values: { ...none, color: '#fff7ea', font: 'Parisienne', shadow: { color: '#6b4a2a', blur: 0.2 } } },
+  { id: 'sport', label: 'Deporte', values: { ...none, color: '#ffffff', gradient: '#ffd60a', font: 'Teko', italic: true, stroke: { color: '#0a0a0a', width: 0.1 } } },
   { id: 'elegant', label: 'Elegante', values: { ...none, color: '#ffffff', font: 'Playfair Display', italic: false, bold: false } },
+]
+
+/** Aspectos preparados para los subtítulos. */
+const bare = { color: undefined, accent: undefined, back: undefined, upper: undefined, only: undefined, font: undefined, highlight: false }
+export const CAPTION_STYLES = [
+  { id: 'classic', label: 'Clásico', values: { ...bare, style: 'outline' } },
+  { id: 'karaoke', label: 'Karaoke', values: { ...bare, style: 'outline', highlight: true, font: 'Montserrat' } },
+  { id: 'marker', label: 'Marcador', values: { ...bare, style: 'outline', highlight: 'box', accent: '#e0218a', font: 'Poppins', upper: true } },
+  { id: 'word', label: 'Una palabra', values: { ...bare, style: 'outline', only: true, upper: true, font: 'Anton', color: '#ffffff', size: 0.12 } },
+  { id: 'yellow', label: 'Amarillo', values: { ...bare, style: 'outline', color: '#ffd60a', upper: true, font: 'Bebas Neue', size: 0.09 } },
+  { id: 'box', label: 'Caja', values: { ...bare, style: 'box', font: 'Inter' } },
+  { id: 'white', label: 'Caja blanca', values: { ...bare, style: 'box', back: '#ffffff', color: '#111111', highlight: true, accent: '#0071e3', font: 'Poppins' } },
+  { id: 'green', label: 'Verde', values: { ...bare, style: 'outline', highlight: true, accent: '#3dff7c', upper: true, font: 'Archivo Black' } },
+  { id: 'cinema', label: 'Cine', values: { ...bare, style: 'plain', color: '#f4ead5', font: 'Lato', size: 0.05 } },
+  { id: 'comic', label: 'Cómic', values: { ...bare, style: 'outline', back: '#e01f3d', highlight: true, font: 'Bangers', size: 0.09 } },
 ]
