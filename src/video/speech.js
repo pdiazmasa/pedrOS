@@ -2,7 +2,7 @@
 import { disk } from './disk'
 import { preview } from './library'
 import { durationOf, soundtrack } from './model'
-import { scheduleSound } from './player'
+import { scheduleSound } from './sound'
 
 const RATE = 16000
 export const canTranscribe = () => (disk?.version ?? 0) >= 2
@@ -15,7 +15,7 @@ export async function transcribe(project, language, onProgress) {
     const source = await preview(sound.media, 'video')
     if (!source?.audio) continue
     voices++
-    await scheduleSound(context, context.destination, source, { ...sound, volume: 1 }, 0)
+    await scheduleSound(context, context.destination, source, { ...sound, volume: 1, gain: 1, keys: null, denoise: false }, 0)
   }
   if (!voices) throw new Error('Estos clips no tienen sonido.')
   const data = (await context.startRendering()).getChannelData(0)

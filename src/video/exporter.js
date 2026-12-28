@@ -1,22 +1,26 @@
 /** Exporta el montaje desde los originales, fotograma a fotograma. */
-import { AudioBufferSource, CanvasSource, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
+import { AudioBufferSource, CanvasSource, MovOutputFormat, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
 import { full, picture } from './library'
 import { requireLuts } from './lut'
 import { AAC, ensureAac, pickEncoder } from './media'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
-import { drawable, scheduleSound } from './player'
-import { drawFrame, loadFonts } from './render'
+import { loadFonts } from './fonts'
+import { drawable } from './player'
+import { scheduleSound } from './sound'
+import { drawFrame } from './render'
 
 const RATE = 48000
 
-export async function exportVideo(project, { short, target, onProgress, signal }) {
+/** Megabits por segundo recomendados. HEVC necesita menos para verse igual. */
+export const bitrateFor = (project, { short, fps, quality = 1, codec }) => { const { width, height } = frameSize(project.format, short); return Math.round(width * height * fps * (codec === 'hevc' ? 0.1 : 0.15) * quality) }
+
+/** `quality`: 1 es la tasa de bits recomendada. `format`: 'mp4' o 'mov'. */
+export async function exportVideo(project, { short, fps = project.fps ?? 30, quality = 1, codec: wanted = 'hevc', format = 'mp4', target, onProgress, signal }) {
   const { width, height } = frameSize(project.format, short)
-  const fps = project.fps ?? 30
   const duration = durationOf(project)
   const total = Math.max(1, Math.round(duration * fps))
   const places = layout(project)
   const captions = placeCaptions(project, places)
-  const bitrate = Math.round(width * height * fps * 0.15)
   const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 
   const layers = [...places, ...layoutOverlays(project)]
@@ -34,7 +38,7 @@ export async function exportVideo(project, { short, target, onProgress, signal }
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.set(id, source)
   }
-  await loadFonts()
+  await loadFonts(project)
   await requireLuts(project)
   await ensureAac()
 
@@ -48,10 +52,11 @@ export async function exportVideo(project, { short, target, onProgress, signal }
   }
   stop()
 
-  const { codec } = await pickEncoder({ width, height, bitrate, frameRate: fps })
+  const { codec } = await pickEncoder({ width, height, bitrate: bitrateFor(project, { short, fps, quality, codec: wanted }), frameRate: fps }, wanted)
+  const bitrate = bitrateFor(project, { short, fps, quality, codec })
   const canvas = new OffscreenCanvas(width, height)
   const context = canvas.getContext('2d', { alpha: false })
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target })
+  const output = new Output({ format: new (format === 'mov' ? MovOutputFormat : Mp4OutputFormat)({ fastStart: false }), target })
   const video = new CanvasSource(canvas, { codec, bitrate, keyFrameInterval: 2 })
   output.addVideoTrack(video, { frameRate: fps })
   const audio = mixed && new AudioBufferSource(AAC)

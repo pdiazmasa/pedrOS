@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths: ['desktop/**', '.github/workflows/editator.yml']
 permissions:
-  contents: read
+  contents: write # para publicar la versión
 env:
   WHISPER: v1.9.5
 jobs:
@@ -63,9 +63,18 @@ jobs:
       - name: Instalar y probar
         shell: pwsh
         run: |
-          Start-Process -Wait -FilePath "dist/Instalar Editator.exe" -ArgumentList "/S"
+          Start-Process -Wait -FilePath "dist/Editator-Instalar.exe" -ArgumentList "/S"
           Start-Sleep 5
           Get-Process Editator -ErrorAction SilentlyContinue | Stop-Process -Force
           $env:PYTHONIOENCODING = "utf-8"
           python prueba.py
           exit $LASTEXITCODE
+      - name: Publicar la versión
+        # Los programas instalados miran aquí si hay una nueva.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if gh release view "$version" >/dev/null 2>&1; then echo "$version ya está publicada"; exit 0; fi
+          gh release create "$version" dist/Editator-Instalar.exe dist/Editator-Instalar.exe.blockmap dist/latest.yml --title "Editator $version" --notes "Programa de Windows. Descarga Editator-Instalar.exe y ábrelo."

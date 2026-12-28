@@ -1,0 +1,29 @@
+import { keyTime, resolve } from './keys'
+import { FORMATS, placeOf } from './model'
+import { boxOf, textBox } from './render'
+
+/** Caja, en partes del fotograma, de un elemento en `time`; null si no se ve. */
+export function frameOf(project, id, time) {
+  const place = placeOf(project, id)
+  if (!place || time < place.start - 0.001 || time > place.end + 0.001) return null
+  const [a, b] = FORMATS[project.format]
+  const [W, H] = [1000, (1000 * b) / a]
+  const item = resolve(place.clip, keyTime(place, time))
+  const media = project.media[item.media]
+  if (!media && item.text === undefined) return null
+  const box = media ? boxOf(item, media.width, media.height, W, H) : textBox(item, W, H)
+  return { item, x: box.x / W, y: box.y / H, w: box.w / W, h: box.h / H, angle: box.angle }
+}
+
+/** Lo que hay bajo un punto del visor, de arriba abajo. */
+export function pickAt(project, time, x, y) {
+  const [a, b] = FORMATS[project.format]
+  const order = (list) => [...project[list]].sort((p, q) => (q.track ?? 0) - (p.track ?? 0))
+  return [...order('texts'), ...order('overlays'), ...project.clips.toReversed()].find(({ id }) => {
+    const box = frameOf(project, id, time)
+    if (!box) return false
+    const turn = (-box.angle * Math.PI) / 180
+    const [dx, dy] = [(x - box.x) * a, (y - box.y) * b]
+    return Math.abs(dx * Math.cos(turn) - dy * Math.sin(turn)) < (box.w * a) / 2 && Math.abs(dx * Math.sin(turn) + dy * Math.cos(turn)) < (box.h * b) / 2
+  })?.id
+}

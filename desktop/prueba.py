@@ -36,6 +36,12 @@ with sync_playwright() as p:
         sys.exit(1)
     print('página', page.url, '|', page.locator('body').inner_text()[:80].replace('\n', ' · '), '| versión', page.evaluate('editator.version'))
     listed = page.evaluate('f => editator.list(f)', folder)
+    # Exportar sin preguntar: no pisa lo que haya.
+    saved = [page.evaluate("""async (f) => { const id = await editator.startExport('Año 1', f, { format: 'mov', direct: true }); await editator.writeExport(id, 0, new Uint8Array([1, 2, 3])); return editator.endExport(id, true) }""", folder) for _ in range(2)]
+    print('exportar', saved)
+    assert [os.path.basename(s) for s in saved] == ['Año 1.mov', 'Año 1 (2).mov'] and all(os.path.getsize(s) == 3 for s in saved)
+    for s in saved:
+        os.remove(s)
     print('carpeta', [x['name'] for x in listed])
     print('lectura', page.evaluate('async f => [...(await editator.read(f, 0, 4))]', listed[0]['path']))
     print('proyecto', page.evaluate("f => editator.saveProject(f, 'Mi año: 1/2', { id: 'x', data: {} })", folder), page.evaluate("f => editator.findProject(f, 'x')", folder))

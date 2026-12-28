@@ -61,11 +61,13 @@ export async function readsFast(video) {
   return count > 10 && fps > video.info.fps * 2.5 // en una transición se leen dos a la vez
 }
 
-export async function pickEncoder(options) {
-  for (const codec of ['avc', 'hevc']) {
+/** `wanted`: el códec que se prueba primero. */
+export async function pickEncoder(options, wanted = 'avc') {
+  const codecs = wanted === 'hevc' ? ['hevc', 'avc'] : ['avc', 'hevc']
+  for (const codec of codecs) {
     if (await canEncodeVideo(codec, { ...options, hardwareAcceleration: 'prefer-hardware' })) return { codec, hardware: true }
   }
-  for (const codec of ['avc', 'hevc']) if (await canEncodeVideo(codec, options)) return { codec, hardware: false }
+  for (const codec of codecs) if (await canEncodeVideo(codec, options)) return { codec, hardware: false }
   throw new Error('Este navegador no puede crear un vídeo de este tamaño.')
 }
 
@@ -119,7 +121,8 @@ export async function convert(video, { short, bitrate, target, keyFrameInterval,
 export const canPickFile = () => 'showSaveFilePicker' in window
 /** Pregunta dónde guardar (ordenador) y escribe ahí directamente. */
 export async function chosenFile(suggestedName) {
-  const handle = await window.showSaveFilePicker({ suggestedName, types: [{ description: 'Vídeo', accept: { 'video/mp4': ['.mp4'] } }] })
+  const accept = suggestedName.endsWith('.mov') ? { 'video/quicktime': ['.mov'] } : { 'video/mp4': ['.mp4'] }
+  const handle = await window.showSaveFilePicker({ suggestedName, types: [{ description: 'Vídeo', accept }] })
   return new StreamTarget(await handle.createWritable(), { chunked: true })
 }
 

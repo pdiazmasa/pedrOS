@@ -46,6 +46,12 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         runtimeCaching: [
           {
+            // Letras del editor: se guardan al usarlas.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.endsWith('.woff2'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'letras', expiration: { maxEntries: 200 } },
+          },
+          {
             urlPattern: ({ url }) => url.pathname.startsWith('/bible/') || url.pathname === '/world.json',
             handler: 'StaleWhileRevalidate',
             options: { cacheName: 'bible' },

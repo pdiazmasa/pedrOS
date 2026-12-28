@@ -1,13 +1,14 @@
 /** Reproduce el montaje: el sonido marca el tiempo y la imagen lo sigue. */
-import { AudioBufferSink, CanvasSink, EncodedPacketSink } from 'mediabunny'
+import { CanvasSink, EncodedPacketSink } from 'mediabunny'
 import { hold, touch } from './background'
 import { picture, preview } from './library'
 import { loadLuts } from './lut'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt } from './model'
-import { drawFrame, placeClip } from './render'
+import { fontsOf, loadFonts } from './fonts'
+import { drawFrame, widthOf } from './render'
+import { scheduleSound } from './sound'
 
 const AHEAD = 1 // s de antelación con que se abre el clip siguiente
-const DUCK = 0.25 // volumen de la música mientras se habla
 const QUEUE = 8 // fotogramas listos por clip
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -16,14 +17,17 @@ const PREVIEW = 720 // lado corto de la vista previa
 /** Fotogramas ya reducidos al tamaño en que se ven: en 4K cada uno ocuparía 33 MB. */
 function sinkOf(video, poolSize, project, clip) {
   const { width: W, height: H } = frameSize(project.format, PREVIEW)
-  const { width, height } = project.media[clip.media]
-  const shown = clip.size ? clip.size * W * (clip.turn % 180 ? width / height : 1) : placeClip(clip, width, height, W, H)[clip.turn % 180 ? 'h' : 'w']
-  return new CanvasSink(video, { poolSize, width: Math.max(16, Math.round(Math.min(width, shown))) })
+  const { width } = project.media[clip.media]
+  const shown = widthOf(clip, project.media[clip.media], W, H)
+  const wanted = Math.max(16, Math.round(Math.min(width, shown)))
+  return Object.assign(new CanvasSink(video, { poolSize, width: wanted }), { wanted })
 }
 
-/** Fotogramas de un instante: { id del clip → imagen }. `layers`: clips y capas, colocados. `rough`: vale el fotograma clave más próximo, mucho más rápido. */
-export async function framesAt(project, layers, time, rough = false) {
+/** Fotogramas de un instante: { id del clip → imagen }. `layers`: clips y capas, colocados. `rough`: vale el fotograma clave más próximo, mucho más rápido. `cache`: fotogramas de la última vez, por si siguen valiendo. */
+export async function framesAt(project, layers, time, rough = false, cache = new Map()) {
   const frames = new Map()
+  const old = new Map(cache)
+  cache.clear()
   for (const place of layers) {
     if (time < place.start || time >= place.end) continue
     try {
@@ -36,8 +40,14 @@ export async function framesAt(project, layers, time, rough = false) {
       if (!source?.video) continue
       let at = sourceAt(place, time)
       if (rough) at = (await new EncodedPacketSink(source.video).getKeyPacket(at, { metadataOnly: true }))?.timestamp ?? at
-      const frame = await sinkOf(source.video, 1, project, place.clip).getCanvas(at)
-      if (frame) frames.set(place.clip.id, drawable(frame.canvas))
+      const sink = sinkOf(source.video, 1, project, place.clip)
+      const key = `${place.clip.media}|${Math.round(at * 1000)}`
+      const known = old.get(key)
+      // Mientras no haga falta más detalle, sirve el que ya está leído.
+      const frame = known && (known.source === source) && known.width >= sink.wanted ? known : { source, width: sink.wanted, canvas: (await sink.getCanvas(at))?.canvas }
+      if (!frame.canvas) continue
+      cache.set(key, frame)
+      frames.set(place.clip.id, drawable(frame.canvas))
     } catch (e) {
       console.error('Fotograma:', e)
     }
@@ -86,51 +96,6 @@ class Reader {
   close() { this.closed = true; this.wake?.() }
 }
 
-/** Programa un sonido en `context`. `origin`: instante del contexto que equivale al segundo 0 del montaje. */
-export async function scheduleSound(context, output, source, sound, origin, from = 0, live = null) {
-  const { speed } = sound
-  const end = sound.at + (sound.out - sound.in) / speed
-  if (!source?.audio || end <= from) return
-  const gain = context.createGain()
-  const first = Math.max(from, sound.at)
-  if (sound.dips?.length) {
-    // La música baja un poco antes de la voz y vuelve despacio.
-    const dip = context.createGain()
-    const points = sound.dips.flatMap(({ at, end: until }) => [[at - 0.3, 1], [at, DUCK], [until, DUCK], [until + 0.6, 1]])
-    const before = points.findLastIndex(([t]) => t <= first)
-    const [a, b] = [points[before], points[before + 1]]
-    dip.gain.setValueAtTime(a && b ? a[1] + ((b[1] - a[1]) * (first - a[0])) / (b[0] - a[0]) : 1, Math.max(0, origin + first))
-    for (const [t, value] of points.slice(before + 1)) dip.gain.linearRampToValueAtTime(value, Math.max(0, origin + t))
-    gain.connect(dip)
-    dip.connect(output)
-  } else gain.connect(output)
-  const level = (t) => sound.volume * Math.min(1, sound.fadeIn ? Math.max(0, (t - sound.at) / sound.fadeIn) : 1, sound.fadeOut ? Math.max(0, (end - t) / sound.fadeOut) : 1)
-  const when = (t) => Math.max(0, origin + t)
-  gain.gain.setValueAtTime(level(first), when(first))
-  for (const t of [sound.at + sound.fadeIn, end - sound.fadeOut, end]) if (t > first) gain.gain.linearRampToValueAtTime(level(t), when(t))
-
-  const start = sound.in + (first - sound.at) * speed
-  for await (const { buffer, timestamp } of new AudioBufferSink(source.audio).buffers(start, sound.out)) {
-    if (live?.stopped) return
-    const skip = Math.max(0, start - timestamp)
-    const length = Math.min(buffer.duration, sound.out - timestamp) - skip
-    if (length <= 0) continue
-    let at = origin + sound.at + (timestamp + skip - sound.in) / speed
-    let offset = skip
-    const late = context.currentTime - at
-    if (live && late > 0) { offset += late * speed; at = context.currentTime }
-    if (offset - skip < length) {
-      const node = context.createBufferSource()
-      node.buffer = buffer
-      node.playbackRate.value = speed
-      node.connect(gain)
-      node.start(at, offset, length - (offset - skip))
-      if (live) { live.nodes.add(node); node.onended = () => live.nodes.delete(node) }
-    }
-    while (live && !live.stopped && at > context.currentTime + 2) await wait(100)
-  }
-}
-
 export class Player {
   constructor(canvas, onTime, onState) {
     this.canvas = canvas
@@ -140,6 +105,7 @@ export class Player {
     this.time = 0
     this.playing = false
     this.readers = new Map()
+    this.cache = new Map() // fotogramas del instante quieto
     this.still = 0
   }
 
@@ -148,6 +114,8 @@ export class Player {
     this.places = layout(project)
     this.layers = [...this.places, ...layoutOverlays(project)]
     loadLuts(project).then((fresh) => { if (fresh && !this.playing && this.project === project) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
+    const fonts = fontsOf(project).join()
+    if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(project).then(() => { if (!this.playing) this.seek(this.time) }) }
     this.captions = placeCaptions(project, this.places)
     this.duration = durationOf(project)
     const { width, height } = frameSize(project.format, PREVIEW)
@@ -170,16 +138,21 @@ export class Player {
     this.again = true
     if (this.seeking) return
     this.seeking = true
+    const release = hold() // primero, lo que se está mirando
     try {
       while (this.again && !this.playing && !this.closed) {
         this.again = false
         // Al final del todo se ve el último fotograma, no negro.
         const now = Math.min(this.time, Math.max(0, this.duration - 0.03))
-        const frames = await framesAt(this.project, this.layers, now, this.rough)
-        if (!this.again && !this.playing) this.draw(now, frames)
+        const frames = await framesAt(this.project, this.layers, now, this.rough, this.cache)
+        if (!this.again && !this.playing) {
+          this.draw(now, frames)
+          if (frames.size) this.drawn = true // ya hay algo que enseñar en la portada
+        }
       }
     } finally {
       this.seeking = false
+      release()
     }
   }
 

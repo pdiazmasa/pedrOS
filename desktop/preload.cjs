@@ -10,7 +10,7 @@ const on = (name) => (listener) => {
 }
 
 contextBridge.exposeInMainWorld('editator', {
-  version: 3,
+  version: 4,
   ...Object.fromEntries(names.map((name) => [name, call(name)])),
   onOpen: on('open'),
   onTranscribing: on('transcribing'),

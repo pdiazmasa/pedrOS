@@ -1,20 +1,23 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AudioLines, Blend, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Type, Volume2, VolumeX } from 'lucide-react'
-import { card, PEAKS, stepFor, thumbnail, waveform } from './library'
+import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
 import {
-  clamp, clipsEnd, compact, durationOf, find, layout, lengthOf, markersOf, moveClips, placeOf, setTrack, settle, speedOf, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update,
+  clamp, compact, durationOf, find, joined, layout, lengthOf, markersOf, placeOf, setTrack, settle, speedOf, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update,
 } from './model'
+import { keyTimes } from './keys'
+import { offsetOf } from './speed'
 import { useTime } from './useTime'
 
 const PAD = 16 // px a cada lado
-const SNAP = 8 // px
+const SNAP = 12 // px a los que se nota el imán
 const RULER = 28
 const FREE = 22 // hueco arriba, para soltar en una pista nueva
 const GAP = 3
 const HEIGHT = { captions: 24, texts: 28, overlays: 46, clips: 70, audio: 44 }
+const EMPTY = 22 // pista libre
 const NAME = 15 // tira con el nombre
 const ICONS = { captions: Captions, texts: Type, overlays: Layers, clips: Film, audio: AudioLines }
-const LABELS = { captions: 'Subtítulos', texts: 'Texto', overlays: 'Vídeo', clips: 'Principal', audio: 'Audio' }
+const LABELS = { captions: 'Subtítulos', texts: 'Texto', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
 const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', audio: 'bg-[#1f4470]' }
 
 /** Miniaturas del trozo que se ve. */
@@ -40,13 +43,13 @@ function Strip({ media, info, from, width, px, speed, height }) {
 }
 
 /** Una foto o un logo repetido a lo largo del bloque. */
-function Still({ media, name, height }) {
+function Still({ media, height }) {
   const [url, setUrl] = useState(null)
   useEffect(() => {
     let alive = true
-    card({ id: media, kind: 'image', file: { name } }).then((c) => alive && setUrl(c.url)).catch(() => {})
+    still(media).then((image) => alive && setUrl(image)).catch(() => {})
     return () => { alive = false }
-  }, [media, name])
+  }, [media])
   return url && <span aria-hidden="true" className="absolute inset-x-0 bg-contain bg-repeat-x" style={{ top: NAME, height, backgroundImage: `url(${url})` }} />
 }
 
@@ -97,11 +100,13 @@ function Marker({ x, top = 0, label, onSeek, onRemove }) {
 function rowsOf(project, hasCaptions) {
   const rows = []
   let top = RULER + FREE
-  const add = (list, track) => { rows.push({ list, track, top, height: HEIGHT[list] }); top += HEIGHT[list] + GAP }
+  const add = (list, track) => { const height = track !== undefined && track === tracksOf(project, list) ? EMPTY : HEIGHT[list]; rows.push({ list, track, top, height }); top += height + GAP }
   if (hasCaptions) add('captions')
-  for (const list of ['texts', 'overlays']) for (let t = tracksOf(project, list) - 1; t >= 0; t--) add(list, t)
+  for (let t = tracksOf(project, 'texts') - 1; t >= 0; t--) add('texts', t)
+  // Siempre hay una pista libre de vídeo y otra de audio donde soltar cosas.
+  for (let t = tracksOf(project, 'overlays'); t >= 0; t--) add('overlays', t)
   add('clips')
-  for (let t = 0; t < tracksOf(project, 'audio'); t++) add('audio', t)
+  for (let t = 0; t <= tracksOf(project, 'audio'); t++) add('audio', t)
   return { rows, bottom: top }
 }
 
@@ -130,6 +135,7 @@ export default function Timeline({ project, missing, captions, clock, playing, p
   const [moving, setMoving] = useState(null) // clips que se están recolocando: { ids, dx, dy, … }
   const [box, setBox] = useState(null) // marco de selección: { x0, y0, x1, y1 }
   const [blade, setBlade] = useState(null)
+  const [caught, setCaught] = useState(null) // dónde se ha pegado lo que se arrastra
   const places = useMemo(() => layout(project), [project])
   const { rows, bottom } = useMemo(() => rowsOf(project, captions.length > 0), [project, captions.length])
   const duration = durationOf(project)
@@ -189,8 +195,8 @@ export default function Timeline({ project, missing, captions, clock, playing, p
     const row = rowAt(y)
     const main = row.list === 'clips' || !project.clips.length
     onDropMedia(id, {
-      time: main ? Math.min(t, clipsEnd(project)) : snap(t), index: places.filter((p) => (p.start + p.end) / 2 < t).length, main, over: !main && row.list !== 'audio',
-      track: row.list === 'overlays' ? row.track + (y < row.top ? 1 : 0) : row.list === 'audio' ? row.track : undefined,
+      time: snap(t), main, over: !main && row.list !== 'audio',
+      track: row.list === 'overlays' ? row.track : row.list === 'audio' ? row.track : undefined,
     })
   }
 
@@ -200,7 +206,9 @@ export default function Timeline({ project, missing, captions, clock, playing, p
     const items = [...places, ...TIMED.flatMap((l) => project[l].map((i) => ({ clip: i, start: i.at, end: i.at + lengthOf(i) })))].filter((p) => !skip.includes(p.clip.id))
     const points = [0, clock.get(), ...(project.markers ?? []), ...items.flatMap((p) => [p.start, p.end, ...markersOf(p)])]
     const near = points.reduce((best, p) => (Math.abs(p - t) < Math.abs(best - t) ? p : best), Infinity)
-    return Math.abs(near - t) * px < SNAP ? near : t
+    const caught = Math.abs(near - t) * px < SNAP
+    setCaught(caught ? near : null)
+    return caught ? near : t
   }
 
   function begin(event, item, list, mode) {
@@ -234,11 +242,9 @@ export default function Timeline({ project, missing, captions, clock, playing, p
     if (d.list === 'captions') return
     const key = `${d.mode}-${d.item.id}-${d.x}`
     if (d.mode !== 'move') {
-      let delta = dx / px
-      if (d.list !== 'clips') {
-        const end = d.mode === 'in' ? d.item.at : d.item.at + lengthOf(d.item)
-        delta = snap(end + delta, d.ids) - end
-      }
+      const own = placeOf(d.project, d.item.id)
+      const edge = d.mode === 'in' ? own.start : own.end
+      const delta = snap(edge + dx / px, d.ids) - edge
       const next = trim(d.project, d.item.id, d.mode, delta)
       edit(() => next, key)
       if (d.list === 'clips') {
@@ -248,30 +254,26 @@ export default function Timeline({ project, missing, captions, clock, playing, p
       return
     }
     const row = rowAt(now.y)
-    if (d.list === 'clips') {
-      const ids = d.ids.filter((id) => places.some((p) => p.clip.id === id))
-      const own = places.find((p) => p.clip.id === d.item.id)
-      // Por encima de la pista principal, el clip pasa a una capa.
-      const up = ids.length === 1 && row.list !== 'clips' && row.list !== 'audio'
-      const center = (own.start + own.end) / 2 + dx / px
-      setMoving({ ids, dx, dy: up ? dy : 0, up, track: row.list === 'overlays' ? row.track + (now.y < row.top ? 1 : 0) : tracksOf(project, 'overlays'), at: Math.max(0, snap(own.start + dx / px, ids)), index: places.filter((p) => !ids.includes(p.clip.id) && (p.start + p.end) / 2 < center).length })
-      return
-    }
-    const items = d.ids.map((id) => find(d.project, id)).filter((f) => f && TIMED.includes(f.list))
+    const items = d.ids.map((id) => find(d.project, id)).filter((f) => f && f.list !== 'captions')
     const length = lengthOf(d.item)
     const raw = d.item.at + dx / px
-    const start = snap(raw, d.ids)
+    // Se pega por el principio, por el final o por uno de sus marcadores.
+    const inside = markersOf(placeOf(d.project, d.item.id)).map((m) => m - d.item.at)
+    const hooks = [0, length, ...inside].map((h) => snap(raw + h, d.ids) - h).filter((v) => v !== raw)
+    const start = hooks.length ? hooks.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a)) : raw
+    if (hooks.length) for (const h of [0, length, ...inside]) if (Math.abs(snap(start + h, d.ids) - start - h) < 1e-6 && snap(raw + h, d.ids) !== raw + h) { setCaught(start + h); break }
     const least = Math.min(...items.map((f) => f.item.at))
-    const shift = Math.max(-least, (start !== raw ? start : snap(raw + length, d.ids) - length) - d.item.at)
-    let lift = row.list === d.list ? row.track - (d.item.track ?? 0) : 0
+    const shift = Math.max(-least, start - d.item.at)
+    let lift = d.list !== 'clips' && row.list === d.list ? row.track - (d.item.track ?? 0) : 0
     // Por encima de su última pista se crea otra.
     const first = rows.find((r) => r.list === d.list)
-    if (d.list === 'audio' ? now.y > bottom : first && now.y < first.top) lift = tracksOf(d.project, d.list) - (d.item.track ?? 0)
+    if (d.list !== 'clips' && (d.list === 'audio' ? now.y > bottom : first && now.y < first.top)) lift = tracksOf(d.project, d.list) - (d.item.track ?? 0)
     if (items.some((f) => f.list === d.list && (f.item.track ?? 0) + lift < 0)) lift = 0
     const main = d.list === 'overlays' && items.length === 1 && row.list === 'clips'
-    const t = d.item.at + shift + length / 2
+    // De la pista de abajo a las de encima.
+    const up = d.list === 'clips' && items.length === 1 && row.list !== 'clips' && row.list !== 'audio'
     // Hasta soltar solo se mueve el dibujo: si no, las pistas cambiarían de sitio bajo el ratón.
-    setMoving({ ids: items.map((f) => f.item.id), dx: shift * px, dy, shift, lift, list: d.list, ...(main && { main, index: places.filter((p) => (p.start + p.end) / 2 < t).length }) })
+    setMoving({ ids: items.map((f) => f.item.id), dx: shift * px, dy, shift, lift, list: d.list, main, up, track: row.list === 'overlays' ? row.track : tracksOf(project, 'overlays') })
   }
 
   function finish(event) {
@@ -284,19 +286,18 @@ export default function Timeline({ project, missing, captions, clock, playing, p
         else { onSelect([d.item.id]); if (d.mode === 'move') onSeek(timeAt(event)) }
       }
     } else if (moving?.main) {
-      edit((p) => compact(toClip(p, moving.ids[0], moving.index)))
+      edit((p) => compact(toClip(p, moving.ids[0], find(p, moving.ids[0]).item.at + moving.shift)))
     } else if (moving?.up) {
-      edit((p) => toOverlay(p, moving.ids[0], moving.at, moving.track))
-    } else if (moving?.list) {
+      edit((p) => toOverlay(p, moving.ids[0], find(p, moving.ids[0]).item.at + moving.shift, moving.track))
+    } else if (moving) {
       const { ids, shift, lift } = moving
       edit((p) => compact(settle(ids.reduce((next, id) => {
         const { item, list } = find(next, id)
-        return update(next, id, { at: Math.round((item.at + shift) * 1000) / 1000, track: (item.track ?? 0) + (list === moving.list ? lift : 0) })
+        return update(next, id, { at: Math.round((item.at + shift) * 1000) / 1000, ...(list !== 'clips' && { track: (item.track ?? 0) + (list === moving.list ? lift : 0) }) })
       }, p), p)))
-    } else if (moving) {
-      edit((p) => { const next = moveClips(p, moving.ids, moving.index); return next.clips.every((c, i) => c === p.clips[i]) ? p : next })
     }
     setMoving(null)
+    setCaught(null)
     endGroup()
   }
 
@@ -360,17 +361,16 @@ export default function Timeline({ project, missing, captions, clock, playing, p
             ))}
           </>
         )}
+        {chosen && item.keys && keyTimes(item).map((t) => { const at = item.in !== undefined && !item.hold ? offsetOf(item, t) : t; return at >= -0.001 && at <= length + 0.001 && <span key={t} aria-hidden="true" className="pointer-events-none absolute bottom-1 z-10 h-2 w-2 -translate-x-1/2 rotate-45 border border-black/50 bg-[#fff]" style={{ left: at * px }} /> })}
         {list !== 'captions' && markersOf({ clip: item, start, end: start + length }).map((t) => <Marker key={t} x={(t - start) * px} top={NAME - 2} label={`Marcador del clip en ${minutes(t)}`} onSeek={() => onSeek(t)} onRemove={() => edit((p) => toggleMarker(p, t, item.id))} />)}
       </div>
     )
   }
 
   const name = (text, extra) => <span className="absolute inset-x-0 top-0 flex gap-2 truncate px-1.5" style={{ height: NAME, lineHeight: `${NAME}px` }}><span className="truncate">{text}</span>{extra && <span className="opacity-75">{extra}</span>}</span>
-  const speedLabel = (item) => (speedOf(item) !== 1 ? `${String(speedOf(item)).replace('.', ',')}×` : '')
+  const speedLabel = (item) => (item.curve ? 'Curva' : speedOf(item) !== 1 ? `${String(speedOf(item)).replace('.', ',')}×` : '')
   const step = [0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 64) ?? 600
   const clipsRow = rows.find((r) => r.list === 'clips')
-  const rest = moving && places.filter((p) => !moving.ids.includes(p.clip.id))
-  const caret = moving?.index !== undefined && !moving.up && (rest[moving.index]?.start ?? rest.at(-1)?.end ?? 0)
 
   return (
     <div className="flex min-h-0 lg:flex-1">
@@ -396,7 +396,7 @@ export default function Timeline({ project, missing, captions, clock, playing, p
             aria-label="Posición"
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
-            className="sticky top-0 z-20 cursor-pointer touch-none border-b border-border bg-surface text-[11px] tabular-nums text-muted-foreground"
+            className="sticky top-0 z-20 cursor-pointer touch-none outline-none border-b border-border bg-surface text-[11px] tabular-nums text-muted-foreground"
             style={{ height: RULER }}
             onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); onSeek(timeAt(e), true) }}
             onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(timeAt(e), true) }}
@@ -413,10 +413,10 @@ export default function Timeline({ project, missing, captions, clock, playing, p
               const common = { item, list: row.list, start: item.at, length: lengthOf(item), row }
               if (row.list === 'texts') return block({ ...common, tint: TINT.texts, label: `Texto: ${item.text}`, children: <span className="block truncate px-1.5">{item.text || 'Texto'}</span> })
               const info = project.media[item.media]
-              if (row.list === 'audio') return block({ ...common, tint: TINT.audio, label: `Audio: ${info.name}`, children: <><Wave key={`Wave-${missing.includes(item.media)}`} media={item.media} kind={info.kind} from={item.in} to={item.out} volume={item.volume} top={NAME} height={row.height - NAME} />{name(info.name, speedLabel(item))}</> })
+              if (row.list === 'audio') return block({ ...common, tint: TINT.audio, label: `Audio: ${info.name}`, children: <><Wave key={`Wave-${missing.includes(item.media)}`} media={item.media} kind={info.kind} from={item.in} to={item.out} volume={item.volume * (item.gain ?? 1)} top={NAME} height={row.height - NAME} />{name(info.name, speedLabel(item))}</> })
               return block({
                 ...common, tint: info.kind === 'image' ? TINT.image : TINT.overlays, label: `Encima: ${info.name}`,
-                children: <>{info.kind === 'image' ? <Still key={`Still-${missing.includes(item.media)}`} media={item.media} name={info.name} height={row.height - NAME} /> : <Strip key={`Strip-${missing.includes(item.media)}`} media={item.media} info={info} height={row.height - NAME} from={item.in} width={lengthOf(item) * px} px={px} speed={speedOf(item)} />}{missing.includes(item.media) && <span className="absolute inset-0 bg-red-500/50" />}{name(missing.includes(item.media) ? `Falta ${info.name}` : info.name, speedLabel(item))}</>,
+                children: <>{info.kind === 'image' ? <Still key={`Still-${missing.includes(item.media)}`} media={item.media} height={row.height - NAME} /> : <Strip key={`Strip-${missing.includes(item.media)}`} media={item.media} info={info} height={row.height - NAME} from={item.in} width={lengthOf(item) * px} px={px} speed={(item.out - item.in) / lengthOf(item)} />}{missing.includes(item.media) && <span className="absolute inset-0 bg-red-500/50" />}{name(missing.includes(item.media) ? `Falta ${info.name}` : info.name, speedLabel(item))}</>,
               })
             })
           })}
@@ -427,8 +427,8 @@ export default function Timeline({ project, missing, captions, clock, playing, p
               item: clip, list: 'clips', start, length: end - start, row: clipsRow, tint: TINT.clips, label: `Clip: ${info.name}`,
               children: (
                 <>
-                  {info.kind === 'image' ? <Still key={`Still-${missing.includes(clip.media)}`} media={clip.media} name={info.name} height={film} /> : <Strip key={`Strip-${missing.includes(clip.media)}`} media={clip.media} info={info} height={film} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : speedOf(clip)} />}
-                  {!clip.hold && <Wave key={`Wave-${missing.includes(clip.media)}`} media={clip.media} kind={info.kind} from={clip.in} to={clip.out} volume={clip.volume} top={NAME + film} height={16} />}
+                  {info.kind === 'image' ? <Still key={`Still-${missing.includes(clip.media)}`} media={clip.media} height={film} /> : <Strip key={`Strip-${missing.includes(clip.media)}`} media={clip.media} info={info} height={film} from={clip.in} width={(end - start) * px} px={px} speed={clip.hold ? 0 : (clip.out - clip.in) / lengthOf(clip)} />}
+                  {!clip.hold && <Wave key={`Wave-${missing.includes(clip.media)}`} media={clip.media} kind={info.kind} from={clip.in} to={clip.out} volume={clip.volume * (clip.gain ?? 1)} top={NAME + film} height={16} />}
                   {missing.includes(clip.media) && <span className="absolute inset-0 bg-red-500/50" />}
                   {name(missing.includes(clip.media) ? `Falta ${info.name}` : info.name, info.kind === 'image' ? 'Foto' : clip.hold ? 'Congelado' : speedLabel(clip))}
                   {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}
@@ -436,15 +436,15 @@ export default function Timeline({ project, missing, captions, clock, playing, p
               ),
             })
           })}
-          {!moving && places.slice(1).map(({ clip, start, overlap }) => (
+          {!moving && places.filter((p, i) => joined(places, i)).map(({ clip, start, overlap }) => (
             <span key={clip.id} data-block className="absolute z-10 -translate-x-1/2" style={{ left: PAD + (start + overlap / 2) * px, top: clipsRow.top + NAME + 8 }}>
               {clip.transition
                 ? <button type="button" aria-label="Transición entre clips" title="Cambiar la transición" onClick={() => onTransition(clip.id)} className="flex h-6 w-6 items-center justify-center rounded bg-[#fff] text-black"><Blend className="h-3.5 w-3.5" /></button>
                 : <span className="pointer-events-none absolute -top-[23px] w-0.5 bg-surface" style={{ height: clipsRow.height }} />}
             </span>
           ))}
-          {caret !== null && caret !== undefined && caret !== false && <span aria-hidden="true" className="pointer-events-none absolute z-30 w-0.5 bg-link" style={{ left: PAD + caret * px - 1, top: clipsRow.top - 4, height: clipsRow.height + 8 }} />}
           {box && <span aria-hidden="true" className="pointer-events-none absolute z-40 border border-link bg-link/15" style={{ left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }} />}
+          {caught !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 w-px bg-[#30d5c8]" style={{ left: PAD + caught * px, top: RULER }} />}
           {tool === 'cut' && blade !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 border-l border-dashed border-[#ffd60a]" style={{ left: blade, top: RULER }} />}
           <Playhead clock={clock} px={px} />
         </div>

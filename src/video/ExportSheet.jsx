@@ -1,16 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
-import { ErrorNote, PRIMARY, QUIET, SECONDARY, Sheet } from '../components/ui'
+import { ErrorNote, Sheet } from '../components/ui'
 import { hold } from './background'
-import { disk, diskExport } from './disk'
+import { canSaveDirect, disk, diskExport } from './disk'
+import { FIELD, PRIMARY, QUIET, SECONDARY } from './kit'
 import { canPickFile, chosenFile, temporaryFile } from './media'
 import { original } from './library'
-import { exportVideo } from './exporter'
-import { usedMedia } from './model'
+import { bitrateFor, exportVideo } from './exporter'
+import { durationOf, frameSize, usedMedia } from './model'
 
 const clock = (s) => (s >= 60 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`)
 
-/** Exporta en 4K o 1080p. En el ordenador escribe donde elijas; en el móvil, se guarda al terminar. */
-export default function ExportSheet({ project, name, folder, onMissing, onClose }) {
+const SIZES = [[2160, '4K'], [1440, '2K'], [1080, '1080p'], [720, '720p'], [480, '480p']]
+const QUALITIES = [[0.6, 'Más baja'], [1, 'Recomendada'], [1.8, 'Más alta']]
+const KEY = 'editator-exportar'
+const saved = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {} } catch { return {} } }
+
+function Row({ label, children }) {
+  return <label className="flex min-h-9 items-center gap-3 text-sm"><span className="w-28 shrink-0 text-muted-foreground">{label}</span><span className="min-w-0 flex-1">{children}</span></label>
+}
+
+/** Exporta el montaje. En el ordenador escribe en la carpeta; en el móvil, se guarda al terminar. */
+export default function ExportSheet({ project, name, folder: own, onMissing, onClose }) {
+  const [title, setTitle] = useState(name)
+  const [folder, setFolder] = useState(own)
+  const [options, setOptions] = useState(() => ({ quality: 1, codec: 'hevc', format: 'mp4', ...saved(), short: project.short ?? 1080, fps: project.fps ?? 30 }))
+  const choose = (values) => setOptions((now) => { const next = { ...now, ...values }; try { localStorage.setItem(KEY, JSON.stringify({ quality: next.quality, codec: next.codec, format: next.format })) } catch { /* sin espacio */ } return next })
+  const format = disk && !canSaveDirect ? 'mp4' : options.format
   const control = useRef(null)
   const [progress, setProgress] = useState(null) // { done, left }
   const [result, setResult] = useState(null) // archivo listo (móvil), ruta (programa) o true
@@ -28,16 +43,16 @@ export default function ExportSheet({ project, name, folder, onMissing, onClose 
     return () => { window.removeEventListener('beforeunload', warn); lock?.release(); release() }
   }, [busy])
 
-  async function start(short) {
+  async function start() {
     setError('')
     let saving = null
     try {
-      const file = `${name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Vídeo'}.mp4`
+      const file = `${title.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Vídeo'}.${format}`
       const missing = []
       for (const [id, { kind }] of Object.entries(usedMedia(project))) if (!(await original(id, kind, true))) missing.push(id)
       if (missing.length) { onMissing(missing); return }
       if (disk) {
-        saving = await diskExport(name, folder)
+        saving = await diskExport(title.trim() || 'Vídeo', folder, format)
         if (!saving) return
       }
       const temporary = disk || canPickFile() ? null : await temporaryFile(file)
@@ -46,7 +61,7 @@ export default function ExportSheet({ project, name, folder, onMissing, onClose 
       setProgress({ done: 0, left: null })
       const from = performance.now()
       await exportVideo(project, {
-        short, target, signal: control.current.signal,
+        ...options, format, target, signal: control.current.signal,
         onProgress: (done) => setProgress({ done, left: done > 0.03 ? ((performance.now() - from) / 1000) * (1 / done - 1) : null }),
       })
       setResult(saving ? await saving.finish(true) : temporary ? await temporary.read() : true)
@@ -86,9 +101,16 @@ export default function ExportSheet({ project, name, folder, onMissing, onClose 
       ) : result ? (
         result === true ? <p className="py-4 text-center font-semibold">Vídeo guardado</p> : <button type="button" onClick={keep} className={`w-full ${PRIMARY}`}>Guardar vídeo</button>
       ) : (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => start(1080)} className={SECONDARY}>1080p</button>
-          <button type="button" onClick={() => start(2160)} className={PRIMARY}>4K</button>
+        <div className="space-y-2">
+          <Row label="Nombre"><input aria-label="Nombre del archivo" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} className={FIELD} /></Row>
+          {disk && <Row label="Carpeta"><button type="button" title={folder ?? undefined} onClick={async () => { const path = await disk.pickFolder(folder); if (path) setFolder(path) }} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir'}</button></Row>}
+          <Row label="Resolución"><select aria-label="Resolución" value={options.short} onChange={(e) => choose({ short: Number(e.target.value) })} className={FIELD}>{SIZES.map(([short, label]) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${label} · ${width} × ${height}`}</option> })}</select></Row>
+          <Row label="Tasa de bits"><select aria-label="Tasa de bits" value={options.quality} onChange={(e) => choose({ quality: Number(e.target.value) })} className={FIELD}>{QUALITIES.map(([quality, label]) => <option key={quality} value={quality}>{`${label} · ${Math.round(bitrateFor(project, { ...options, quality }) / 1e6)} Mbps`}</option>)}</select></Row>
+          <Row label="Codificación"><select aria-label="Codificación" value={options.codec} onChange={(e) => choose({ codec: e.target.value })} className={FIELD}><option value="hevc">HEVC</option><option value="avc">H.264</option></select></Row>
+          <Row label="Formato"><select aria-label="Formato del archivo" value={format} disabled={Boolean(disk) && !canSaveDirect} onChange={(e) => choose({ format: e.target.value })} className={FIELD}><option value="mp4">MP4</option><option value="mov">MOV</option></select></Row>
+          <Row label="Imágenes/s"><select aria-label="Imágenes por segundo al exportar" value={options.fps} onChange={(e) => choose({ fps: Number(e.target.value) })} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, options.fps])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select></Row>
+          <p className="pt-1 text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))} · unos {Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB</p>
+          <button type="button" onClick={start} className={`w-full ${PRIMARY}`}>Exportar</button>
         </div>
       )}
     </Sheet>

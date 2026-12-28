@@ -4,16 +4,16 @@ import { supabase } from '../supabaseClient'
 import { unwrap } from '../lib/db'
 import { emptyProject, settle, tidy } from './model'
 import { disk } from './disk'
-import { allDrafts, draftOf, dropDraft, folderOf, forget, keepDraft, setFolder } from './library'
+import { allDrafts, coverOf, draftOf, dropDraft, folderOf, forget, keepCover, keepDraft, setFolder } from './library'
 
 export async function loadProjects() {
   try {
-    return await unwrap(supabase.from('video_projects').select('id, name, updated_at, media:data->media').is('data->test', null).order('updated_at', { ascending: false }))
+    return await unwrap(supabase.from('video_projects').select('id, name, updated_at, data').is('data->test', null).order('updated_at', { ascending: false }))
   } catch (e) {
     // Sin conexión: los que ya se han abierto en este ordenador.
     const drafts = navigator.onLine ? [] : await allDrafts().catch(() => [])
     if (!drafts.length) throw e
-    return drafts.map(({ id, name, updated_at, project }) => ({ id, name, updated_at, media: project.media })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    return drafts.map(({ id, name, updated_at, project }) => ({ id, name, updated_at, data: project })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   }
 }
 export const createProject = async (name) => (await unwrap(supabase.from('video_projects').insert({ name, data: emptyProject() }).select('id').single())).id
@@ -24,13 +24,18 @@ export async function adoptProject({ folder, project }) {
   await setFolder(project.id, folder)
   return project.id
 }
+export async function copyProject({ id, name, data }) {
+  const copy = await unwrap(supabase.from('video_projects').insert({ name: `${name} (copia)`.slice(0, 80), data }).select('id').single())
+  const [folder, cover] = await Promise.all([folderOf(id), coverOf(id)])
+  await Promise.all([folder && setFolder(copy.id, folder), cover && keepCover(copy.id, cover)])
+}
 export const renameProject = (id, name) => unwrap(supabase.from('video_projects').update({ name }).eq('id', id))
 /** Borra el proyecto y las copias que ya no use ningún otro. Los originales no se tocan. */
 export async function deleteProject(project, others) {
   await unwrap(supabase.from('video_projects').delete().eq('id', project.id))
   await dropDraft(project.id).catch(() => {})
-  const used = new Set(others.flatMap((p) => Object.keys(p.media ?? {})))
-  await forget(Object.keys(project.media ?? {}).filter((id) => !used.has(id)))
+  const used = new Set(others.flatMap((p) => Object.keys(p.data.media ?? {})))
+  await forget(Object.keys(project.data.media ?? {}).filter((id) => !used.has(id)))
 }
 
 const DELAY = 800

@@ -1,0 +1,61 @@
+import { useRef } from 'react'
+import { RotateCw } from 'lucide-react'
+import { frameOf } from './frame'
+import { clamp, setAt } from './model'
+import { useTime } from './useTime'
+
+const STICK = 0.012 // a esta distancia del centro, se queda en él
+
+/** Marco sobre el visor para mover, cambiar de tamaño y girar lo elegido. */
+export default function Handles({ project, id, clock, edit, endGroup, onDouble }) {
+  const root = useRef(null)
+  const drag = useRef(null)
+  const time = useTime(clock)
+  const box = frameOf(project, id, time)
+  if (!box) return null
+  const scaling = box.item.zoom !== undefined || box.item.size === undefined ? 'zoom' : 'size'
+
+  const start = (mode) => (event) => {
+    if (event.button) return
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const view = root.current.parentElement.getBoundingClientRect()
+    const center = [view.left + box.x * view.width, view.top + box.y * view.height]
+    drag.current = {
+      mode, view, center, x: event.clientX, y: event.clientY, item: box.item, key: `${mode}-${id}-${event.timeStamp}`,
+      far: Math.hypot(event.clientX - center[0], event.clientY - center[1]), turn: Math.atan2(event.clientY - center[1], event.clientX - center[0]),
+    }
+  }
+  function move(event) {
+    const d = drag.current
+    if (!d || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const values = {}
+    if (d.mode === 'move') {
+      const zero = d.item.text !== undefined || d.item.size !== undefined ? 0.5 : 0
+      const stick = (v) => (Math.abs(v - zero) < STICK ? zero : v)
+      values.x = stick((d.item.x ?? zero) + (event.clientX - d.x) / d.view.width)
+      values.y = stick((d.item.y ?? zero) + (event.clientY - d.y) / d.view.height)
+      if (d.item.text !== undefined) { values.x = clamp(values.x, 0, 1); values.y = clamp(values.y, 0, 1) }
+    } else if (d.mode === 'scale') {
+      const factor = Math.hypot(event.clientX - d.center[0], event.clientY - d.center[1]) / Math.max(4, d.far)
+      values[scaling] = clamp((d.item[scaling] ?? 1) * factor, 0.02, d.item.text !== undefined ? 1.5 : 10)
+    } else {
+      const turned = ((Math.atan2(event.clientY - d.center[1], event.clientX - d.center[0]) - d.turn) * 180) / Math.PI
+      const angle = ((((d.item.angle ?? 0) + turned + 180) % 360) + 360) % 360 - 180
+      // Cerca de los rectos se queda en ellos.
+      const right = Math.round(angle / 90) * 90
+      values.angle = Math.abs(angle - right) < 3 ? right : Math.round(angle * 10) / 10
+    }
+    edit((p) => setAt(p, id, values, clock.get()), d.key)
+  }
+  const end = () => { drag.current = null; endGroup() }
+  const on = (mode) => ({ onPointerDown: start(mode), onPointerMove: move, onPointerUp: end, onPointerCancel: end })
+
+  return (
+    <div ref={root} className="pointer-events-none absolute z-10 ring-1 ring-[#fff]" style={{ left: `${(box.x - box.w / 2) * 100}%`, top: `${(box.y - box.h / 2) * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%`, transform: `rotate(${box.angle}deg)` }}>
+      <span {...on('move')} onDoubleClick={onDouble} aria-label="Mover" className="pointer-events-auto absolute inset-0 cursor-move touch-none" />
+      {[['left-0 top-0', 'cursor-nwse-resize'], ['left-full top-0', 'cursor-nesw-resize'], ['left-0 top-full', 'cursor-nesw-resize'], ['left-full top-full', 'cursor-nwse-resize']].map(([where, cursor]) => <span key={where} {...on('scale')} aria-label="Cambiar el tamaño" className={`pointer-events-auto absolute ${where} ${cursor} h-3 w-3 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border border-black/40 bg-[#fff]`} />)}
+      <span {...on('turn')} aria-label="Girar" className={`pointer-events-auto absolute left-1/2 flex h-5 w-5 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-full bg-[#fff] text-black ${box.y + box.h / 2 > 0.92 ? 'bottom-2' : '-bottom-7'}`}><RotateCw className="h-3 w-3" /></span>
+    </div>
+  )
+}

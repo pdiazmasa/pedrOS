@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 const KEY = 'editator-modulos'
 /** `slots`: qué módulo va en cada hueco (tres arriba y uno abajo). `columns`: anchos de los de arriba. `bottom`: parte del alto que ocupa el de abajo. */
-export const START = { slots: ['media', 'viewer', 'settings', 'timeline'], columns: [1.25, 2, 0.95], bottom: 0.45 }
+export const START = { slots: ['media', 'viewer', 'settings', 'timeline'], columns: [1.25, 2, 0.95], bottom: 0.48 }
 
 function load() {
   try {

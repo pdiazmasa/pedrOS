@@ -317,9 +317,19 @@ const actions = {
     }
     return null
   },
-  async startExport(_, name, folder) {
+  /** `options`: { format: 'mp4' | 'mov', direct: sin preguntar dónde }. */
+  async startExport(_, name, folder, { format = 'mp4', direct = false } = {}) {
+    const ext = format === 'mov' ? 'mov' : 'mp4'
     const base = folder ? await check(folder) : app.getPath('videos')
-    const { canceled, filePath } = await dialog.showSaveDialog(window, { title: 'Exportar', defaultPath: path.join(base, `${cleanName(name)}.mp4`), filters: [{ name: 'Vídeo', extensions: ['mp4'] }] })
+    if (direct && folder) {
+      // No se pisa ningún vídeo: si ya existe, se numera.
+      let filePath = path.join(base, `${cleanName(name)}.${ext}`)
+      for (let i = 2; fs.existsSync(filePath) || fs.existsSync(`${filePath}.exportando`); i++) filePath = path.join(base, `${cleanName(name)} (${i}).${ext}`)
+      const id = ++counter
+      exportsOpen.set(id, { file: filePath, temporary: `${filePath}.exportando`, handle: await fsp.open(`${filePath}.exportando`, 'w') })
+      return id
+    }
+    const { canceled, filePath } = await dialog.showSaveDialog(window, { title: 'Exportar', defaultPath: path.join(base, `${cleanName(name)}.${ext}`), filters: [{ name: 'Vídeo', extensions: [ext] }] })
     if (canceled) return null
     const id = ++counter
     const temporary = `${filePath}.exportando`
@@ -388,6 +398,14 @@ function createWindow() {
   webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' } })
   webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== ORIGIN) event.preventDefault() })
   webContents.on('did-fail-load', (_, code, __, ___, main) => { if (main && code !== -3) window.loadURL(OFFLINE) })
+  // Si la ventana se cae, se vuelve a abrir donde estaba: los cambios se guardan al momento.
+  let falls = 0
+  webContents.on('render-process-gone', (_, { reason }) => {
+    console.error('Ventana:', reason)
+    if (reason === 'clean-exit' || !window || ++falls > 3) return
+    setTimeout(() => window?.webContents.reload(), 500)
+    setTimeout(() => { falls = 0 }, 60000)
+  })
   webContents.on('will-prevent-unload', (event) => {
     const answer = dialog.showMessageBoxSync(window, { type: 'warning', message: 'Se está exportando un vídeo.', buttons: ['Seguir exportando', 'Salir'], defaultId: 0, cancelId: 0 })
     if (answer === 1) event.preventDefault()
@@ -398,8 +416,20 @@ function createWindow() {
     if (input.key === 'F12') webContents.toggleDevTools()
     if (input.key === 'F11') window.setFullScreen(!window.isFullScreen())
   })
-  webContents.session.setPermissionRequestHandler((_, permission, done) => done(permission === 'screen-wake-lock'))
+  webContents.session.setPermissionRequestHandler((_, permission, done) => done(['screen-wake-lock', 'fullscreen', 'local-fonts'].includes(permission)))
   window.loadURL(`${HOME}/video`)
+}
+
+/** Versiones nuevas: se descargan de GitHub por detrás y se instalan al cerrar el programa. */
+function update() {
+  if (!app.isPackaged) return
+  const { autoUpdater } = require('electron-updater')
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.on('error', (error) => console.error('Actualizar:', error.message))
+  const check = () => autoUpdater.checkForUpdates().catch(() => {}) // sin conexión: ya se mirará
+  check()
+  setInterval(check, 4 * 3600 * 1000)
 }
 
 app.whenReady().then(() => {
@@ -408,6 +438,7 @@ app.whenReady().then(() => {
   openFile(process.argv)
   createWindow()
   listen()
+  update()
 })
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => {

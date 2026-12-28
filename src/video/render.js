@@ -1,58 +1,53 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
+import { motion } from './animate'
+import { stack } from './fonts'
+import { keyTime, resolve } from './keys'
 import { cssFilter, lookOf, tint } from './look'
 import { applyLut } from './lut'
 import { layout, layoutOverlays, placeCaptions, shownTexts, trackState } from './model'
-
-const FONT = '"Geist Variable", Geist, -apple-system, sans-serif'
-export const loadFonts = () => Promise.all([document.fonts.load(`600 40px ${FONT}`), document.fonts.load(`700 40px ${FONT}`)]).catch(() => {})
+import { lengthOf } from './speed'
 
 /** Clips que se ven en `time`: uno, o dos durante una transición. */
-export const visibleAt = (places, time) => places.filter((p) => time >= p.start && time < p.end).slice(-2)
+const visibleAt = (places, time) => places.filter((p) => time >= p.start && time < p.end).slice(-2)
 
-/** Rectángulo que ocupa un clip de w × h (ya girado) dentro del fotograma. */
-export function placeClip(clip, width, height, W, H) {
-  const [w, h] = clip.turn % 180 ? [height, width] : [width, height]
-  const base = clip.fit ? Math.min(W / w, H / h) : Math.max(W / w, H / h)
-  const scale = base * (clip.zoom ?? 1)
-  const [dw, dh] = [w * scale, h * scale]
-  return { x: (W - dw) / 2 - ((clip.x ?? 0) * (dw - W)) / 2, y: (H - dh) / 2 - ((clip.y ?? 0) * (dh - H)) / 2, w: dw, h: dh }
+const RAD = Math.PI / 180
+/** Centro y tamaño, en píxeles, de un clip o una capa de w × h dentro de un fotograma de W × H. */
+export function boxOf(item, width, height, W, H) {
+  const [w, h] = item.turn % 180 ? [height, width] : [width, height]
+  if (item.size !== undefined) return { x: item.x * W, y: item.y * H, w: item.size * W, h: (item.size * W * h) / w, angle: item.angle ?? 0 }
+  const scale = (item.fit ? Math.min(W / w, H / h) : Math.max(W / w, H / h)) * (item.zoom ?? 1)
+  return { x: W * (0.5 + (item.x ?? 0)), y: H * (0.5 + (item.y ?? 0)), w: w * scale, h: h * scale, angle: item.angle ?? 0 }
+}
+/** Ancho del original que hace falta para dibujarlo sin perder detalle, contando sus fotogramas clave. */
+export function widthOf(item, { width, height }, W, H) {
+  const prop = item.size !== undefined ? 'size' : 'zoom'
+  const most = Math.max(item[prop] ?? 1, ...(item.keys?.[prop] ?? []).map(([, v]) => v))
+  const { w, h } = boxOf({ ...item, [prop]: most }, width, height, W, H)
+  return item.turn % 180 ? h : w
 }
 
-function drawClip(ctx, W, H, place, frames, extra = 1) {
+/** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
+function drawPicture(ctx, W, H, place, frames, time, extra = 1) {
   const frame = frames.get(place.clip.id)
   if (!frame) return
-  const { clip } = place
-  const box = placeClip(clip, frame.width, frame.height, W, H)
+  const clip = resolve(place.clip, keyTime(place, time))
+  const pose = motion(clip, time - place.start, lengthOf(place.clip))
+  const box = boxOf(clip, frame.width, frame.height, W, H)
   const look = lookOf(clip)
+  const [w, h] = clip.turn % 180 ? [box.h, box.w] : [box.w, box.h]
+  const graded = applyLut(frame, clip, w, h)
   ctx.save()
   if (extra !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(extra, extra); ctx.translate(-W / 2, -H / 2) }
-  const [w, h] = clip.turn % 180 ? [box.h, box.w] : [box.w, box.h]
-  const graded = applyLut(frame, clip.lut, w, h)
+  ctx.globalAlpha *= (clip.opacity ?? 1) * pose.alpha
   if (clip.fit === 'blur') drawBackdrop(ctx, W, H, clip, graded)
+  ctx.translate(box.x + pose.dx * W, box.y + pose.dy * H)
+  ctx.rotate((box.angle + pose.angle) * RAD)
+  ctx.scale(pose.scale, pose.scale)
   if (look) ctx.filter = cssFilter(look)
-  drawTurned(ctx, clip, graded, box)
+  drawTurned(ctx, clip, graded, { x: -box.w / 2, y: -box.h / 2, w: box.w, h: box.h })
   ctx.filter = 'none'
-  if (look) tint(ctx, look, box.x, box.y, box.w, box.h)
-  ctx.restore()
-}
-
-const SOFT = 0.3 // s que tarda en aparecer una capa suave
-/** Una capa: logo, foto o vídeo encima. */
-function drawOverlay(ctx, W, H, { clip, start, end }, frames, time) {
-  const source = frames.get(clip.id)
-  if (!source) return
-  const [fw, fh] = clip.turn % 180 ? [source.height, source.width] : [source.width, source.height]
-  const w = clip.size * W
-  const h = (w * fh) / fw
-  const box = { x: clip.x * W - w / 2, y: clip.y * H - h / 2, w, h }
-  const look = lookOf(clip)
-  const [iw, ih] = clip.turn % 180 ? [h, w] : [w, h]
-  ctx.save()
-  ctx.globalAlpha = (clip.opacity ?? 1) * (clip.soft ? Math.min(1, (time - start) / SOFT, (end - time) / SOFT) : 1)
-  if (look) ctx.filter = cssFilter(look)
-  drawTurned(ctx, clip, applyLut(source, clip.lut, iw, ih), box)
-  ctx.filter = 'none'
-  if (look && !source.image) tint(ctx, look, box.x, box.y, box.w, box.h)
+  // La capa de color taparía lo transparente de un logo o de un croma.
+  if (look && !frame.image && !clip.chroma) tint(ctx, look, -box.w / 2, -box.h / 2, box.w, box.h)
   ctx.restore()
 }
 
@@ -76,8 +71,8 @@ function drawBackdrop(ctx, W, H, clip, frame) {
   if (small.width !== w || small.height !== h) { small.width = w; small.height = h }
   const mini = small.getContext('2d', { alpha: false })
   mini.filter = 'blur(5px) brightness(.7)'
-  const box = placeClip({ turn: clip.turn, zoom: 1.15 }, frame.width, frame.height, w, h)
-  drawTurned(mini, clip, frame, box)
+  const box = boxOf({ turn: clip.turn, zoom: 1.15 }, frame.width, frame.height, w, h)
+  drawTurned(mini, clip, frame, { x: box.x - box.w / 2, y: box.y - box.h / 2, w: box.w, h: box.h })
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(small, 0, 0, W, H)
 }
@@ -94,61 +89,71 @@ function lines(ctx, text, max) {
   })
 }
 
-const ENTER = 0.35 // s que tarda en entrar o salir un texto animado
-const luminous = (hex) => { const n = parseInt(hex.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 90 }
+const SPREAD = 0.88 // parte del ancho que puede ocupar una línea
+/** Reparte un texto en líneas y mide su caja. Deja la letra puesta en `ctx`. */
+function layText(ctx, W, H, item) {
+  const size = item.size * Math.min(W, H)
+  ctx.font = `${item.italic ? 'italic ' : ''}${item.bold === false ? 400 : 700} ${size}px ${stack(item.font)}`
+  ctx.letterSpacing = `${(item.spacing ?? 0) * size}px`
+  const rows = lines(ctx, item.text, W * SPREAD).map((text) => ({ text, width: ctx.measureText(text).width }))
+  const height = size * (item.line ?? 1.2)
+  return { size, rows, height, w: Math.max(size * 0.5, ...rows.map((r) => r.width)), h: rows.length * height }
+}
+let ruler = null
+/** Caja de un texto: { x, y, w, h, angle }. */
+export function textBox(item, W, H) {
+  ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
+  const { w, h, size } = layText(ruler, W, H, item)
+  return { x: item.x * W, y: item.y * H, w: w + size * 0.5, h: h + size * 0.2, angle: item.angle ?? 0 }
+}
 
 /** Dibuja un texto. `time`: segundos desde que ha aparecido. */
-export function drawText(ctx, W, H, item, time) {
-  const size = item.size * Math.min(W, H)
-  const color = item.color ?? '#ffffff'
+export function drawText(ctx, W, H, source, time) {
+  const item = resolve(source, time)
+  const pose = motion(item, time, item.duration)
   ctx.save()
-  const enter = Math.min(1, time / ENTER)
-  const leave = Math.min(1, (item.duration - time) / ENTER)
-  const ease = 1 - (1 - enter) ** 3
-  if (item.anim === 'fade') ctx.globalAlpha = Math.min(enter, leave)
-  if (item.anim === 'up') { ctx.globalAlpha = Math.min(enter, leave); ctx.translate(0, (1 - ease) * size * 1.2) }
-  if (item.anim === 'pop') {
-    // Se pasa un poco de tamaño y vuelve.
-    const grow = enter < 1 ? 1 + 2.7 * (enter - 1) ** 3 + 1.7 * (enter - 1) ** 2 : Math.max(0.01, leave)
-    ctx.translate(item.x * W, item.y * H); ctx.scale(Math.max(0.01, grow), Math.max(0.01, grow)); ctx.translate(-item.x * W, -item.y * H)
-  }
-  ctx.font = `700 ${size}px ${FONT}`
-  ctx.textAlign = 'center'
+  ctx.globalAlpha *= (item.opacity ?? 1) * pose.alpha
+  ctx.translate(item.x * W + pose.dx * W, item.y * H + pose.dy * H)
+  ctx.rotate(((item.angle ?? 0) + pose.angle) * RAD)
+  ctx.scale(pose.scale, pose.scale)
+  const { size, rows, height, w, h } = layText(ctx, W, H, item)
+  ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
-  const rows = lines(ctx, item.text, W * 0.88)
-  const height = size * 1.2
+  const place = (row, i) => [item.align === 'left' ? -w / 2 : item.align === 'right' ? w / 2 - row.width : -row.width / 2, -h / 2 + height * (i + 0.5)]
   // Máquina de escribir: letras que ya han salido.
-  let letters = item.anim === 'type' ? Math.ceil((item.text.length * time) / Math.min(item.duration * 0.6, item.text.length * 0.06)) : Infinity
-  const x = item.x * W
-  const top = item.y * H - (rows.length * height) / 2
-  rows.forEach((full, i) => {
-    const row = full.slice(0, Math.max(0, letters))
-    letters -= full.length
-    const y = top + height * (i + 0.5)
-    if (item.style === 'box' && row) {
-      const w = ctx.measureText(row).width + size * 0.6
-      ctx.fillStyle = 'rgba(0,0,0,.72)'
-      ctx.beginPath()
-      ctx.roundRect(x - w / 2, y - height / 2, w, height + 1, size * 0.18)
-      ctx.fill()
-    }
-    if (item.style === 'outline') {
-      ctx.strokeStyle = luminous(color) ? 'rgba(0,0,0,.9)' : 'rgba(255,255,255,.95)'
-      ctx.lineWidth = size * 0.16
-      ctx.strokeText(row, x, y)
-    }
-    ctx.fillStyle = color
-    ctx.fillText(row, x, y)
-  })
+  let letters = Math.ceil(item.text.length * pose.letters)
+  const shown = rows.map((row) => { const text = row.text.slice(0, Math.max(0, letters)); letters -= row.text.length + 1; return text })
+  if (item.box) {
+    ctx.save()
+    ctx.globalAlpha *= item.box.opacity ?? 1
+    ctx.fillStyle = item.box.color
+    ctx.beginPath()
+    rows.forEach((row, i) => { if (!shown[i]) return; const [x, y] = place(row, i); ctx.roundRect(x - size * 0.3, y - height / 2, (shown[i] === row.text ? row.width : ctx.measureText(shown[i]).width) + size * 0.6, height + 1, size * 0.18) })
+    ctx.fill()
+    ctx.restore()
+  }
+  if (item.shadow) {
+    ctx.shadowColor = item.shadow.color
+    ctx.shadowBlur = item.shadow.blur * size * ctx.getTransform().a
+    ctx.shadowOffsetY = size * 0.03
+  }
+  if (item.stroke?.width) {
+    ctx.strokeStyle = item.stroke.color
+    ctx.lineWidth = size * item.stroke.width
+    rows.forEach((row, i) => ctx.strokeText(shown[i], ...place(row, i)))
+    ctx.shadowColor = 'transparent'
+  }
+  ctx.fillStyle = item.color ?? '#ffffff'
+  rows.forEach((row, i) => ctx.fillText(shown[i], ...place(row, i)))
   ctx.restore()
 }
 
 /** Subtítulo: como un texto, pero palabra a palabra, para poder resaltar la que suena. */
-function drawCaption(ctx, W, H, caption, { style, size: part, y, highlight }, time) {
+function drawCaption(ctx, W, H, caption, { style, size: part, y, highlight, font }, time) {
   const size = part * Math.min(W, H)
   ctx.save()
-  ctx.font = `700 ${size}px ${FONT}`
+  ctx.font = `700 ${size}px ${stack(font)}`
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
   const space = ctx.measureText(' ').width
@@ -211,16 +216,16 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   const [a, b] = seen
   const p = b?.overlap ? Math.min(1, (time - b.start) / b.overlap) : 1
   if (!b || p >= 1) {
-    if (seen.length) drawClip(ctx, W, H, seen.at(-1), frames)
+    if (seen.length) drawPicture(ctx, W, H, seen.at(-1), frames, time)
   } else {
     const type = b.clip.transition?.type
     const ease = p * p * (3 - 2 * p)
     /** Dibuja un clip desplazado y recortado a su hueco. */
-    const moved = (place, x, y) => { ctx.save(); ctx.translate(x * W, y * H); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawClip(ctx, W, H, place, frames); ctx.restore() }
+    const moved = (place, x, y) => { ctx.save(); ctx.translate(x * W, y * H); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); drawPicture(ctx, W, H, place, frames, time); ctx.restore() }
     if (type === 'black' || type === 'white') {
       if (type === 'white') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H) }
       ctx.globalAlpha = Math.abs(1 - 2 * p)
-      drawClip(ctx, W, H, p < 0.5 ? a : b, frames)
+      drawPicture(ctx, W, H, p < 0.5 ? a : b, frames, time)
     } else if (type === 'slide') {
       moved(a, -ease, 0)
       moved(b, 1 - ease, 0)
@@ -228,7 +233,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
       moved(a, 0, -ease)
       moved(b, 0, 1 - ease)
     } else if (type === 'wipe' || type === 'circle') {
-      drawClip(ctx, W, H, a, frames)
+      drawPicture(ctx, W, H, a, frames, time)
       ctx.save()
       ctx.beginPath()
       if (type === 'wipe') ctx.rect(0, 0, ease * W, H)
@@ -236,22 +241,22 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
       ctx.clip()
       ctx.fillStyle = '#000'
       ctx.fillRect(0, 0, W, H)
-      drawClip(ctx, W, H, b, frames)
+      drawPicture(ctx, W, H, b, frames, time)
       ctx.restore()
     } else if (type === 'blur') {
-      drawClip(ctx, W, H, a, frames)
+      drawPicture(ctx, W, H, a, frames, time)
       ctx.globalAlpha = p
-      drawClip(ctx, W, H, b, frames)
+      drawPicture(ctx, W, H, b, frames, time)
       ctx.globalAlpha = 1
       smear(ctx, W, H, 1 - Math.abs(1 - 2 * p))
     } else {
-      drawClip(ctx, W, H, a, frames, type === 'zoom' ? 1 + p * 0.35 : 1)
+      drawPicture(ctx, W, H, a, frames, time, type === 'zoom' ? 1 + p * 0.35 : 1)
       ctx.globalAlpha = p
-      drawClip(ctx, W, H, b, frames, type === 'zoom' ? 1.35 - p * 0.35 : 1)
+      drawPicture(ctx, W, H, b, frames, time, type === 'zoom' ? 1.35 - p * 0.35 : 1)
     }
     ctx.globalAlpha = 1
   }
-  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawOverlay(ctx, W, H, place, frames, time)
+  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, place, frames, time)
   for (const text of shownTexts(project)) if (time >= text.at && time < text.at + text.duration && text.text.trim()) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption && !trackState(project, 'captions').hidden) drawCaption(ctx, W, H, caption, project.captions, time)

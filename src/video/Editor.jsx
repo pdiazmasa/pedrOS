@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeftToLine, ArrowRightToLine, Bookmark, ChevronLeft, Copy, Expand, Film, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeftToLine, ArrowRightToLine, Bookmark, ChevronLeft, Copy, Expand, Film, FoldHorizontal, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError } from '../components/ui'
 import { touch } from './background'
 import CaptionsPanel from './CaptionsPanel'
 import { disk } from './disk'
 import ExportSheet from './ExportSheet'
 import Inspector from './Inspector'
-import { Icon, PRIMARY, SECONDARY, Segmented } from './kit'
-import { ACCEPT, canPick, folderOf, importFiles, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, unlock } from './library'
+import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
+import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addMedia, addText, clamp, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, freeze, importMedia, layout, paste, placeCaptions, removeAll, setTransition, split, toggleMarker, update, usedMedia,
+  addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, placeCaptions, removeAll, setTransition, split, toggleMarker, update, usedMedia,
 } from './model'
 import { Player } from './player'
-import { loadFonts, placeClip } from './render'
+import { pickAt } from './frame'
+import { loadFonts, TEXT_STYLES } from './fonts'
+import Handles from './Handles'
 import { renameProject, useProject } from './store'
 import Timeline from './Timeline'
 import { useCaptions } from './useCaptions'
@@ -38,7 +40,6 @@ export default function Editor() {
   const canvas = useRef(null)
   const player = useRef(null)
   const inputs = { video: useRef(null), audio: useRef(null), lut: useRef(null), relink: useRef(null) }
-  const drag = useRef(null)
   const [clock] = useState(createClock)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState([]) // ids elegidos
@@ -99,6 +100,19 @@ export default function Editor() {
     window.addEventListener('focus', look)
     return () => window.removeEventListener('focus', look)
   }, [folder])
+  // La portada de la lista es lo último que se ha visto.
+  useEffect(() => {
+    if (!project) return undefined
+    const timer = setInterval(() => {
+      const view = canvas.current
+      if (!view || !player.current?.drawn || player.current.playing) return
+      clearInterval(timer)
+      const small = Object.assign(document.createElement('canvas'), { width: 320, height: Math.round((320 * view.height) / view.width) })
+      small.getContext('2d').drawImage(view, 0, 0, small.width, small.height)
+      keepCover(id, small.toDataURL('image/jpeg', 0.75)).catch(() => {})
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [id, project])
   // El archivo del proyecto se guarda también en la carpeta.
   useEffect(() => {
     if (!folder || !project) return undefined
@@ -132,11 +146,8 @@ export default function Editor() {
   /** Parte lo elegido o, si no hay nada, el clip que hay en el cabezal. */
   const cut = useCallback(() => edit((p) => (selected.length ? selected : [null]).reduce((next, key) => split(next, player.current.time, key), p)), [edit, selected])
   const side = useCallback((edge) => {
-    const { time } = player.current
-    edit((p) => cutSide(p, time, edge, selected))
-    // Al quitar lo de la izquierda, los clips se corren: el cabezal va al corte.
-    if (edge === 'in') { const spot = layout(project).findLast((l) => time > l.start && time < l.end); if (spot && (!selected.length || selected.includes(spot.clip.id))) seek(spot.start + spot.overlap) }
-  }, [edit, project, seek, selected])
+    edit((p) => cutSide(p, player.current.time, edge, selected))
+  }, [edit, selected])
   const erase = useCallback(() => { if (selected.length) { edit((p) => compact(removeAll(p, selected))); setSelected([]) } }, [edit, selected])
   const mark = useCallback(() => edit((p) => toggleMarker(p, player.current.time, selected.length === 1 && find(p, selected[0]) ? selected[0] : null)), [edit, selected])
   const everything = useCallback(() => setSelected([...project.clips, ...project.texts, ...project.overlays, ...project.audio, ...(project.captions?.items ?? [])].map((i) => i.id)), [project])
@@ -151,9 +162,9 @@ export default function Editor() {
     if (!copied.current) return
     const copies = []
     // Lo que va por tiempo conserva la distancia entre sí.
-    const first = Math.min(...copied.current.map((c) => c.item.at ?? Infinity))
+    const first = Math.min(...copied.current.map((c) => c.item.at))
     const now = player.current.time
-    edit((p) => copied.current.reduce((next, { list, item }) => { const [after, copy] = paste(next, list, item, item.at === undefined ? now : now + item.at - first); copies.push(copy); return after }, p))
+    edit((p) => copied.current.reduce((next, { list, item }) => { const [after, copy] = paste(next, list, item, now + item.at - first); copies.push(copy); return after }, p))
     setSelected(copies)
   }, [edit])
   const still = useCallback(() => edit((p) => freeze(p, player.current.time)), [edit])
@@ -194,7 +205,9 @@ export default function Editor() {
     }
   }
 
-  const available = useMemo(() => [...new Map([...others, ...files].map((f) => [f.id, f])).values()], [files, others])
+  const [common, setCommon] = useState([]) // archivos para todos los proyectos
+  useEffect(() => { commonFiles().then(setCommon) }, [])
+  const available = useMemo(() => [...new Map([...common.filter((f) => !f.file.missing), ...others, ...files].map((f) => [f.id, f])).values()], [common, files, others])
   const said = useRemote({ id, project, name, files: available, edit, maker })
 
   /** Pone una LUT; `lut`: '' para quitarla o 'import' para elegir un archivo. */
@@ -252,10 +265,13 @@ export default function Editor() {
       setBusy(false)
     }
   }
-  async function importFrom(kind) {
+  /** `shared`: a los archivos comunes, sin meterlo en este proyecto. */
+  async function importFrom(kind, shared) {
     if (!canPick()) { inputs[kind].current.click(); return }
     try {
-      await bring(await pick(kind, folder))
+      const picked = await pick(kind, folder)
+      if (!shared) { await bring(picked); return }
+      for (const { id, kind: type } of await importFiles(picked)) setCommon(await toggleCommon({ id, kind: type, file: await original(id, type) }))
     } catch (e) {
       if (e.name !== 'AbortError') setError('No se ha podido abrir el archivo.')
     }
@@ -301,35 +317,12 @@ export default function Editor() {
   const locked = missing.some((m) => statusOf(m)?.locked)
   const copying = project ? Object.keys(project.media).map(statusOf).filter((s) => s?.progress !== undefined) : []
 
-  /* Arrastrar sobre la imagen: mueve el texto o la capa elegida, o el encuadre del clip elegido. */
-  const movable = found && ['clips', 'texts', 'overlays'].includes(found.list)
+  /** Pulsar en el visor elige lo que hay debajo. */
   function grab(event) {
-    if (!movable) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { x: event.clientX, y: event.clientY, item: found.item }
-  }
-  function pull(event) {
-    const d = drag.current
-    if (!d || !found) return
     const box = canvas.current.getBoundingClientRect()
-    const dx = (event.clientX - d.x) / box.width
-    const dy = (event.clientY - d.y) / box.height
-    const values = {}
-    if (found.list !== 'clips') {
-      values.x = clamp(d.item.x + dx, 0, 1)
-      values.y = clamp(d.item.y + dy, 0, 1)
-      if (Math.abs(values.x - 0.5) < 0.02) values.x = 0.5
-      if (found.list === 'overlays' && Math.abs(values.y - 0.5) < 0.015) values.y = 0.5
-    } else {
-      const info = project.media[d.item.media]
-      const { w, h } = placeClip({ ...d.item, x: 0, y: 0 }, info.width, info.height, box.width / box.height, 1)
-      const [spareX, spareY] = [w - box.width / box.height, h - 1]
-      if (Math.abs(spareX) > 0.001) values.x = clamp((d.item.x ?? 0) - (2 * dx * (box.width / box.height)) / spareX, -1, 1)
-      if (Math.abs(spareY) > 0.001) values.y = clamp((d.item.y ?? 0) - (2 * dy) / spareY, -1, 1)
-    }
-    edit((p) => update(p, d.item.id, values), `drag-${d.item.id}-${d.x}`)
+    const hit = pickAt(project, clock.get(), (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
+    setSelected(hit ? [hit] : [])
   }
-  const drop = () => { drag.current = null; endGroup() }
 
   const captions = useMemo(() => (project ? placeCaptions(project) : []), [project])
   const caption = useTime(clock, (time) => captions.findLast((c) => time >= c.at && time < c.end)?.id)
@@ -338,7 +331,8 @@ export default function Editor() {
   const under = useTime(clock, (time) => places.some((p) => time > p.start && time < p.end))
 
   const used = useMemo(() => new Set(project ? Object.keys(usedMedia(project)) : []), [project])
-  const newText = (style) => { const [next, textId] = addText(project, clock.get(), style); edit(() => next); setSelected([textId]) }
+  const saveName = () => { if (name.trim()) renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.')) }
+  const newText = (style) => { const [next, textId] = addText(project, clock.get(), TEXT_STYLES.find((t) => t.id === style)?.values); edit(() => next); setSelected([textId]) }
   const filterTargets = chosen.filter((c) => ['clips', 'overlays'].includes(c.list)).map((c) => c.item.id)
   /** Filtro del panel: a lo elegido o, si no, al clip que se ve. */
   function putFilter(filter) {
@@ -356,7 +350,9 @@ export default function Editor() {
       bar: <MediaTabs tab={tab} onTab={setTab} />,
       body: (
         <MediaPanel
-          files={available}
+          files={[...new Map([...others, ...files].map((f) => [f.id, f])).values()]}
+          common={common}
+          onCommon={(item) => toggleCommon(item).then(setCommon).catch(() => setError('No se ha podido guardar en comunes.'))}
           folder={folder}
           canFolder={Boolean(disk)}
           used={used}
@@ -377,17 +373,11 @@ export default function Editor() {
       title: 'Reproductor',
       body: (
         <div ref={viewer} className="flex min-h-0 flex-1 flex-col bg-surface">
-          <div className="flex h-[42vh] items-center justify-center p-2 [container-type:size] lg:h-auto lg:min-h-0 lg:flex-1">
-            <canvas
-              ref={canvas}
-              aria-label="Vista previa"
-              onPointerDown={grab}
-              onPointerMove={pull}
-              onPointerUp={drop}
-              onPointerCancel={drop}
-              className={`block bg-black ${movable ? 'cursor-move touch-none' : ''}`}
-              style={{ aspectRatio: `${ratio[0]} / ${ratio[1]}`, width: `min(100cqw - 1rem, (100cqh - 1rem) * ${ratio[0] / ratio[1]})` }}
-            />
+          <div className="flex h-[42vh] items-center justify-center overflow-hidden p-2 [container-type:size] lg:h-auto lg:min-h-0 lg:flex-1">
+            <div className="relative" style={{ aspectRatio: `${ratio[0]} / ${ratio[1]}`, width: `min(100cqw - 1rem, (100cqh - 1rem) * ${ratio[0] / ratio[1]})` }}>
+              <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
+              {found && !playing && ['clips', 'texts', 'overlays'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onDouble={() => document.querySelector('[aria-label="Texto"]')?.focus()} />}
+            </div>
           </div>
           <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 lg:h-9">
             <span className="flex gap-1.5"><Elapsed clock={clock} /><span className="text-xs tabular-nums text-muted-foreground">/ {minutes(duration)}</span></span>
@@ -406,19 +396,22 @@ export default function Editor() {
       title: found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} onLut={chooseLut} luts={allLuts} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
             </div>
           ) : (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 text-xs [&_dd]:truncate [&_dt]:text-muted-foreground">
-              <dt>Nombre</dt><dd>{name}</dd>
-              <dt>Formato</dt><dd>{project.format}</dd>
-              <dt>Imágenes/s</dt><dd>{project.fps ?? 30}</dd>
-              <dt>Duración</dt><dd>{minutes(duration)}</dd>
-              {folder && <><dt>Carpeta</dt><dd title={folder}>{folder}</dd></>}
-            </dl>
+            <div className="space-y-2.5 text-xs">
+              {[
+                ['Nombre', <input key="n" aria-label="Nombre del proyecto" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} className={FIELD} />],
+                ['Formato', <select key="f" aria-label="Relación de aspecto" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className={FIELD}>{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>],
+                ['Resolución', <select key="r" aria-label="Resolución" value={project.short ?? 1080} onChange={(e) => edit((p) => ({ ...p, short: Number(e.target.value) }))} className={FIELD}>{[480, 720, 1080, 1440, 2160].map((short) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${{ 480: '480p', 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K' }[short]} · ${width} × ${height}`}</option> })}</select>],
+                ['Imágenes/s', <select key="i" aria-label="Imágenes por segundo" value={project.fps ?? 30} onChange={(e) => edit((p) => ({ ...p, fps: Number(e.target.value) }))} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, project.fps ?? 30])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select>],
+                ...(disk ? [['Carpeta', <button key="c" type="button" title={folder ?? undefined} onClick={chooseFolder} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir carpeta'}</button>]] : []),
+                ['Duración', <span key="d" className="tabular-nums">{minutes(duration)}</span>],
+              ].map(([label, control]) => <div key={label} className="flex min-h-8 items-center gap-2"><span className="w-20 shrink-0 text-muted-foreground">{label}</span><span className="min-w-0 flex-1">{control}</span></div>)}
+            </div>
           )}
         </div>
       ),
@@ -444,6 +437,7 @@ export default function Editor() {
           <Icon icon={Trash2} label="Borrar" title="Borrar (Supr)" disabled={!chosen.length} onClick={erase} />
           <Icon icon={Bookmark} label="Marcador" title="Poner o quitar un marcador (M)" disabled={!duration} onClick={mark} />
           <Icon icon={Copy} label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!chosen.length} onClick={double} />
+          <Icon icon={FoldHorizontal} label="Juntar los clips" title="Quitar los huecos del vídeo base" disabled={!project.clips.length} onClick={() => edit(closeGaps)} />
           <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
             {said ? <span className="text-foreground">Claude: {said}</span> : busy ? 'Abriendo…' : copying.length > 0 && `Copia ligera ${Math.round((copying[0].progress ?? 0) * 100)} %${copying.length > 1 ? ` · ${copying.length}` : ''}`}
@@ -470,7 +464,7 @@ export default function Editor() {
       <header className="flex h-12 shrink-0 items-center gap-1 pt-[env(safe-area-inset-top)] lg:h-10">
         <Icon icon={ChevronLeft} label="Volver" title="Proyectos" onClick={() => navigate('/video')} />
         <Icon icon={LayoutDashboard} label="Colocar los módulos como al principio" onClick={workspace.reset} className="max-lg:hidden" />
-        <input aria-label="Nombre" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={() => name.trim() && renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.'))} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="mx-auto h-8 min-w-0 flex-1 truncate rounded bg-transparent px-2 text-center text-sm font-semibold outline-none focus:bg-surface lg:max-w-md" />
+        <input aria-label="Nombre" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="mx-auto h-8 min-w-0 flex-1 truncate rounded bg-transparent px-2 text-center text-sm font-semibold outline-none focus:bg-surface lg:max-w-md" />
         <button type="button" disabled={!project?.clips.length || busy} onClick={() => { player.current.pause(); setExporting(true) }} className={PRIMARY}>Exportar</button>
       </header>
       <LoadError failed={failed} onRetry={reload} />

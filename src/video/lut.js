@@ -38,7 +38,7 @@ function fromLog(id) {
   return { size, data }
 }
 
-export function parseCube(text) {
+function parseCube(text) {
   let size = 0
   const values = []
   let [min, max] = [[0, 0, 0], [1, 1, 1]]
@@ -79,8 +79,16 @@ function start() {
     out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); p.y = 1. - p.y; }`)
   add(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float; precision highp sampler3D;
-    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount;
-    void main() { vec4 c = texture(image, p); vec3 l = texture(lut, clamp(c.rgb, 0., 1.) * (size - 1.) / size + .5 / size).rgb; o = vec4(mix(c.rgb, l, amount), 1.); }`)
+    in vec2 p; out vec4 o; uniform sampler2D image; uniform sampler3D lut; uniform float size, amount, soft, range; uniform vec3 key;
+    vec2 tone(vec3 c) { return vec2(-.169 * c.r - .331 * c.g + .5 * c.b, .5 * c.r - .419 * c.g - .081 * c.b); }
+    void main() { vec4 c = texture(image, p); float a = 1.;
+      if (range > 0.) {
+        a = smoothstep(range, range + soft, distance(tone(c.rgb), tone(key)));
+        // El reflejo del fondo en los bordes: ese color no puede destacar sobre los otros dos.
+        if (key.g >= key.r && key.g >= key.b) c.g = min(c.g, max(c.r, c.b)); else if (key.b >= key.r) c.b = min(c.b, max(c.r, c.g)); else c.r = min(c.r, max(c.g, c.b));
+      }
+      if (amount > 0.) c.rgb = mix(c.rgb, texture(lut, clamp(c.rgb, 0., 1.) * (size - 1.) / size + .5 / size).rgb, amount);
+      o = vec4(c.rgb * a, a); }`)
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { console.error('LUT:', gl.getProgramInfoLog(program)); return null }
   gl.useProgram(program)
@@ -91,7 +99,7 @@ function start() {
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_2D, image)
   for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value)
-  return { canvas, gl, size: at('size'), amount: at('amount'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
+  return { canvas, gl, size: at('size'), amount: at('amount'), range: at('range'), soft: at('soft'), key: at('key'), textures: new Map(), input: new OffscreenCanvas(1, 1) }
 }
 
 function textureOf({ gl, textures }, id) {
@@ -130,15 +138,20 @@ export async function loadLuts(project) {
 /** Para exportar: mejor parar que sacar el vídeo sin su color. */
 export async function requireLuts(project) {
   await loadLuts(project)
-  for (const { lut } of [...project.clips, ...project.overlays]) if (lut && !tables.has(lut.id)) throw failed.get(lut.id) ?? new Error('Falta una LUT.')
+  for (const { lut, chroma } of [...project.clips, ...project.overlays]) {
+    if (lut && !tables.has(lut.id)) throw failed.get(lut.id) ?? new Error('Falta una LUT.')
+    if (chroma && !ready()) throw new Error('Este ordenador no puede quitar el fondo.')
+  }
 }
 
-/** El fotograma con la LUT aplicada, listo para dibujar, o el mismo si no se puede. */
-export function applyLut(frame, lut, width, height) {
-  const table = lut && tables.get(lut.id)
+const plain = { size: 2, data: new Float32Array(24) } // sin LUT: no se usa, pero la gráfica pide una
+/** El fotograma con su LUT y su croma aplicados, listo para dibujar, o el mismo si no lleva. */
+export function applyLut(frame, { lut, chroma }, width, height) {
+  const table = (lut && tables.get(lut.id)) || (chroma && plain)
   if (!table || !ready()) return frame
   const { gl, canvas, input } = gpu
-  const texture = textureOf(gpu, lut.id)
+  tables.set('plain', plain)
+  const texture = textureOf(gpu, table === plain ? 'plain' : lut.id)
   // Nunca se amplía antes de aplicar el color: basta el tamaño del original o el de destino.
   const scale = Math.min(1, Math.max(width / frame.width, height / frame.height))
   const [w, h] = [Math.max(1, Math.round(frame.width * scale)), Math.max(1, Math.round(frame.height * scale))]
@@ -151,7 +164,10 @@ export function applyLut(frame, lut, width, height) {
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_3D, texture)
   gl.uniform1f(gpu.size, table.size)
-  gl.uniform1f(gpu.amount, lut.amount ?? 1)
+  gl.uniform1f(gpu.amount, table === plain ? 0 : lut.amount ?? 1)
+  gl.uniform1f(gpu.range, chroma?.range ?? 0)
+  gl.uniform1f(gpu.soft, chroma?.soft ?? 0.1)
+  gl.uniform3f(gpu.key, ...[1, 3, 5].map((i) => parseInt((chroma?.color ?? '#000000').slice(i, i + 2), 16) / 255))
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   return { width: w, height: h, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) }
 }

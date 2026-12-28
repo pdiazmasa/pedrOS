@@ -1,7 +1,7 @@
 {
   "name": "editator",
   "productName": "Editator",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Editor de vídeo de pedrOS para Windows",
   "author": "Pedro Díaz",
   "private": true,
@@ -18,14 +18,62 @@
   "build": {
     "appId": "es.pedros.editator",
     "productName": "Editator",
-    "artifactName": "Instalar Editator.${ext}",
-    "files": ["main.cjs", "preload.cjs", "icon.png"],
-    "extraResources": [{ "from": "whisper", "to": "whisper", "filter": ["**/*"] }, { "from": "editator.mcpb", "to": "editator.mcpb" }],
-    "electronLanguages": ["es", "en-US"],
-    "directories": { "output": "dist" },
-    "fileAssociations": [{ "ext": "editator", "name": "Proyecto de Editator", "icon": "icon.ico" }],
-    "win": { "target": "nsis", "icon": "icon.ico", "signAndEditExecutable": true },
-    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": "always", "shortcutName": "Editator", "language": "3082", "installerLanguages": ["es_ES"], "deleteAppDataOnUninstall": false },
-    "publish": null
+    "artifactName": "Editator-Instalar.${ext}",
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "whisper",
+        "to": "whisper",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "editator.mcpb",
+        "to": "editator.mcpb"
+      }
+    ],
+    "electronLanguages": [
+      "es",
+      "en-US"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "fileAssociations": [
+      {
+        "ext": "editator",
+        "name": "Proyecto de Editator",
+        "icon": "icon.ico"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.ico",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "shortcutName": "Editator",
+      "language": "3082",
+      "installerLanguages": [
+        "es_ES"
+      ],
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "pdiazmasa",
+      "repo": "pedrOS"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

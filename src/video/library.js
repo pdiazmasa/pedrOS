@@ -38,7 +38,10 @@ const forgetKey = (key) => kv('readwrite', (s) => s.delete(key))
 export const keepDraft = (draft) => remember(`draft:${draft.id}`, draft)
 export const draftOf = (id) => recall(`draft:${id}`)
 export const allDrafts = () => kv('readonly', (s) => s.getAll(IDBKeyRange.bound('draft:', 'draft:\uffff')))
-export const dropDraft = (id) => forgetKey(`draft:${id}`)
+export const dropDraft = (id) => Promise.all([forgetKey(`draft:${id}`), forgetKey(`cover:${id}`)])
+/* Portada de cada proyecto, para la lista. */
+export const keepCover = (id, url) => remember(`cover:${id}`, url)
+export const coverOf = (id) => recall(`cover:${id}`)
 const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('video', { create: true })
 
 /* ── Estado: qué hay de cada archivo ── */
@@ -91,6 +94,25 @@ export async function scan(path) {
   return files
 }
 
+/* ── Archivos comunes: los que se quieren tener a mano en todos los proyectos de este ordenador ── */
+export const commonFiles = async () => {
+  const list = (await recall('comunes')) ?? []
+  const files = await Promise.all(list.map(async ({ id, kind, name }) => ({ id, kind, file: (await original(id, kind)) ?? { name, missing: true } })))
+  return files
+}
+/** Añade o quita uno. Devuelve la lista nueva. */
+export async function toggleCommon({ id, kind, file }) {
+  const list = (await recall('comunes')) ?? []
+  const next = list.some((f) => f.id === id) ? list.filter((f) => f.id !== id) : [...list, { id, kind, name: file.name }]
+  if (next.length > list.length) {
+    // La dirección se guarda aparte, para encontrarlo aunque el proyecto se borre.
+    if (file instanceof DiskFile) await remember(`path:${id}`, { ...file })
+    else if (kind !== 'video') await saveCopy(id, file)
+  }
+  await remember('comunes', next)
+  return commonFiles()
+}
+
 /** Ficha de un archivo para el panel: miniatura y duración. */
 export async function card({ id, file, kind }) {
   const known = await recall(`card:${id}`)
@@ -130,6 +152,15 @@ export function picture(id) {
     promise.then((p) => { if (!p) pictures.delete(id) }, () => pictures.delete(id))
   }
   return pictures.get(id)
+}
+
+/** Miniatura de una foto o un logo del proyecto. */
+export async function still(id) {
+  const known = await recall(`card:${id}`)
+  if (known?.url) return known.url
+  const image = await picture(id)
+  if (!image) throw new Error('Falta el archivo.')
+  return shrink(image)
 }
 
 /** Abre archivos nuevos. Devuelve lo que se guarda en el proyecto: [{ id, name, size, kind, duration… }]. */
@@ -282,7 +313,8 @@ async function work() {
 
 /** Borra las copias de archivos que ya no usa ningún proyecto. */
 export async function forget(ids) {
-  for (const id of ids) {
+  const common = new Set(((await recall('comunes')) ?? []).map((f) => f.id))
+  for (const id of ids.filter((i) => !common.has(i))) {
     const index = queue.indexOf(id)
     if (index >= 0) queue.splice(index, 1)
     if (working?.id === id) working.control.abort()

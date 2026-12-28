@@ -1,33 +1,39 @@
+import { convertKeys, keyTime, resolve, setValues, shiftKeys, toggleKeys } from './keys'
+import { FASTEST, lengthOf, offsetOf, SLOWEST, sourceFrom, speedOf } from './speed'
+
+export { lengthOf, speedOf } from './speed'
+
 /**
  * Proyecto de vídeo: una lista de instrucciones, sin vídeos dentro. Es lo que se guarda en `video_projects.data`
  * y lo que también puede editar la IA. Tiempos en segundos.
  *
- * format: '9:16' | '16:9' | '1:1' | '4:5'
- * fps: fotogramas por segundo al exportar
+ * v: 2 (ver `upgrade`)   format: uno de FORMATS   fps, short: fotogramas por segundo y lado corto al exportar
  * markers: [s]   Marcadores de la línea de tiempo. Un clip, audio o capa puede tener los suyos (`markers`, segundos del original).
  * tracks: { 'clips' | 'captions' | 'texts-0' | 'overlays-1' | 'audio-0'…: { hidden?, muted?, locked? } }
  * media:  { [id]: { name, size, modified, kind: 'video' | 'audio' | 'image' | 'lut', duration, width, height, fps } }
- * clips:  [{ id, media, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
- *           speed?, hold?, flip?: true, turn?: 90 | 180 | 270, color?, filter?: { id, amount }, lut?: { id, amount } }]
+ * clips:  [{ id, media, at, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
+ *           speed? | curve? (speed.js), pitch?, hold?, angle?, opacity?, flip?: true, turn?: 90 | 180 | 270, color?, filter?, lut?: { id, amount },
+ *           chroma?: { color, range, soft }, enter?, exit? (animate.js), keys? (keys.js), fadeIn?, fade?, gain?, denoise? }]
  *         `speed`: 2 = el doble de rápido. `hold`: imagen congelada en `in` durante esos segundos.  `color` y `filter`: ver look.js.
  *         `lut`: 'vlog', 'slog3' o el id de un archivo .cube. Una foto es un clip con `hold`.
- * overlays: [{ id, media, at, x, y, size, opacity?, soft?: true, …}]   Encima del vídeo: con `duration` si es imagen; con `in`, `out`, `speed?`
+ * overlays: [{ id, media, at, x, y, size, …}]   Encima del vídeo: con `duration` si es imagen; con `in`, `out`, `speed?`
  *         y `volume` si es vídeo. `x`/`y`: centro, de 0 a 1. `size`: ancho, de 0 a 1 del fotograma. Admiten flip, turn, color, filter y lut.
- *         Van seguidos. `in`/`out`: trozo del original. `transition`: cómo entra este clip desde el anterior (se solapan).
- *         `x`/`y`: encuadre de -1 a 1 dentro de lo que sobra.
+ *         Los clips van en la pista de abajo, cada uno en su `at` y con los huecos que se quieran. `in`/`out`: trozo del original. `transition`: cómo entra este clip desde el anterior (se solapan).
+ *         `x`/`y`: cuánto se aparta del centro, en partes del fotograma. `gain`: volumen para normalizar. `pitch`: el tono cambia con la velocidad.
  * audio:  [{ id, media, at, in, out, volume, fade, fadeIn?, speed?, duck?: true }]   `at`: segundo del montaje en que empieza.
  *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja cuando hay subtítulos (voz).
- * texts:  [{ id, text, at, duration, x, y, size, style: 'outline' | 'box' | 'plain', color?, anim?: 'fade' | 'up' | 'pop' | 'type' }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
+ * texts:  [{ id, text, at, duration, x, y, size, color, font?, bold?: false, italic?, stroke?: { color, width }, box?: { color, opacity },
+ *           shadow?: { color, blur }, align?, spacing?, line?, angle?, opacity?, enter?, exit?, keys? }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
  * captions?: { style, size, y, highlight, items: [{ id, media, words: [{ w, in, out }] }] }
  *         Subtítulos. Los tiempos son del archivo original, no del montaje: al cortar o mover un clip, lo siguen.
  */
-export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5] }
+export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5], '3:4': [3, 4], '4:3': [4, 3], '21:9': [21, 9], '2:1': [2, 1] }
 export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'white', label: 'Destello' }, { id: 'slide', label: 'Deslizar' }, { id: 'up', label: 'Subir' }, { id: 'wipe', label: 'Barrido' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Desenfoque' }, { id: 'circle', label: 'Círculo' }]
-export const MIN = 0.2 // lo más corto que puede ser un trozo
+const MIN = 0.2 // lo más corto que puede ser un trozo
 export const TRANSITION = 0.5
 
-export const emptyProject = (format = '9:16') => ({ format, fps: null, media: {}, clips: [], audio: [], texts: [], overlays: [], markers: [], tracks: {} })
-export const newId = () => crypto.randomUUID().slice(0, 8)
+export const emptyProject = (format = '9:16') => ({ v: 2, format, fps: null, media: {}, clips: [], audio: [], texts: [], overlays: [], markers: [], tracks: {} })
+const newId = () => crypto.randomUUID().slice(0, 8)
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const round = (n) => Math.round(n * 1000) / 1000
 
@@ -38,30 +44,65 @@ export function frameSize(format, short) {
   return { width: Math.round((w * scale) / 2) * 2, height: Math.round((h * scale) / 2) * 2 }
 }
 
-export const speedOf = (item) => item.speed ?? 1
-/** Segundos que ocupa en el montaje. */
-export const lengthOf = (item) => item.duration ?? item.hold ?? (item.out - item.in) / speedOf(item)
 /** Segundo del original que se ve en `time`. */
-export const sourceAt = ({ clip, start }, time) => (clip.hold ? clip.in : clip.in + (time - start) * speedOf(clip))
+export const sourceAt = ({ clip, start }, time) => (clip.hold ? clip.in : sourceFrom(clip, time - start))
 
-/** Dónde cae cada clip en el montaje. `overlap`: segundos que comparte con el anterior. */
+/** Lo que se solapan dos clips con transición: como mucho, medio clip. */
+const overlapOf = (clip, previous) => (previous && clip.transition ? Math.min(clip.transition.duration, lengthOf(clip) / 2, lengthOf(previous) / 2) : 0)
+/** Los clips con su sitio en el montaje, en orden. `overlap`: segundos que comparte con el anterior. */
 export function layout(project) {
-  let time = 0
+  return project.clips.map((clip, i) => {
+    const previous = project.clips[i - 1]
+    const start = clip.at ?? 0
+    return { clip, start, end: start + lengthOf(clip), overlap: previous && clip.transition ? clamp(previous.at + lengthOf(previous) - start, 0, lengthOf(clip) / 2) : 0 }
+  })
+}
+/** Clips que empiezan justo donde acaba el anterior. */
+export const joined = (places, i) => i > 0 && places[i].start - places[i - 1].end < 0.02
+
+/**
+ * Deja los clips ordenados y sin pisarse. Los que han cambiado respecto a `before` van donde se han puesto: si caen
+ * sobre la primera mitad de otro, delante; si no, detrás. Los siguientes solo se corren si hace falta.
+ */
+function settleClips(clips, before) {
+  const same = new Set(before)
+  const still = before ? clips.filter((c) => same.has(c)) : clips
+  const list = [...still].sort((a, b) => a.at - b.at)
+  for (const clip of before ? clips.filter((c) => !same.has(c)).sort((a, b) => a.at - b.at) : []) {
+    const under = list.find((o) => clip.at > o.at + 0.001 && clip.at < o.at + lengthOf(o) - 0.001 && !clip.transition)
+    const index = under ? list.indexOf(under) + (clip.at < under.at + lengthOf(under) / 2 ? 0 : 1) : list.findIndex((o) => o.at >= clip.at - 0.001)
+    list.splice(index < 0 ? list.length : index, 0, under && clip.at < under.at + lengthOf(under) / 2 ? { ...clip, at: under.at } : clip)
+  }
   let previous = null
-  return project.clips.map((clip) => {
-    const length = lengthOf(clip)
-    const wanted = previous && clip.transition ? clip.transition.duration : 0
-    const overlap = previous ? Math.min(wanted, length / 2, previous / 2) : 0
-    const start = time - overlap
-    time = start + length
-    previous = length
-    return { clip, start, end: time, overlap }
+  return list.map((clip) => {
+    const least = previous ? previous.at + lengthOf(previous) - overlapOf(clip, previous) : 0
+    const placed = clip.at < least - 0.0005 ? { ...clip, at: round(least) } : clip
+    previous = placed
+    return placed
   })
 }
 
-export const clipsEnd = (project) => layout(project).at(-1)?.end ?? 0
-/** Dura lo que el vídeo; sin vídeo, lo que el resto. */
-export const durationOf = (project) => clipsEnd(project) || Math.max(0, ...[...project.audio, ...project.texts, ...project.overlays].map((i) => i.at + lengthOf(i)))
+/** Quita los huecos entre clips. */
+export function closeGaps(project) {
+  let previous = null
+  return { ...project, clips: project.clips.map((clip) => { previous = { ...clip, at: previous ? round(previous.at + lengthOf(previous) - overlapOf(clip, previous)) : 0 }; return previous }) }
+}
+/** Corre `by` segundos los clips que van seguidos a partir de la posición `index`. */
+function shiftRun(clips, index, by) {
+  const next = [...clips]
+  for (let i = index; i < clips.length; i++) {
+    if (i > index && clips[i].at - (clips[i - 1].at + lengthOf(clips[i - 1])) > 0.02) break
+    next[i] = { ...clips[i], at: round(clips[i].at + by) }
+  }
+  return next
+}
+
+const clipsEnd = (project) => Math.max(0, ...layout(project).map((p) => p.end))
+/** Dura hasta lo último que se ve; si no hay imagen, hasta que acabe el sonido. */
+export function durationOf(project) {
+  const end = (list) => Math.max(0, ...list.map((i) => i.at + lengthOf(i)))
+  return end([...project.clips, ...project.overlays, ...project.texts]) || end(project.audio)
+}
 
 const LISTS = ['clips', 'audio', 'texts', 'overlays']
 export function find(project, id) {
@@ -75,7 +116,7 @@ export function find(project, id) {
 /* ── Pistas. Cada texto, capa y audio está en una (`track`, desde 0); en una pista no hay dos cosas a la vez. ── */
 export const TIMED = ['texts', 'overlays', 'audio']
 /** Clave de una pista en `project.tracks`: { [clave]: { hidden?, muted?, locked? } }. */
-export const trackKey = (list, track = 0) => (TIMED.includes(list) ? `${list}-${track}` : list)
+const trackKey = (list, track = 0) => (TIMED.includes(list) ? `${list}-${track}` : list)
 export const trackState = (project, list, track) => project.tracks?.[trackKey(list, track)] ?? {}
 export const setTrack = (project, list, track, values) => ({ ...project, tracks: { ...project.tracks, [trackKey(list, track)]: { ...trackState(project, list, track), ...values } } })
 export const tracksOf = (project, list) => Math.max(0, ...project[list].map((i) => (i.track ?? 0) + 1))
@@ -83,6 +124,10 @@ export const tracksOf = (project, list) => Math.max(0, ...project[list].map((i) 
 /** Lo que ha cambiado respecto a `before` y pisa a otra cosa de su pista pasa a la siguiente libre. */
 export function settle(project, before) {
   let next = project
+  if (project.clips !== before?.clips) {
+    const clips = settleClips(project.clips, before?.clips)
+    if (clips.length !== project.clips.length || clips.some((c, i) => c !== project.clips[i])) next = { ...next, clips }
+  }
   for (const list of TIMED) {
     if (project[list] === before?.[list]) continue
     const same = new Set(before?.[list])
@@ -129,15 +174,27 @@ export function toggleMarker(project, time, id) {
 export function placeOf(project, id) {
   const found = find(project, id)
   if (!found) return null
-  return found.list === 'clips' ? layout(project)[found.index] : { clip: found.item, start: found.item.at, end: found.item.at + lengthOf(found.item) }
+  return found.list === 'clips' ? layout(project)[found.index] : { clip: found.item, start: found.item.at, end: found.item.at + lengthOf(found.item), overlap: 0 }
 }
 /** Marcadores de un clip en segundos del montaje. */
-export const markersOf = ({ clip, start, end }) => (clip.markers ?? []).map((m) => start + (m - clip.in) / speedOf(clip)).filter((t) => t >= start - 0.001 && t <= end + 0.001)
+export const markersOf = ({ clip, start, end }) => (clip.markers ?? []).map((m) => start + offsetOf(clip, m)).filter((t) => t >= start - 0.001 && t <= end + 0.001)
 
 export function update(project, id, values) {
   const found = find(project, id)
   if (!found) return project
   return { ...project, [found.list]: project[found.list].map((i) => (i.id === id ? { ...i, ...values } : i)) }
+}
+
+const replace = (project, item) => { const { list } = find(project, item.id); return { ...project, [list]: project[list].map((i) => (i.id === item.id ? item : i)) } }
+/** Cambia valores en el segundo `time` del montaje: si tienen fotogramas clave, guarda ahí uno. */
+export function setAt(project, id, values, time) {
+  const place = placeOf(project, id)
+  return place ? replace(project, setValues(find(project, id).item, values, keyTime(place, time))) : project
+}
+/** Pone o quita un fotograma clave en `time`. */
+export function toggleKey(project, id, props, time) {
+  const place = placeOf(project, id)
+  return place ? replace(project, toggleKeys(find(project, id).item, props, keyTime(place, time))) : project
 }
 
 export function remove(project, id) {
@@ -173,12 +230,10 @@ export function dropMedia(project, ids) {
 }
 export const importMedia = (project, items) => ({ ...project, media: { ...project.media, ...Object.fromEntries(items.map(({ id, ...media }) => [id, media])) } })
 
-/** `index`: posición entre los clips que no se mueven. */
-export const moveClip = (project, id, index) => moveClips(project, [id], index)
-export function moveClips(project, ids, index) {
-  const rest = project.clips.filter((c) => !ids.includes(c.id))
-  rest.splice(clamp(index, 0, rest.length), 0, ...project.clips.filter((c) => ids.includes(c.id)))
-  return { ...project, clips: rest }
+/** Pone un clip en la posición `index` y los deja todos seguidos. */
+export function moveClip(project, id, index) {
+  const rest = project.clips.filter((c) => c.id !== id)
+  return closeGaps({ ...project, clips: rest.toSpliced(clamp(index, 0, rest.length), 0, project.clips.find((c) => c.id === id)) })
 }
 
 /** Cambia el inicio (`edge` = 'in') o el final de un elemento `delta` segundos. */
@@ -189,15 +244,22 @@ export function trim(project, id, edge, delta) {
   if (item.duration !== undefined) {
     if (edge === 'out') return update(project, id, { duration: round(Math.max(MIN, item.duration + delta)) })
     const move = clamp(delta, -item.at, item.duration - MIN)
-    return update(project, id, { at: round(item.at + move), duration: round(item.duration - move) })
+    return replace(project, { ...shiftKeys(item, -move), at: round(item.at + move), duration: round(item.duration - move) })
   }
-  if (item.hold) return update(project, id, { hold: round(Math.max(MIN, item.hold + (edge === 'out' ? delta : -delta))) })
+  // Un clip no puede pasar por encima de sus vecinos.
+  const [before, after] = list === 'clips' ? [project.clips[found.index - 1], project.clips[found.index + 1]] : []
+  const floor = before ? before.at + lengthOf(before) - overlapOf(item, before) : 0
+  const ceiling = after ? after.at + overlapOf(after, item) - item.at : Infinity
+  const length = lengthOf(item)
+  if (item.hold) {
+    if (edge === 'out') return update(project, id, { hold: round(clamp(length + delta, MIN, ceiling)) })
+    const move = clamp(delta, floor - item.at, length - MIN)
+    return replace(project, { ...shiftKeys(item, -move), at: round(item.at + move), hold: round(length - move) })
+  }
   const total = project.media[item.media]?.duration ?? item.out
-  const speed = speedOf(item)
-  const least = MIN * speed
-  if (edge === 'out') return update(project, id, { out: round(clamp(item.out + delta * speed, item.in + least, total)) })
-  const move = clamp(delta * speed, list !== 'clips' ? Math.max(-item.in, -item.at * speed) : -item.in, item.out - item.in - least)
-  return update(project, id, { in: round(item.in + move), ...(list !== 'clips' && { at: round(item.at + move / speed) }) })
+  if (edge === 'out') return update(project, id, { out: round(clamp(sourceFrom(item, clamp(length + delta, MIN, Math.max(MIN, ceiling))), item.in, total)) })
+  const move = clamp(delta, Math.max(offsetOf(item, 0), floor - item.at), length - MIN)
+  return update(project, id, { in: round(Math.max(0, sourceFrom(item, move))), at: round(item.at + move) })
 }
 
 /** Parte en dos lo elegido o, si no, el clip que hay en `time`. */
@@ -207,9 +269,13 @@ export function split(project, time, id) {
     const { list, item } = chosen
     const offset = time - item.at
     if (offset < MIN || lengthOf(item) - offset < MIN) return project
+    const at = round(sourceFrom(item, offset))
     const [a, b] = item.duration !== undefined
-      ? [{ ...item, duration: round(offset) }, { ...item, id: newId(), at: round(time), duration: round(item.duration - offset) }]
-      : [{ ...item, out: round(item.in + offset * speedOf(item)), fade: 0 }, { ...item, id: newId(), at: round(time), in: round(item.in + offset * speedOf(item)), fadeIn: 0 }]
+      ? [{ ...item, duration: round(offset) }, { ...shiftKeys(item, -offset), id: newId(), at: round(time), duration: round(item.duration - offset) }]
+      : [{ ...item, out: at }, { ...item, id: newId(), at: round(time), in: at }]
+    // En el corte no hay ni fundido ni animación.
+    for (const key of ['fade', 'exit']) delete a[key]
+    for (const key of ['fadeIn', 'enter']) delete b[key]
     return { ...project, [list]: project[list].flatMap((i) => (i.id === item.id ? [a, b] : [i])) }
   }
   const spot = layout(project).findLast((l) => time > l.start && time < l.end)
@@ -217,9 +283,11 @@ export function split(project, time, id) {
   if (time - spot.start < MIN || spot.end - time < MIN) return project
   const { clip } = spot
   const at = round(sourceAt(spot, time))
-  const second = { ...clip, id: newId(), ...(clip.hold ? { hold: round(spot.end - time) } : { in: at }) }
-  delete second.transition
-  return { ...project, clips: project.clips.flatMap((c) => (c === clip ? [{ ...c, ...(c.hold ? { hold: round(time - spot.start) } : { out: at }) }, second] : [c])) }
+  const first = { ...clip, ...(clip.hold ? { hold: round(time - spot.start) } : { out: at }) }
+  const second = { ...shiftKeys(clip, spot.start - time), id: newId(), at: round(time), ...(clip.hold ? { hold: round(spot.end - time) } : { in: at }) }
+  for (const key of ['fade', 'exit']) delete first[key]
+  for (const key of ['transition', 'fadeIn', 'enter']) delete second[key]
+  return { ...project, clips: project.clips.flatMap((c) => (c === clip ? [first, second] : [c])) }
 }
 
 /** Corta en `time` y quita lo que queda a la izquierda ('in') o a la derecha ('out') de cada elemento de `ids` (o del clip que hay ahí). */
@@ -241,35 +309,40 @@ export function freeze(project, time, seconds = 2) {
   const { clip } = spot
   const at = round(sourceAt(spot, time))
   const { transition, ...rest } = clip
+  const still = { ...resolve(rest, at), id: newId(), in: at, out: at, hold: seconds }
+  for (const key of ['keys', 'curve', 'speed', 'enter', 'exit']) delete still[key]
   const least = MIN * speedOf(clip)
+  const from = round(time)
   const pieces = [
     ...(at - clip.in >= least ? [{ ...rest, out: at }] : []),
-    { ...rest, id: newId(), in: at, out: at, hold: seconds },
-    ...(clip.out - at >= least ? [{ ...rest, id: newId(), in: at }] : []),
+    { ...still, at: from },
+    ...(clip.out - at >= least ? [{ ...rest, id: newId(), in: at, at: round(from + seconds) }] : []),
   ]
   if (transition) pieces[0] = { ...pieces[0], transition }
-  return { ...project, clips: project.clips.flatMap((c) => (c === clip ? pieces : [c])) }
+  // Lo que va detrás y pegado deja sitio.
+  const index = project.clips.indexOf(clip)
+  return { ...project, clips: [...project.clips.slice(0, index), ...pieces, ...shiftRun(project.clips, index, seconds).slice(index + 1)] }
 }
 
-/** Pone una copia de `item` (de la lista `list`): los clips, tras el que hay en `time`; lo demás, en `time`. */
+/** Pone una copia de `item` (de la lista `list`) en `time`. */
 export function paste(project, list, item, time) {
-  const copy = { ...item, id: newId() }
-  if (list !== 'clips') return [{ ...project, [list]: [...project[list], { ...copy, at: round(time) }] }, copy.id]
-  const index = layout(project).findLastIndex((p) => time >= p.start) + 1
-  return [{ ...project, clips: project.clips.toSpliced(index, 0, copy) }, copy.id]
+  const { transition, ...rest } = item // eslint-disable-line no-unused-vars
+  const copy = { ...rest, id: newId(), at: round(time) }
+  return [{ ...project, [list]: [...project[list], copy] }, copy.id]
 }
 export function duplicate(project, id) {
-  const { list, index, item } = find(project, id)
-  return paste(project, list, item, list === 'clips' ? layout(project)[index].start : item.at + lengthOf(item))
+  const { list, item } = find(project, id)
+  return paste(project, list, item, item.at + lengthOf(item))
 }
 
 /** Pasa el sonido de un clip a la pista de audio, para moverlo por separado. */
 export function detachAudio(project, id) {
   const spot = layout(project).find((p) => p.clip.id === id)
   if (!spot || spot.clip.hold) return project
-  const { media, in: from, out, volume, speed } = spot.clip
-  const audio = { id: newId(), media, at: round(spot.start), in: from, out, volume: volume || 1, fade: 0, ...(speed && { speed }) }
-  return { ...update(project, id, { volume: 0 }), audio: [...project.audio, audio] }
+  const { media, in: from, out, volume, speed, curve, pitch, gain, denoise, fade, fadeIn, keys } = spot.clip
+  const { volume: heard, ...left } = keys ?? {}
+  const audio = { id: newId(), media, at: round(spot.start), in: from, out, volume: volume || 1, speed, curve, pitch, gain, denoise, fade, fadeIn, keys: heard && { volume: heard } }
+  return { ...update(project, id, { volume: 0, keys: Object.keys(left).length ? left : undefined }), audio: [...project.audio, audio] }
 }
 
 /** Quita los silencios de un clip. `peaks`: volumen del original, `rate` valores por segundo. */
@@ -291,9 +364,11 @@ export function cutSilences(project, id, peaks, rate) {
     .filter(([a, b]) => b - a >= MIN * speedOf(item) && b - a > 0.3)
   if (!kept.length || (kept.length === 1 && kept[0][1] - kept[0][0] > item.out - item.in - 0.3)) return project
   const { transition, ...rest } = item
-  const pieces = kept.map(([a, b], i) => ({ ...rest, id: i ? newId() : item.id, in: round(a), out: round(b) }))
+  let { at } = item
+  const pieces = kept.map(([a, b], i) => { const piece = { ...rest, id: i ? newId() : item.id, in: round(a), out: round(b), at: round(at) }; at += lengthOf(piece); return piece })
   if (transition) pieces[0].transition = transition
-  return { ...project, clips: project.clips.flatMap((c) => (c.id === id ? pieces : [c])) }
+  const index = project.clips.indexOf(item)
+  return { ...project, clips: [...project.clips.slice(0, index), ...pieces, ...shiftRun(project.clips, index, at - item.at - lengthOf(item)).slice(index + 1)] }
 }
 
 export const updateClips = (project, values) => ({ ...project, clips: project.clips.map((c) => ({ ...c, ...values })) })
@@ -305,33 +380,35 @@ function coverSize(project, { width, height }, turn, inside) {
   return inside ? Math.min(1, ratio) : Math.max(1, ratio)
 }
 
-/** `index`: entre qué clips van los vídeos; por defecto, al final. `over`: van encima, en `time`. `main`: también las fotos entran entre los clips. */
-export function addMedia(project, items, { time = 0, index = project.clips.length, track, over = false, main = false } = {}) {
+/** `main`: los vídeos y las fotos van a la pista de abajo en `time`; `over`: encima. Si no, los vídeos van al final (o delante del clip `index`) y las fotos, encima. */
+export function addMedia(project, items, { time = 0, index, track, over = false, main = false } = {}) {
   const next = { ...project, media: { ...project.media }, clips: [...project.clips], audio: [...project.audio], overlays: [...project.overlays] }
   let at = time
-  let place = index
+  let end = main ? time : project.clips[index]?.at ?? clipsEnd(project)
   for (const { id, ...media } of items) {
     next.media[id] = media
     if (media.kind === 'video' && over) {
       next.overlays.push({ id: newId(), media: id, at: round(at), track, in: 0, out: round(media.duration), volume: 1, x: 0.5, y: 0.5, size: round(coverSize(project, media)) })
     } else if (media.kind === 'video') {
-      next.clips.splice(place++, 0, { id: newId(), media: id, in: 0, out: round(media.duration), volume: 1, zoom: 1, x: 0, y: 0 })
+      next.clips.push({ id: newId(), media: id, at: round(end), in: 0, out: round(media.duration), volume: 1, zoom: 1, x: 0, y: 0 })
+      end += media.duration
       next.fps ??= clamp(Math.round(media.fps) || 30, 24, 60)
     } else if (media.kind === 'image') {
       // Encima del vídeo hasta el final (un logo); sin vídeo, es una foto del montaje.
       const rest = clipsEnd(project) - at
       if (rest > MIN && !main) next.overlays.push({ id: newId(), media: id, at: round(at), track, duration: round(rest), x: 0.5, y: 0.5, size: 0.3 })
-      else next.clips.splice(place++, 0, { id: newId(), media: id, in: 0, out: 0, hold: 3, volume: 0, zoom: 1, x: 0, y: 0 })
+      else { next.clips.push({ id: newId(), media: id, at: round(end), in: 0, out: 0, hold: 3, volume: 0, zoom: 1, x: 0, y: 0 }); end += 3 }
     } else if (media.kind === 'audio') {
-      next.audio.push({ id: newId(), media: id, at: round(at), track, in: 0, out: round(media.duration), volume: 1, fade: media.duration > 20 ? 1.5 : 0 })
+      next.audio.push({ id: newId(), media: id, at: round(at), track, in: 0, out: round(media.duration), volume: 1, ...(media.duration > 20 && { fade: 1.5 }) })
       at += media.duration
     }
   }
   return next
 }
 
-export const addText = (project, time, style = 'outline') => {
-  const text = { id: newId(), text: 'Texto', at: round(time), duration: 3, x: 0.5, y: 0.5, size: 0.09, style }
+/** `style`: valores de un estilo de fonts.js. */
+export const addText = (project, time, style = { color: '#ffffff', stroke: { color: '#000000', width: 0.16 } }) => {
+  const text = { id: newId(), text: 'Texto', at: round(time), duration: 3, x: 0.5, y: 0.5, size: 0.09, ...style }
   return [{ ...project, texts: [...project.texts, text] }, text.id]
 }
 
@@ -342,26 +419,41 @@ export const layoutOverlays = (project) => stacked(project, 'overlays').map((ite
 export function toOverlay(project, id, at, track) {
   const place = layout(project).find((p) => p.clip.id === id)
   if (!place) return project
-  const { hold, zoom, x, y, fit, transition, in: from, out, ...rest } = place.clip // eslint-disable-line no-unused-vars
+  const { hold, zoom = 1, x = 0, y = 0, fit, transition, in: from, out, ...rest } = place.clip // eslint-disable-line no-unused-vars
   const image = project.media[rest.media].kind === 'image'
-  const full = coverSize(project, project.media[rest.media], rest.turn, fit) * (zoom ?? 1)
-  const overlay = { ...rest, at: round(at ?? place.start), track, x: 0.5, y: 0.5, size: at === undefined ? 0.5 : round(full), ...(image ? { duration: hold } : { in: from, out: hold ? round(from + hold) : out }) }
+  const full = coverSize(project, project.media[rest.media], rest.turn, fit)
+  const same = at !== undefined
+  const overlay = {
+    ...convertKeys(rest, { zoom: ['size', (v) => v * full], x: ['x', (v) => v + 0.5], y: ['y', (v) => v + 0.5] }),
+    at: round(at ?? place.start), track, x: same ? x + 0.5 : 0.5, y: same ? y + 0.5 : 0.5, size: same ? round(full * zoom) : 0.5,
+    ...(image ? { duration: hold } : { in: from, out: hold ? round(from + hold) : out }),
+  }
   return { ...project, clips: project.clips.filter((c) => c.id !== id), overlays: [...project.overlays, overlay] }
 }
-export function toClip(project, id, index = layout(project).findLastIndex((p) => project.overlays.find((o) => o.id === id)?.at >= (p.start + p.end) / 2) + 1) {
+export function toClip(project, id, time) {
   const item = project.overlays.find((o) => o.id === id)
   if (!item) return project
-  const { at, size, opacity, soft, duration, track, ...rest } = item // eslint-disable-line no-unused-vars
-  const clip = { volume: 1, ...rest, zoom: 1, x: 0, y: 0, ...(duration !== undefined && { in: 0, out: 0, hold: duration, volume: 0 }) }
-  return { ...project, clips: project.clips.toSpliced(index, 0, clip), overlays: project.overlays.filter((o) => o.id !== id) }
+  const { size, duration, track, keys, ...rest } = item // eslint-disable-line no-unused-vars
+  const clip = { volume: 1, ...rest, zoom: 1, x: 0, y: 0, ...(keys?.opacity && { keys: { opacity: keys.opacity } }), ...(duration !== undefined && { in: 0, out: 0, hold: duration, volume: 0 }), at: round(time ?? item.at) }
+  return { ...project, clips: [...project.clips, clip], overlays: project.overlays.filter((o) => o.id !== id) }
 }
 
-/** Pone una transición en el clip elegido o, si no, en el corte más cercano a `time`. */
+/** Pone, cambia o quita (null) la transición de un clip. Los que van seguidos se arriman o se apartan. */
+export function putTransition(project, id, transition) {
+  const index = project.clips.findIndex((c) => c.id === id)
+  const places = layout(project)
+  if (index < 1 || (!joined(places, index) && !places[index].overlap)) return project
+  const clip = { ...project.clips[index], transition: transition ?? undefined }
+  const start = places[index - 1].end - overlapOf(clip, project.clips[index - 1])
+  return { ...project, clips: shiftRun(project.clips.with(index, clip), index, round(start - clip.at)) }
+}
+/** Pone una transición en el clip elegido o, si no, en la unión más cercana a `time`. */
 export function setTransition(project, type, time, id) {
-  const cuts = layout(project).slice(1)
+  const places = layout(project)
+  const cuts = places.filter((p, i) => joined(places, i) || p.overlap)
   if (!cuts.length) return project
   const chosen = cuts.find((c) => c.clip.id === id) ?? cuts.reduce((a, b) => (Math.abs(b.start - time) < Math.abs(a.start - time) ? b : a))
-  return update(project, chosen.clip.id, { transition: { type, duration: chosen.clip.transition?.duration ?? TRANSITION } })
+  return putTransition(project, chosen.clip.id, { type, duration: chosen.clip.transition?.duration ?? TRANSITION })
 }
 
 /* ── Subtítulos ── */
@@ -375,12 +467,11 @@ export function placeCaptions(project, places = layout(project)) {
   for (const place of places) {
     const { clip, start } = place
     if (clip.hold) continue
-    const speed = speedOf(clip)
     for (const item of project.captions?.items ?? []) {
       if (item.media !== clip.media) continue
       const words = item.words
         .filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out)
-        .map((w) => ({ w: w.w, at: start + (Math.max(w.in, clip.in) - clip.in) / speed, end: start + (Math.min(w.out, clip.out) - clip.in) / speed }))
+        .map((w) => ({ w: w.w, at: start + offsetOf(clip, Math.max(w.in, clip.in)), end: start + offsetOf(clip, Math.min(w.out, clip.out)) }))
       if (words.length) list.push({ id: item.id, key: `${clip.id}-${item.id}`, at: words[0].at, end: words.at(-1).end, words })
     }
   }
@@ -446,30 +537,58 @@ export function soundtrack(project) {
     if (dips.length && at - dips.at(-1).end < 1.2) dips.at(-1).end = until
     else dips.push({ at, end: until })
   }
-  const clips = places.map(({ clip, start, overlap }, i) => ({
-    media: clip.media, at: start, in: clip.in, out: clip.out, volume: clip.volume ?? 1, speed: speedOf(clip), fadeIn: overlap, fadeOut: places[i + 1]?.overlap ?? 0,
-  }))
-  const audio = project.audio.filter((a) => a.at < end && !trackState(project, 'audio', a.track).muted).map((a) => {
-    const speed = speedOf(a)
-    const out = Math.min(a.out, a.in + (end - a.at) * speed)
-    const half = (out - a.in) / speed / 2
-    return { media: a.media, at: a.at, in: a.in, out, volume: a.volume ?? 1, speed, fadeIn: Math.min(a.fadeIn ?? 0, half), fadeOut: Math.min(a.fade ?? 0, half), dips: a.duck ? dips : null }
-  })
-  const over = project.overlays.filter((o) => o.duration === undefined && o.at < end && !trackState(project, 'overlays', o.track).muted).map((o) => {
-    const speed = speedOf(o)
-    const soft = o.soft ? 0.3 : 0
-    return { media: o.media, at: o.at, in: o.in, out: Math.min(o.out, o.in + (end - o.at) * speed), volume: o.volume ?? 1, speed, fadeIn: soft, fadeOut: soft }
-  })
-  return [...(trackState(project, 'clips').muted ? [] : clips), ...audio, ...over].filter((s) => s.volume > 0 && s.out > s.in)
+  /** Con lo que hace falta para que suene: lo del elemento, más dónde empieza y los fundidos. */
+  const sound = ({ media, in: from, out, volume = 1, speed, curve, pitch, gain, denoise, keys, fadeIn = 0, fade = 0 }, at, extra) => {
+    const base = { media, at, in: from, out, volume, speed, curve, pitch, gain, denoise, keys: keys?.volume && { volume: keys.volume } }
+    if (at + lengthOf(base) > end) base.out = sourceFrom({ ...base }, end - at)
+    const half = lengthOf({ ...base }) / 2
+    return { ...base, fadeIn: Math.min(fadeIn, half), fadeOut: Math.min(fade, half), ...extra }
+  }
+  const clips = places.flatMap(({ clip, start, overlap }, i) => (clip.hold ? [] : [sound(clip, start, { fadeIn: Math.max(overlap, clip.fadeIn ?? 0), fadeOut: Math.max(places[i + 1]?.overlap ?? 0, clip.fade ?? 0) })]))
+  const audio = project.audio.filter((a) => a.at < end && !trackState(project, 'audio', a.track).muted).map((a) => sound(a, a.at, { dips: a.duck ? dips : null }))
+  const over = project.overlays.filter((o) => o.duration === undefined && o.at < end && !trackState(project, 'overlays', o.track).muted).map((o) => sound(o, o.at))
+  return [...(trackState(project, 'clips').muted ? [] : clips), ...audio, ...over].filter((s) => (s.volume > 0 || s.keys) && s.out > s.in)
+}
+
+/** Antes los clips iban siempre seguidos, sin decir dónde empezaban. */
+function spaced(clips) {
+  let previous = null
+  return clips.map((clip) => { previous = { ...clip, at: previous ? round(previous.at + lengthOf(previous) - overlapOf(clip, previous)) : 0 }; return previous })
+}
+/** Proyectos de versiones anteriores. */
+function upgrade(project) {
+  if (project.v >= 2) return project
+  const [W, H] = FORMATS[project.format] ?? FORMATS['9:16']
+  return {
+    ...project,
+    v: 2,
+    // El encuadre era una parte de lo que sobraba; ahora es cuánto se aparta del centro.
+    clips: spaced(project.clips).map((clip) => {
+      const media = project.media[clip.media]
+      if (!media?.width || (!clip.x && !clip.y)) return clip
+      const wide = coverSize(project, media, clip.turn, clip.fit) * (clip.zoom ?? 1)
+      const tall = (wide * W * (clip.turn % 180 ? media.width / media.height : media.height / media.width)) / H
+      return { ...clip, x: round((-(clip.x ?? 0) * (wide - 1)) / 2), y: round((-(clip.y ?? 0) * (tall - 1)) / 2) }
+    }),
+    overlays: project.overlays.map(({ soft, ...o }) => (soft ? { ...o, enter: { type: 'fade', duration: 0.3 }, exit: { type: 'fade', duration: 0.3 } } : o)),
+    texts: project.texts.map(({ style, anim, ...t }) => ({
+      ...t,
+      ...(style === 'outline' && { stroke: { color: '#000000', width: 0.16 } }),
+      ...(style === 'box' && { box: { color: '#000000', opacity: 0.72 } }),
+      ...(anim && { enter: { type: anim, duration: anim === 'type' ? round(Math.min(t.duration * 0.6, t.text.length * 0.06)) : 0.35 } }),
+      ...(anim && anim !== 'type' && { exit: { type: anim === 'pop' ? 'pop' : 'fade', duration: 0.35 } }),
+    })),
+  }
 }
 
 /** Completa y repasa un proyecto que viene de fuera (la nube, otro ordenador o Claude): nada fuera de rango. */
 export function tidy(raw) {
-  const project = { ...emptyProject(), ...raw }
+  const project = upgrade({ ...emptyProject(), v: undefined, ...raw })
   const number = (value, fallback, min = -Infinity, max = Infinity) => (Number.isFinite(value) ? clamp(value, min, max) : fallback)
   const common = (i) => ({
     ...i, id: i.id ?? newId(),
-    ...(i.speed !== undefined && { speed: number(i.speed, 1, 0.1, 8) }),
+    ...(i.speed !== undefined && { speed: number(i.speed, 1, SLOWEST, FASTEST) }),
+    curve: Array.isArray(i.curve) && i.curve.length > 1 && i.curve.every((c) => Number.isFinite(c?.[0]) && c[1] >= SLOWEST && c[1] <= FASTEST) ? [...i.curve].sort((a, b) => a[0] - b[0]) : undefined,
     ...(i.volume !== undefined && { volume: number(i.volume, 1, 0, 2) }),
   })
   const known = (i) => Boolean(project.media[i.media])
@@ -483,7 +602,7 @@ export function tidy(raw) {
     markers: (Array.isArray(project.markers) ? project.markers : []).filter(Number.isFinite),
     tracks: project.tracks ?? {},
     format: FORMATS[project.format] ? project.format : '9:16',
-    clips: project.clips.filter(known).map(common).map((i) => {
+    clips: project.clips.filter(known).map(common).map((i) => ({ ...i, at: number(i.at, 0, 0) })).map((i) => {
       const image = project.media[i.media].kind === 'image'
       if (image || i.hold) return { ...i, in: number(i.in, 0, 0), out: number(i.in, 0, 0), hold: number(i.hold, 3, MIN, 600) }
       return cut(i)
@@ -493,6 +612,6 @@ export function tidy(raw) {
       ...(project.media[i.media].kind === 'image' ? { ...i, duration: number(i.duration, 3, MIN) } : cut(i)),
       at: number(i.at, 0, 0), x: number(i.x, 0.5, -0.5, 1.5), y: number(i.y, 0.5, -0.5, 1.5), size: number(i.size, 0.3, 0.02, 16),
     })),
-    texts: project.texts.map((i) => ({ ...i, id: i.id ?? newId(), text: String(i.text ?? ''), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), x: number(i.x, 0.5, 0, 1), y: number(i.y, 0.5, 0, 1), size: number(i.size, 0.09, 0.02, 0.5), style: i.style ?? 'outline' })),
+    texts: project.texts.map((i) => ({ ...i, id: i.id ?? newId(), text: String(i.text ?? ''), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), x: number(i.x, 0.5, 0, 1), y: number(i.y, 0.5, 0, 1), size: number(i.size, 0.09, 0.02, 1.5) })),
   })
 }
