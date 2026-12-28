@@ -1,5 +1,5 @@
 /** Efectos sobre la imagen ya montada. Un solo programa en la gráfica; cada efecto es un caso. */
-import { cssFilter, lookOf, tint } from './look'
+import { cssFilter, FILTERS, lookOf, tint } from './look'
 import { applyLut } from './lut'
 
 export const EFFECTS = [
@@ -7,7 +7,7 @@ export const EFFECTS = [
   { id: 'grain', label: 'Grano' }, { id: 'old', label: 'Película antigua' }, { id: 'vignette', label: 'Viñeta' }, { id: 'glow', label: 'Resplandor' }, { id: 'blur', label: 'Desenfoque' }, { id: 'rush', label: 'Velocidad' },
   { id: 'pixel', label: 'Píxeles' }, { id: 'mirror', label: 'Espejo' }, { id: 'kaleido', label: 'Caleidoscopio' }, { id: 'flash', label: 'Destellos' }, { id: 'bars', label: 'Barras de cine' },
 ]
-export const effectLabel = ({ type }) => (type === 'adjust' ? 'Ajuste' : EFFECTS.find((e) => e.id === type)?.label ?? 'Efecto')
+export const effectLabel = ({ type, filter }) => (type === 'adjust' ? 'Ajuste' : type === 'filter' ? FILTERS.find((f) => f.id === filter?.id)?.label ?? 'Filtro' : EFFECTS.find((e) => e.id === type)?.label ?? 'Efecto')
 
 const SHADER = `#version 300 es
 precision highp float; in vec2 p; out vec4 o; uniform sampler2D image; uniform int kind; uniform float k, t; uniform vec2 size;
@@ -71,7 +71,7 @@ function ready() {
 }
 /** Para exportar: mejor avisar que sacar el vídeo sin sus efectos. */
 export function requireEffects(project) {
-  if ((project.effects.some((e) => e.type !== 'adjust') || project.clips.some((c) => ['glitch', 'pixel'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
+  if ((project.effects.some((e) => e.type !== 'adjust' && e.type !== 'filter') || project.clips.some((c) => ['glitch', 'pixel'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
 }
 
 /** Pasa por el efecto lo que hay dibujado en `ctx`. */
@@ -97,7 +97,7 @@ export function drawEffect(ctx, W, H, type, amount, time) {
 /** Un efecto o una capa de ajuste, `time` segundos después de empezar. */
 export function drawLayer(ctx, W, H, item, time) {
   const amount = item.amount ?? 1
-  if (item.type !== 'adjust') { drawEffect(ctx, W, H, item.type, amount, time * (item.speed ?? 1)); return }
+  if (item.type !== 'adjust' && item.type !== 'filter') { drawEffect(ctx, W, H, item.type, amount, time * (item.speed ?? 1)); return }
   const look = lookOf(item)
   if ((!look && !item.lut) || !amount) return
   const graded = applyLut({ width: W, height: H, draw: (target, ...box) => target.drawImage(ctx.canvas, ...box) }, item, W, H, look)

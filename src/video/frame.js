@@ -1,6 +1,6 @@
 import { keyTime, resolve } from './keys'
 import { croppedSize, FORMATS, placeOf } from './model'
-import { boxOf, textBox } from './render'
+import { boxOf, captionBox, textBox } from './render'
 
 /** Caja, en partes del fotograma, de un elemento en `time`; null si no se ve. */
 export function frameOf(project, id, time) {
@@ -8,6 +8,10 @@ export function frameOf(project, id, time) {
   if (!place || time < place.start - 0.001 || time > place.end + 0.001) return null
   const [a, b] = FORMATS[project.format]
   const [W, H] = [1000, (1000 * b) / a]
+  if (place.clip.words) {
+    const box = captionBox(place.clip, project.captionStyle, W, H)
+    return { item: { ...place.clip, x: 0.5, y: project.captionStyle.y, size: project.captionStyle.size }, x: box.x / W, y: box.y / H, w: box.w / W, h: box.h / H, angle: 0 }
+  }
   const item = resolve(place.clip, keyTime(place, time))
   const media = project.media[item.media]
   if (!media && item.text === undefined) return null
@@ -20,7 +24,7 @@ export function frameOf(project, id, time) {
 export function pickAt(project, time, x, y) {
   const [a, b] = FORMATS[project.format]
   const order = (list) => [...project[list]].sort((p, q) => (q.track ?? 0) - (p.track ?? 0))
-  return [...order('texts'), ...order('overlays'), ...project.clips.toReversed()].find(({ id }) => {
+  return [...order('captions'), ...order('texts'), ...order('overlays'), ...project.clips.toReversed()].find(({ id }) => {
     const box = frameOf(project, id, time)
     if (!box) return false
     const turn = (-box.angle * Math.PI) / 180

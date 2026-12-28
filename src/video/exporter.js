@@ -88,7 +88,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
   const duration = durationOf(project)
   const total = Math.max(1, Math.round(duration * fps))
   const places = layout(project)
-  const captions = placeCaptions(project, places)
+  const captions = placeCaptions(project)
   const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 
   const layers = [...places, ...layoutOverlays(project)]

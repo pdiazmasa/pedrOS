@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeftToLine, ArrowRightToLine, Bookmark, Camera, ChevronLeft, Copy, Expand, Film, FoldHorizontal, LayoutDashboard, Magnet, Maximize2, MousePointer2, Music, Pause, Play, Redo2, Scissors, Snowflake, SquareSplitHorizontal, Trash2, Type, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import { ErrorNote, LoadError } from '../components/ui'
@@ -11,7 +12,7 @@ import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, placeCaptions, removeAll, setGroup, setTransition, split, swapMedia, toggleMarker, update, usedMedia, withGroups,
+  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, paste, pasteLook, removeAll, setGroup, setTransition, split, swapMedia, toggleMarker, update, usedMedia, withGroups,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
@@ -69,7 +70,7 @@ export default function Editor() {
   const duration = project ? durationOf(project) : 0
   const chosen = useMemo(() => {
     if (!project) return []
-    return selected.map((key) => find(project, key) ?? (() => { const item = project.captions?.items.find((c) => c.id === key); return item && { list: 'captions', item, index: -1 } })()).filter(Boolean)
+    return selected.map((key) => find(project, key)).filter(Boolean)
   }, [project, selected])
   const found = chosen.length === 1 ? chosen[0] : null
   const [paint, setPaint] = useState(null) // brocha de «Quitar fondo», del clip `paint.id`
@@ -172,14 +173,14 @@ export default function Editor() {
   }, [edit, selected])
   const erase = useCallback(() => { if (selected.length) { edit((p) => compact(removeAll(p, selected))); setSelected([]) } }, [edit, selected])
   const mark = useCallback(() => edit((p) => toggleMarker(p, player.current.time, selected.length === 1 && find(p, selected[0]) ? selected[0] : null)), [edit, selected])
-  const everything = useCallback(() => setSelected([...project.clips, ...project.texts, ...project.overlays, ...project.effects, ...project.audio, ...(project.captions?.items ?? [])].map((i) => i.id)), [project])
+  const everything = useCallback(() => setSelected([...project.clips, ...project.texts, ...project.overlays, ...project.effects, ...project.audio, ...project.captions].map((i) => i.id)), [project])
 
   const double = useCallback(() => {
     const copies = []
     edit((p) => selected.reduce((next, key) => { if (!find(next, key)) return next; const [after, copy] = duplicate(next, key); copies.push(copy); return after }, p))
     if (copies.length) setSelected(copies)
   }, [edit, selected])
-  const copyItem = useCallback(() => { const items = chosen.filter((c) => c.list !== 'captions'); if (items.length) copied.current = items }, [chosen])
+  const copyItem = useCallback(() => { const items = chosen; if (items.length) copied.current = items }, [chosen])
   const pasteItem = useCallback(() => {
     if (!copied.current) return
     const copies = []
@@ -371,15 +372,18 @@ export default function Editor() {
   const locked = missing.some((m) => statusOf(m)?.locked)
   const proxies = proxiesOf(project?.media ?? {})
 
-  /** Pulsar en el visor elige lo que hay debajo. */
+  /** Pulsar en el visor elige lo que hay ahí, y en el mismo gesto se puede mover. Devuelve si ha cambiado lo elegido. */
   function grab(event) {
     const box = canvas.current.getBoundingClientRect()
     const hit = pickAt(project, clock.get(), (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height)
-    setSelected(hit ? [hit] : [])
+    if (hit && hit === found?.item.id) return false
+    const { pointerId, clientX, clientY } = event
+    flushSync(() => setSelected(hit ? [hit] : []))
+    if (hit) viewer.current.querySelector('[aria-label="Mover"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId, clientX, clientY }))
+    return true
   }
 
-  const captions = useMemo(() => (project ? placeCaptions(project) : []), [project])
-  const caption = useTime(clock, (time) => captions.findLast((c) => time >= c.at && time < c.end)?.id)
+  const caption = useTime(clock, (time) => project?.captions.findLast((c) => time >= c.at && time < c.at + c.duration)?.id)
   const ratio = useMemo(() => (project ? FORMATS[project.format] : [9, 16]), [project])
   const places = useMemo(() => (project ? layout(project) : []), [project])
   const under = useTime(clock, (time) => places.some((p) => time > p.start && time < p.end))
@@ -389,13 +393,15 @@ export default function Editor() {
   const newText = (style) => { const [next, textId] = addText(project, clock.get(), TEXT_STYLES.find((t) => t.id === style)?.values); edit(() => next); setSelected([textId]) }
   const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, size: 0.25, color: '#ffffff' }); edit(() => next); setSelected([textId]) }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
-  const filterTargets = chosen.filter((c) => ['clips', 'overlays'].includes(c.list)).map((c) => c.item.id)
-  /** Filtro del panel: a lo elegido o, si no, al clip que se ve. */
-  function putFilter(filter) {
-    const now = clock.get()
-    const targets = filterTargets.length ? filterTargets : places.filter((p) => now >= p.start && now < p.end + 0.01).slice(-1).map((p) => p.clip.id)
-    edit((p) => targets.reduce((next, key) => update(next, key, { filter: filter ? { id: filter, amount: 1 } : undefined }), p))
-    if (!filterTargets.length && targets.length) { setSelected(targets); setSection('color') }
+  const newFilter = (id) => { const [next, filterId] = addEffect(project, 'filter', clock.get(), { filter: { id, amount: 1 } }); edit(() => next); setSelected([filterId]) }
+  /** Algo de un panel, soltado en la línea de tiempo. */
+  function dropItem({ kind, id }, { time, joint }) {
+    if (kind === 'transition') { edit((p) => setTransition(p, id, time, joint)); setSelected([joint]); setSection('image'); return }
+    const [next, key] = kind === 'filter' ? addEffect(project, 'filter', time, { filter: { id, amount: 1 } })
+      : kind === 'effect' ? addEffect(project, id, time)
+        : addText(project, time, kind === 'sticker' ? { text: id, size: 0.25, color: '#ffffff' } : TEXT_STYLES.find((t) => t.id === id)?.values)
+    edit(() => next)
+    setSelected([key])
   }
   const allLuts = [...new Map([...files.filter((f) => f.kind === 'lut').map((f) => [f.id, { id: f.id, name: f.file.name }]), ...Object.entries(project?.media ?? {}).filter(([, m]) => m.kind === 'lut').map(([key, m]) => [key, { id: key, name: m.name }])]).values()]
 
@@ -419,12 +425,12 @@ export default function Editor() {
           onAdd={(item) => add([{ file: item.file }])}
           onText={newText}
           onTransition={(type) => edit((p) => setTransition(p, type, clock.get(), selected[0]))}
-          onFilter={putFilter}
+          onFilter={newFilter}
           onEffect={newEffect}
           onSticker={newSticker}
           tab={tab}
         >
-          <CaptionsPanel project={project} maker={maker} placed={captions} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} />
+          <CaptionsPanel project={project} maker={maker} active={caption} edit={edit} endGroup={endGroup} onSeek={seek} onAdd={() => { const [next, captionId] = addCaption(project, clock.get()); edit(() => next); setSelected([captionId]) }} />
         </MediaPanel>
       ),
     },
@@ -436,7 +442,7 @@ export default function Editor() {
             <div className="relative" style={{ aspectRatio: `${ratio[0]} / ${ratio[1]}`, width: `min(100cqw - 1rem, (100cqh - 1rem) * ${ratio[0] / ratio[1]})` }}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
-              {found && !brush && !playing && ['clips', 'texts', 'overlays'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onDouble={() => document.querySelector('[aria-label="Texto"]')?.focus()} />}
+              {found && !brush && !playing && ['clips', 'texts', 'overlays', 'captions'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
             </div>
           </div>
           <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-3 lg:h-9">
@@ -455,7 +461,7 @@ export default function Editor() {
       ),
     },
     settings: {
-      title: found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', effects: 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
+      title: found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', effects: found?.item.type === 'filter' ? 'Filtro' : 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} /> : chosen.length ? (
@@ -518,8 +524,10 @@ export default function Editor() {
       ),
       body: (
         <Timeline
-          project={project} missing={missing} captions={captions} clock={clock} playing={playing} px={scale} onZoom={zoomTo} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
+          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={(mediaId, place) => { const item = available.find((f) => f.id === mediaId); if (item) add([{ file: item.file }], place) }}
+          onDropItem={dropItem}
+          onJoint={(clipId) => { setSelected([clipId]); setTab('transition') }}
           onTransition={(clipId) => { setSelected([clipId]); setSection('image') }}
         />
       ),

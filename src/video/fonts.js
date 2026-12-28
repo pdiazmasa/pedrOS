@@ -23,7 +23,7 @@ export function loadFont(name) {
   }
   return loaded.get(name)
 }
-export const fontsOf = (project) => [...new Set([BASE, project.captions?.font, ...project.texts.map((t) => t.font)].filter(Boolean))]
+export const fontsOf = (project) => [...new Set([BASE, project.captionStyle?.font, ...project.texts.map((t) => t.font)].filter(Boolean))]
 export const loadFonts = (project) => Promise.all((project ? fontsOf(project) : [BASE]).map(loadFont))
 
 let system = null

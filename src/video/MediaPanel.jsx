@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, Blend, Captions, FolderOpen, Plus, Search, Smile, Sparkles, SquarePlay, Star, Type, WandSparkles } from 'lucide-react'
+import { draggable } from './carry'
 import { FIELD, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
 import { EFFECTS } from './effects'
@@ -85,27 +86,27 @@ export default function MediaPanel({ files, proxyOf, common, onCommon, folder, c
         {isMedia && <ul className={GRID}>{shown.map((item) => <Card key={item.id} item={item} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
         {tab === 'text' && (
           <div className={GRID}>
-            {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
+            {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
           </div>
         )}
-        {tab === 'sticker' && <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} onClick={() => onSticker(s)} className="aspect-square rounded text-3xl leading-none hover:bg-surface-elevated">{s}</button>)}</div>}
+        {tab === 'sticker' && <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} {...draggable('sticker', s)} onClick={() => onSticker(s)} className="aspect-square rounded text-3xl leading-none hover:bg-surface-elevated">{s}</button>)}</div>}
         {tab === 'effect' && (
           <>
-            <button type="button" onClick={() => onEffect('adjust')} className={`mb-2.5 w-full ${SECONDARY}`}>Capa de ajuste</button>
+            <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={`mb-2.5 w-full ${SECONDARY}`}>Capa de ajuste</button>
             <div className={GRID}>
-              {EFFECTS.map(({ id, label }) => <button key={id} type="button" onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample effect={id} /></span>{label}</button>)}
+              {EFFECTS.map(({ id, label }) => <button key={id} type="button" {...draggable('effect', id)} onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample effect={id} /></span>{label}</button>)}
             </div>
           </>
         )}
         {tab === 'captions' && children}
         {tab === 'transition' && (
           <div className={GRID}>
-            {TRANSITIONS.slice(1).map(({ id, label }) => <button key={id} type="button" onClick={() => onTransition(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample transition={id} /></span>{label}</button>)}
+            {TRANSITIONS.slice(1).map(({ id, label }) => <button key={id} type="button" {...draggable('transition', id)} onClick={() => onTransition(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample transition={id} /></span>{label}</button>)}
           </div>
         )}
         {tab === 'filter' && (
           <div className={GRID}>
-            {[{ id: null, label: 'Ninguno' }, ...FILTERS].map(({ id, label }) => <button key={label} type="button" onClick={() => onFilter(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample filter={id ? { id, amount: 1 } : undefined} /></span>{label}</button>)}
+            {FILTERS.map(({ id, label }) => <button key={label} type="button" {...draggable('filter', id)} onClick={() => onFilter(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample filter={{ id, amount: 1 }} /></span>{label}</button>)}
           </div>
         )}
       </div>

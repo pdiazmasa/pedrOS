@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { DANGER, ErrorNote, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { Slider, Toggle } from './controls'
-import { CAPTIONS, captionText, clearCaptions, removeCaption, styleCaptions, writeCaption } from './model'
+import { CAPTIONS, captionText, clearCaptions, remove, styleCaptions, writeCaption } from './model'
 import { canTranscribe, stopTranscribing } from './speech'
 
 const LANGUAGES = [{ id: 'es', label: 'Español' }, { id: 'en', label: 'Inglés' }]
@@ -22,7 +22,7 @@ function Line({ item, active, onSeek, onWrite, onRemove }) {
 }
 
 /** Aspecto de todos los subtítulos. */
-export function CaptionStyle({ captions, edit, endGroup }) {
+export function CaptionStyle({ style: captions, edit, endGroup }) {
   const slider = (label, key, min, max) => <Slider label={label} value={captions[key]} min={min} max={max} step={0.005} digits={1} rest={CAPTIONS[key]} onChange={(v) => edit((p) => styleCaptions(p, { [key]: v }), `caption-${key}`)} onEnd={endGroup} />
   return (
     <>
@@ -35,10 +35,11 @@ export function CaptionStyle({ captions, edit, endGroup }) {
 }
 
 /** `maker`: lo que devuelve useCaptions. */
-export default function CaptionsPanel({ project, maker, placed, active, edit, endGroup, onSeek }) {
+export default function CaptionsPanel({ project, maker, active, edit, endGroup, onSeek, onAdd }) {
   const [language, setLanguage] = useState('es')
   const { job, error } = maker
   const { captions } = project
+  const any = captions.length > 0
 
   return (
     <div className="space-y-3">
@@ -54,23 +55,24 @@ export default function CaptionsPanel({ project, maker, placed, active, edit, en
       ) : canTranscribe() ? (
         <>
           <Segmented label="Idioma" options={LANGUAGES} value={language} onChange={setLanguage} />
-          <button type="button" disabled={!project.clips.length} onClick={() => maker.start(project, language).catch(() => {})} className={`w-full ${captions?.items.length ? SECONDARY : PRIMARY}`}>{captions?.items.length ? 'Volver a crear' : 'Crear subtítulos'}</button>
+          <button type="button" disabled={!project.clips.length} onClick={() => maker.start(project, language).catch(() => {})} className={`w-full ${any ? SECONDARY : PRIMARY}`}>{any ? 'Volver a crear' : 'Crear subtítulos'}</button>
         </>
-      ) : !captions?.items.length && <p className="text-sm text-muted-foreground">Instala la última versión de Editator para crear subtítulos.</p>}
+      ) : !any && <p className="text-sm text-muted-foreground">Instala la última versión de Editator para crear subtítulos.</p>}
 
-      {captions?.items.length > 0 && !job && (
+      {!job && <button type="button" onClick={onAdd} className={`w-full ${SECONDARY}`}>Escribir uno a mano</button>}
+      {any && !job && (
         <>
-          <CaptionStyle captions={captions} edit={edit} endGroup={endGroup} />
+          <CaptionStyle style={project.captionStyle} edit={edit} endGroup={endGroup} />
           <button type="button" onClick={() => edit(clearCaptions)} className={`w-full ${DANGER}`}>Quitar todos los subtítulos</button>
           <ul className="border-t border-border pt-2">
-            {captions.items.map((item) => (
+            {[...captions].sort((a, b) => a.at - b.at).map((item) => (
               <Line
                 key={`${item.id}-${captionText(item)}`}
                 item={item}
                 active={active === item.id}
-                onSeek={() => { const spot = placed.find((c) => c.id === item.id); if (spot) onSeek(spot.at + 0.01) }}
+                onSeek={() => onSeek(item.at + 0.01)}
                 onWrite={(text) => edit((p) => writeCaption(p, item.id, text))}
-                onRemove={() => edit((p) => removeCaption(p, item.id))}
+                onRemove={() => edit((p) => remove(p, item.id))}
               />
             ))}
           </ul>

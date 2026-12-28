@@ -16,8 +16,8 @@ import { full, importFiles, notesOf, PEAKS, picture, preview, statusOf, waveform
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
-  addEffect, addMedia, addText, BLENDS, buildCaptions, CAPTIONS, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
-  placeCaptions, placeOf, splitAt, putTransition, remove, removeCaption, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, usedMedia, writeCaption,
+  addEffect, addMedia, addText, BLENDS, buildCaptions, captionText, addCaption, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
+  placeCaptions, placeOf, placeWords, splitAt, putTransition, remove, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, usedMedia, writeCaption,
 } from './model'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
@@ -62,7 +62,8 @@ Para montar desde un guion o una idea:
 5. Monta, pon textos y {op:"subtitulos_de_archivos"} si se habla, y revisa con ver_fotogramas justo antes y después de cada corte.
 Operaciones para «editar» (en orden):
 - {op:"analizar", archivos?:[ids]}   - {op:"transcribir", archivos?:[ids], idioma?:"es"|"en"}  Sin archivos, todos los vídeos.
-- {op:"subtitulos_de_archivos"}  Crea los subtítulos al momento con lo ya transcrito de los clips.
+- {op:"subtitulos_de_archivos"}  Crea los subtítulos al momento con lo ya transcrito de los clips. No siguen a los clips: hazlo cuando el montaje esté cerrado, o repítelo si cambias los cortes.
+- {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
 - {op:"cambiar", id, valores}  Un valor null quita ese ajuste. Campos:
@@ -76,6 +77,7 @@ Operaciones para «editar» (en orden):
   · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
   · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua), ease true (claves suaves). Textos: behind true (detrás de las personas del clip)
   · efectos: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
+- {op:"filtro", filtro, tiempo, duracion, intensidad?}  Un filtro como elemento, sobre todo lo de abajo. filtro: ${FILTERS.map((f) => f.id).join('|')}
 - {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
@@ -112,9 +114,7 @@ export function describe(project, name, files) {
     textos: project.texts,
     efectos: project.effects,
     marcadores: project.markers,
-    subtitulos: project.captions?.items.length
-      ? { ...project.captions, items: placeCaptions(project).map((c) => ({ id: c.id, inicio: r2(c.at), fin: r2(c.end), texto: c.words.map((w) => w.w).join(' ') })) }
-      : null,
+    subtitulos: project.captions.length ? { ...project.captionStyle, items: project.captions.map((c) => ({ id: c.id, at: r2(c.at), fin: r2(c.at + c.duration), texto: captionText(c) })) } : null,
     archivos: [...known.values()],
   }
 }
@@ -143,7 +143,7 @@ async function sourceOf(project, file) {
     const canvas = new OffscreenCanvas(size.width, size.height)
     const context = canvas.getContext('2d', { alpha: false })
     const places = layout(project)
-    const captions = placeCaptions(project, places)
+    const captions = placeCaptions(project)
     const layers = [...places, ...layoutOverlays(project)]
     source = { ...size, draw: async (ctx, box, t) => {
       drawFrame(context, size.width, size.height, project, t, await framesAt(project, layers, t), places, captions)
@@ -252,7 +252,8 @@ const VIDEO = { stable: one(...LEVELS.map((l) => l.id)), smooth: one('mix', 'flo
 const FIELDS = {
   clips: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, hold: number(0.1, 600), zoom: number(0.02, 10), x: number(-5, 5), y: number(-5, 5), fit: one('cover', 'contain', 'blur'), transition: shape({ type: one(...TRANSITIONS.slice(1).map((t) => t.id)), duration: number(0.1, 5) }, ['type', 'duration']) },
   audio: { ...SOUND, at: time, in: time, out: time, duck: bool, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
-  effects: { type: one('adjust', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  effects: { type: one('adjust', 'filter', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
     ...POSE, behind: bool, text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
@@ -260,7 +261,7 @@ const FIELDS = {
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
 }
 const CAPTION = { style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: bool, font: (v) => typeof v === 'string' && v.length < 80 }
-const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'], effects: ['type', 'at', 'duration'] }
+const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'], effects: ['type', 'at', 'duration'], captions: ['at', 'duration'] }
 
 /** Repasa los valores antes de guardarlos. `null` quita el ajuste. */
 function clean(fields, values, required = []) {
@@ -366,6 +367,15 @@ const OPS = {
     const [next, id] = addEffect(await withLut(project, valores, files), tipo, tiempo)
     return update(next, id, values)
   },
+  filtro(project, { filtro, tiempo, duracion = 3, intensidad = 1 }) {
+    const values = clean(FIELDS.effects, { filter: { id: filtro, amount: 1 }, amount: intensidad, at: when(tiempo), duration: duracion })
+    return addEffect(project, 'filter', tiempo, values)[0]
+  },
+  nuevo_subtitulo(project, { tiempo, duracion = 2, texto }) {
+    if (!String(texto ?? '').trim()) throw new Error('falta «texto»')
+    const [next, id] = addCaption(project, when(tiempo))
+    return writeCaption(update(next, id, clean(FIELDS.captions, { duration: duracion })), id, String(texto))
+  },
   async encuadrar(project, { id }) {
     const { item } = need(project, id, 'clips')
     if (item.hold) throw new Error('solo vale para vídeos')
@@ -403,26 +413,20 @@ const OPS = {
   },
   marcador: (project, { tiempo, id }) => toggleMarker(project, when(tiempo), id && need(project, id).item.id),
   async subtitulos_de_archivos(project) {
-    const items = []
-    for (const id of new Set(project.clips.map((c) => c.media))) {
-      const words = (await notesOf(id))?.words
-      if (!words?.length) continue
-      // Se reparten como si el archivo fuera entero en el montaje: así valen para cualquier corte.
-      const whole = { ...project, clips: [{ id: 'x', media: id, at: 0, in: 0, out: project.media[id].duration }], captions: undefined }
-      items.push(...buildCaptions(whole, words).captions.items)
-    }
-    if (!items.length) throw new Error('ningún clip está transcrito; usa «transcribir» antes')
-    return { ...project, captions: { ...CAPTIONS, ...project.captions, items } }
+    const words = new Map(await Promise.all([...new Set(project.clips.map((c) => c.media))].map(async (id) => [id, (await notesOf(id))?.words])))
+    const placed = placeWords(project, (id) => words.get(id))
+    if (!placed.length) throw new Error('ningún clip está transcrito; usa «transcribir» antes')
+    return buildCaptions(project, placed)
   },
   borrar_subtitulos: (project) => clearCaptions(project),
   proyecto: (project, { valores }) => ({ ...project, ...clean({ background: hex, format: (v) => Object.hasOwn(FORMATS, v), fps: number(12, 60), short: number(240, 2160) }, valores, ['format', 'fps', 'short']) }),
   subtitulo(project, { id, texto }) {
-    const item = project.captions?.items.find((i) => i.id === id)
+    const item = project.captions.find((i) => i.id === id)
     if (!item) throw new Error(`no existe el subtítulo «${id}»`)
     const text = String(texto ?? '')
-    return text === captionText(item) ? project : text.trim() ? writeCaption(project, id, text) : removeCaption(project, id)
+    return text === captionText(item) ? project : text.trim() ? writeCaption(project, id, text) : remove(project, id)
   },
-  estilo_subtitulos: (project, { valores }) => styleCaptions({ ...project, captions: { ...CAPTIONS, ...project.captions } }, clean(CAPTION, valores, Object.keys(CAPTION))),
+  estilo_subtitulos: (project, { valores }) => styleCaptions(project, clean(CAPTION, valores, ['style', 'size', 'y', 'highlight'])),
 }
 
 /** Aplica las operaciones en orden. Si una falla, no cambia nada y dice cuál. */

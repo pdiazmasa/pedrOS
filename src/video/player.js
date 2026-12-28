@@ -143,7 +143,7 @@ export class Player {
     for (const load of [loadLuts, loadPaths, loadCutout]) load(project).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
     const fonts = fontsOf(project).join()
     if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(project).then(() => { if (!this.playing) this.seek(this.time) }) }
-    this.captions = placeCaptions(project, this.places)
+    this.captions = placeCaptions(project)
     this.duration = durationOf(project)
     const { width, height } = frameSize(project.format, this.short)
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height })

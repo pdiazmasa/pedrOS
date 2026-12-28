@@ -252,9 +252,10 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
     return (
       <div className="space-y-3">
         <textarea key={captionText(item)} aria-label="Texto del subtítulo" rows={2} defaultValue={captionText(item)} onBlur={(e) => e.target.value.trim() !== captionText(item) && edit((p) => writeCaption(p, item.id, e.target.value))} className={`${FIELD} !h-auto resize-none py-2`} />
+        <Slider label="Duración" value={item.duration} min={0.2} max={10} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ duration }, 'duration')} onEnd={endGroup} />
         <p className="pt-1 text-xs text-muted-foreground">Aspecto de todos los subtítulos</p>
-        <FontPicker value={project.captions.font} onChange={(font) => edit((p) => styleCaptions(p, { font }))} />
-        <CaptionStyle captions={project.captions} edit={edit} endGroup={endGroup} />
+        <FontPicker value={project.captionStyle.font} onChange={(font) => edit((p) => styleCaptions(p, { font }))} />
+        <CaptionStyle style={project.captionStyle} edit={edit} endGroup={endGroup} />
       </div>
     )
   }
@@ -279,7 +280,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       setBusy(false)
     }
   }
-  const captions = Boolean(project.captions?.items.length)
+  const captions = project.captions.length > 0
 
   return (
     <div className="space-y-3">

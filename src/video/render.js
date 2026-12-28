@@ -190,13 +190,10 @@ export function drawText(ctx, W, H, source, time) {
   ctx.restore()
 }
 
-/** Subtítulo: como un texto, pero palabra a palabra, para poder resaltar la que suena. */
-function drawCaption(ctx, W, H, caption, { style, size: part, y, highlight, font }, time) {
+/** Reparte un subtítulo en filas y mide su sitio. Deja la letra puesta en `ctx`. */
+function layCaption(ctx, W, H, caption, { size: part, y, font }) {
   const size = part * Math.min(W, H)
-  ctx.save()
   ctx.font = `700 ${size}px ${stack(font)}`
-  ctx.textBaseline = 'middle'
-  ctx.lineJoin = 'round'
   const space = ctx.measureText(' ').width
   const rows = [{ words: [], width: 0 }]
   for (const word of caption.words) {
@@ -207,7 +204,22 @@ function drawCaption(ctx, W, H, caption, { style, size: part, y, highlight, font
     row.width = row.words.at(-1).x + width
   }
   const height = size * 1.25
-  const top = Math.min(y * H - (rows.length * height) / 2, H - rows.length * height - size * 0.2)
+  return { size, rows, height, top: Math.min(y * H - (rows.length * height) / 2, H - rows.length * height - size * 0.2) }
+}
+/** Caja de un subtítulo: { x, y, w, h, angle }. */
+export function captionBox(caption, style, W, H) {
+  ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
+  const { size, rows, height, top } = layCaption(ruler, W, H, caption, style)
+  return { x: W / 2, y: top + (rows.length * height) / 2, w: Math.max(...rows.map((r) => r.width)) + size * 0.6, h: rows.length * height, angle: 0 }
+}
+
+/** Subtítulo: como un texto, pero palabra a palabra, para poder resaltar la que suena. */
+function drawCaption(ctx, W, H, caption, look, time) {
+  const { style, highlight } = look
+  ctx.save()
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  const { size, rows, height, top } = layCaption(ctx, W, H, caption, look)
   // Se resalta la última palabra que ha empezado, para que no parpadee entre una y otra.
   const now = highlight ? caption.words.findLast((w) => w.at <= time) ?? caption.words[0] : null
   rows.forEach((row, i) => {
@@ -264,7 +276,7 @@ function streak(ctx, W, H, amount) {
 }
 
 /** `frames`: id de clip → { width, height, draw(ctx, x, y, w, h) }. */
-export function drawFrame(ctx, W, H, project, time, frames, places = layout(project), captions = placeCaptions(project, places)) {
+export function drawFrame(ctx, W, H, project, time, frames, places = layout(project), captions = placeCaptions(project)) {
   ctx.globalAlpha = 1
   const back = project.background ?? '#000'
   ctx.fillStyle = back
@@ -354,5 +366,5 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   for (const effect of shownEffects(project)) if (time >= effect.at && time < effect.at + effect.duration) drawLayer(ctx, W, H, effect, time - effect.at)
   for (const text of texts) if (!text.behind || !seen.length) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
-  if (caption && !trackState(project, 'captions').hidden) drawCaption(ctx, W, H, caption, project.captions, time)
+  if (caption) drawCaption(ctx, W, H, caption, project.captionStyle, time)
 }

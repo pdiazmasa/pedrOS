@@ -7,9 +7,9 @@ export { lengthOf, speedOf } from './speed'
  * Proyecto de vídeo: una lista de instrucciones, sin vídeos dentro. Es lo que se guarda en `video_projects.data`
  * y lo que también puede editar la IA. Tiempos en segundos.
  *
- * v: 2 (ver `upgrade`)   format: uno de FORMATS   fps, short: fotogramas por segundo y lado corto al exportar
+ * v: 3 (ver `upgrade`)   format: uno de FORMATS   fps, short: fotogramas por segundo y lado corto al exportar
  * markers: [s]   Marcadores de la línea de tiempo. Un clip, audio o capa puede tener los suyos (`markers`, segundos del original).
- * tracks: { 'clips' | 'captions' | 'texts-0' | 'overlays-1' | 'audio-0'…: { hidden?, muted?, locked? } }
+ * tracks: { 'clips' | 'captions-0' | 'texts-0' | 'overlays-1' | 'audio-0'…: { hidden?, muted?, locked? } }
  * media:  { [id]: { name, size, modified, kind: 'video' | 'audio' | 'image' | 'lut', duration, width, height, fps } }
  * clips:  [{ id, media, at, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
  *           speed? | curve? (speed.js), pitch?, hold?, angle?, opacity?, flip?: true, turn?: 90 | 180 | 270, color?, filter?, lut?: { id, amount },
@@ -29,8 +29,8 @@ export { lengthOf, speedOf } from './speed'
  * background?: color del fondo.   Cualquier elemento puede llevar `group`: los del mismo grupo se eligen y se mueven juntos.
  * Otros ajustes de clips y capas: reverse?: true, crop?: { l, t, r, b } (partes que se quitan de cada lado), blend? (solo capas), loop?: { type, speed } (animate.js),
  *         ease?: true (claves suaves). Textos: behind?: true (detrás de las personas).
- * captions?: { style, size, y, highlight, items: [{ id, media, words: [{ w, in, out }] }] }
- *         Subtítulos. Los tiempos son del archivo original, no del montaje: al cortar o mover un clip, lo siguen.
+ * captions: [{ id, at, duration, words: [{ w, in, out }] }]   Subtítulos: van por su cuenta, como los textos. `in`/`out`: segundos desde que empieza el subtítulo.
+ * captionStyle: { style, size, y, highlight, font? }   Aspecto de todos los subtítulos.
  */
 export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5], '3:4': [3, 4], '4:3': [4, 3], '21:9': [21, 9], '2:1': [2, 1] }
 export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'white', label: 'Destello' }, { id: 'slide', label: 'Deslizar' }, { id: 'up', label: 'Subir' }, { id: 'wipe', label: 'Barrido' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Desenfoque' }, { id: 'circle', label: 'Círculo' }, { id: 'whip', label: 'Latigazo' }, { id: 'spin', label: 'Giro' }, { id: 'doors', label: 'Puertas' }, { id: 'glitch', label: 'Interferencia' }, { id: 'pixel', label: 'Píxeles' }]
@@ -38,7 +38,8 @@ export const BLENDS = [['', 'Normal'], ['screen', 'Trama'], ['multiply', 'Multip
 const MIN = 0.2 // lo más corto que puede ser un trozo
 export const TRANSITION = 0.5
 
-export const emptyProject = (format = '9:16') => ({ v: 2, format, fps: null, media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], markers: [], tracks: {} })
+export const CAPTIONS = { style: 'outline', size: 0.065, y: 0.8, highlight: false }
+export const emptyProject = (format = '9:16') => ({ v: 3, format, fps: null, media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], captions: [], captionStyle: CAPTIONS, markers: [], tracks: {} })
 const newId = () => crypto.randomUUID().slice(0, 8)
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const round = (n) => Math.round(n * 1000) / 1000
@@ -110,7 +111,7 @@ export function durationOf(project) {
   return end([...project.clips, ...project.overlays, ...project.texts]) || end(project.audio)
 }
 
-const LISTS = ['clips', 'audio', 'texts', 'overlays', 'effects']
+const LISTS = ['clips', 'audio', 'texts', 'overlays', 'effects', 'captions']
 export function find(project, id) {
   for (const list of LISTS) {
     const index = project[list].findIndex((i) => i.id === id)
@@ -120,7 +121,7 @@ export function find(project, id) {
 }
 
 /* ── Pistas. Cada texto, capa y audio está en una (`track`, desde 0); en una pista no hay dos cosas a la vez. ── */
-export const TIMED = ['texts', 'effects', 'overlays', 'audio']
+export const TIMED = ['captions', 'texts', 'effects', 'overlays', 'audio']
 /** Clave de una pista en `project.tracks`: { [clave]: { hidden?, muted?, locked? } }. */
 const trackKey = (list, track = 0) => (TIMED.includes(list) ? `${list}-${track}` : list)
 export const trackState = (project, list, track) => project.tracks?.[trackKey(list, track)] ?? {}
@@ -166,6 +167,7 @@ export function compact(project) {
 
 /** Lista de capas en orden de dibujo: las pistas de arriba tapan a las de abajo. */
 const stacked = (project, list) => project[list].filter((i) => !trackState(project, list, i.track).hidden).sort((a, b) => (a.track ?? 0) - (b.track ?? 0))
+export const shownCaptions = (project) => stacked(project, 'captions')
 export const shownTexts = (project) => stacked(project, 'texts')
 export const shownEffects = (project) => stacked(project, 'effects')
 
@@ -210,13 +212,11 @@ export function remove(project, id) {
   return { ...project, [found.list]: project[found.list].filter((i) => i.id !== id) }
 }
 
-/** Borra varios elementos a la vez, subtítulos incluidos. */
+/** Borra varios elementos a la vez. */
 export function removeAll(project, ids) {
   const keep = (i) => !ids.includes(i.id)
   const next = { ...project }
   for (const list of LISTS) if (!project[list].every(keep)) next[list] = project[list].filter(keep)
-  if (project.captions && !project.captions.items.every(keep)) next.captions = { ...project.captions, items: project.captions.items.filter(keep) }
-  if (next.captions && !next.captions.items.length) delete next.captions
   return next
 }
 
@@ -243,6 +243,9 @@ export function moveClip(project, id, index) {
   return closeGaps({ ...project, clips: rest.toSpliced(clamp(index, 0, rest.length), 0, project.clips.find((c) => c.id === id)) })
 }
 
+/** Corre `by` segundos las palabras de un subtítulo dentro de él. */
+const shiftWords = (item, by) => (item.words ? { ...item, words: item.words.map((w) => ({ ...w, in: round(w.in + by), out: round(w.out + by) })) } : item)
+
 /** Cambia el inicio (`edge` = 'in') o el final de un elemento `delta` segundos. */
 export function trim(project, id, edge, delta) {
   const found = find(project, id)
@@ -251,7 +254,7 @@ export function trim(project, id, edge, delta) {
   if (item.duration !== undefined) {
     if (edge === 'out') return update(project, id, { duration: round(Math.max(MIN, item.duration + delta)) })
     const move = clamp(delta, -item.at, item.duration - MIN)
-    return replace(project, { ...shiftKeys(item, -move), at: round(item.at + move), duration: round(item.duration - move) })
+    return replace(project, { ...shiftWords(shiftKeys(item, -move), -move), at: round(item.at + move), duration: round(item.duration - move) })
   }
   // Un clip no puede pasar por encima de sus vecinos.
   const [before, after] = list === 'clips' ? [project.clips[found.index - 1], project.clips[found.index + 1]] : []
@@ -291,6 +294,12 @@ export function split(project, time, id) {
     // En el corte no hay ni fundido ni animación.
     for (const key of ['fade', 'exit']) delete a[key]
     for (const key of ['fadeIn', 'enter']) delete b[key]
+    if (item.words) {
+      const [first, last] = [item.words.filter((w) => (w.in + w.out) / 2 < offset), item.words.filter((w) => (w.in + w.out) / 2 >= offset)]
+      if (!first.length || !last.length) return project
+      a.words = first
+      b.words = shiftWords({ words: last }, -offset).words
+    }
     return { ...project, [list]: project[list].flatMap((i) => (i.id === item.id ? [a, b] : [i])) }
   }
   const spot = layout(project).findLast((l) => time > l.start && time < l.end)
@@ -432,8 +441,8 @@ export const addText = (project, time, style = { color: '#ffffff', stroke: { col
 }
 
 /** Añade un efecto o una capa de ajuste en `time`. */
-export const addEffect = (project, type, time) => {
-  const effect = { id: newId(), type, at: round(time), duration: 3 }
+export const addEffect = (project, type, time, values = {}) => {
+  const effect = { id: newId(), type, at: round(time), duration: 3, ...values }
   return [{ ...project, effects: [...project.effects, effect] }, effect.id]
 }
 
@@ -517,6 +526,8 @@ export function putTransition(project, id, transition) {
   const start = places[index - 1].end - overlapOf(clip, project.clips[index - 1])
   return { ...project, clips: shiftRun(project.clips.with(index, clip), index, round(start - clip.at)) }
 }
+/** Uniones donde cabe una transición: [{ id del clip que entra, time, on }]. */
+export const jointsOf = (project) => { const places = layout(project); return places.filter((p, i) => joined(places, i) || p.overlap).map((p) => ({ id: p.clip.id, time: p.start + p.overlap / 2, on: Boolean(p.clip.transition) })) }
 /** Pone una transición en el clip elegido o, si no, en la unión más cercana a `time`. */
 export function setTransition(project, type, time, id) {
   const places = layout(project)
@@ -527,74 +538,58 @@ export function setTransition(project, type, time, id) {
 }
 
 /* ── Subtítulos ── */
-export const CAPTIONS = { style: 'outline', size: 0.065, y: 0.8, highlight: false, items: [] }
 const HOLD = 0.4 // s que aguanta en pantalla tras la última palabra
 const PAUSE = 0.7 // un silencio así empieza otro subtítulo
 
-/** Subtítulos en su sitio del montaje: [{ id, key, at, end, words: [{ w, at, end }] }]. */
-export function placeCaptions(project, places = layout(project)) {
-  const list = []
-  for (const place of places) {
-    const { clip, start } = place
-    if (clip.hold || clip.reverse) continue
-    for (const item of project.captions?.items ?? []) {
-      if (item.media !== clip.media) continue
-      const words = item.words
-        .filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out)
-        .map((w) => ({ w: w.w, at: start + offsetOf(clip, Math.max(w.in, clip.in)), end: start + offsetOf(clip, Math.min(w.out, clip.out)) }))
-      if (words.length) list.push({ id: item.id, key: `${clip.id}-${item.id}`, at: words[0].at, end: words.at(-1).end, words })
-    }
-  }
-  list.sort((a, b) => a.at - b.at)
-  return list.map((c, i) => ({ ...c, end: Math.max(c.at + 0.1, Math.min(c.end + HOLD, list[i + 1]?.at ?? Infinity)) }))
-}
+/** Subtítulos que se ven, con segundos del montaje: [{ id, at, end, words: [{ w, at, end }] }]. */
+export const placeCaptions = (project) => shownCaptions(project).map(({ id, at, duration, words }) => ({ id, at, end: at + duration, words: words.map((w) => ({ w: w.w, at: at + w.in, end: at + w.out })) })).sort((a, b) => a.at - b.at)
 
-/** `words`: palabras con tiempos del montaje. Las reparte en subtítulos cortos. */
+/** Reparte en subtítulos cortos las palabras, con segundos del montaje. Sustituye a los que hubiera. */
 export function buildCaptions(project, words) {
-  const places = layout(project)
   const [w, h] = FORMATS[project.format]
   const limit = w < h ? 26 : 42
-  const items = []
-  let last = null // { place, end, length }
-  for (const { w: text, in: from, out: to } of words) {
-    const place = places.findLast((p) => (from + to) / 2 >= p.start && (from + to) / 2 < p.end)
-    if (!place || place.clip.hold || place.clip.reverse) continue
-    const word = { w: text, in: round(sourceAt(place, from)), out: round(sourceAt(place, Math.max(to, from + 0.05))) }
-    const follows = last && last.place === place && from - last.end < PAUSE && last.length + text.length < limit && !/[.?!…]$/.test(items.at(-1).words.at(-1).w)
-    if (follows) {
-      items.at(-1).words.push(word)
-      last = { place, end: to, length: last.length + text.length + 1 }
-    } else {
-      items.push({ id: newId(), media: place.clip.media, words: [word] })
-      last = { place, end: to, length: text.length }
-    }
+  const groups = []
+  for (const word of words) {
+    const last = groups.at(-1)
+    const length = last?.reduce((sum, x) => sum + x.w.length + 1, 0)
+    if (last && word.in - last.at(-1).out < PAUSE && length + word.w.length < limit && !/[.?!…]$/.test(last.at(-1).w)) last.push(word)
+    else groups.push([word])
   }
-  return { ...project, captions: { ...CAPTIONS, ...project.captions, items } }
+  const captions = groups.map((group, i) => {
+    const at = round(group[0].in)
+    const end = Math.max(group.at(-1).out, at + MIN)
+    const next = groups[i + 1]?.[0].in ?? Infinity
+    return { id: newId(), at, track: 0, duration: round(Math.max(MIN, Math.min(end + HOLD, next) - at)), words: group.map((x) => ({ w: x.w, in: round(Math.max(0, x.in - at)), out: round(Math.max(x.out, x.in + 0.05) - at) })) }
+  })
+  return { ...project, captions }
+}
+/** Palabras de cada archivo (`wordsOf(id)`, segundos del original) → segundos del montaje, según los clips que hay ahora. */
+export function placeWords(project, wordsOf) {
+  return layout(project).flatMap(({ clip, start }) => (clip.hold || clip.reverse ? [] : (wordsOf(clip.media) ?? [])
+    .filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out)
+    .map((w) => ({ w: w.w, in: start + offsetOf(clip, Math.max(w.in, clip.in)), out: start + offsetOf(clip, Math.min(w.out, clip.out)) }))))
+    .sort((a, b) => a.in - b.in)
 }
 
 export const captionText = (item) => item.words.map((w) => w.w).join(' ')
-export const styleCaptions = (project, values) => ({ ...project, captions: { ...project.captions, ...values } })
-export const removeCaption = (project, id) => styleCaptions(project, { items: project.captions.items.filter((i) => i.id !== id) })
-export const clearCaptions = ({ captions, ...project }) => project // eslint-disable-line no-unused-vars
+export const styleCaptions = (project, values) => ({ ...project, captionStyle: { ...project.captionStyle, ...values } })
+export const clearCaptions = (project) => ({ ...project, captions: [] })
+/** Un subtítulo escrito a mano en `time`. */
+export const addCaption = (project, time, text = 'Subtítulo') => {
+  const caption = { id: newId(), at: round(time), duration: 2, words: [{ w: text, in: 0, out: 2 }] }
+  return [{ ...project, captions: [...project.captions, caption] }, caption.id]
+}
 /** Corrige un subtítulo. Con las mismas palabras conserva sus tiempos; si no, las reparte por longitud. */
 export function writeCaption(project, id, text) {
   const parts = text.trim().split(/\s+/).filter(Boolean)
-  if (!parts.length) return removeCaption(project, id)
-  return styleCaptions(project, {
-    items: project.captions.items.map((item) => {
-      if (item.id !== id) return item
-      if (parts.length === item.words.length) return { ...item, words: item.words.map((word, i) => ({ ...word, w: parts[i] })) }
-      const from = item.words[0].in
-      const total = parts.reduce((sum, p) => sum + p.length, 0)
-      let at = from
-      const words = parts.map((part) => {
-        const start = at
-        at += ((item.words.at(-1).out - from) * part.length) / total
-        return { w: part, in: round(start), out: round(at) }
-      })
-      return { ...item, words }
-    }),
-  })
+  if (!parts.length) return remove(project, id)
+  const { words, duration } = find(project, id).item
+  if (parts.length === words.length) return update(project, id, { words: words.map((word, i) => ({ ...word, w: parts[i] })) })
+  const from = words[0].in
+  const until = Math.min(duration, Math.max(words.at(-1).out, from + 0.1))
+  const total = parts.reduce((sum, p) => sum + p.length, 0)
+  let at = from
+  return update(project, id, { words: parts.map((part) => { const start = at; at += ((until - from) * part.length) / total; return { w: part, in: round(start), out: round(at) } }) })
 }
 
 /** Todo lo que suena, en segundos del montaje: { media, at, in, out, volume, speed, fadeIn, fadeOut, dips? }. */
@@ -603,7 +598,7 @@ export function soundtrack(project) {
   const places = layout(project)
   // Tramos con voz, para bajar la música: se juntan los que van seguidos.
   const dips = []
-  for (const { at, end: until } of project.audio.some((a) => a.duck) ? placeCaptions(project, places) : []) {
+  for (const { at, end: until } of project.audio.some((a) => a.duck) ? placeCaptions(project) : []) {
     if (dips.length && at - dips.at(-1).end < 1.2) dips.at(-1).end = until
     else dips.push({ at, end: until })
   }
@@ -625,8 +620,31 @@ function spaced(clips) {
   let previous = null
   return clips.map((clip) => { previous = { ...clip, at: previous ? round(previous.at + lengthOf(previous) - overlapOf(clip, previous)) : 0 }; return previous })
 }
+/** Los subtítulos iban por segundos del original y seguían a los clips. Ahora son elementos sueltos. */
+function freeCaptions(project) {
+  if (project.v >= 3) return project
+  const { items = [], ...style } = Array.isArray(project.captions) ? {} : project.captions ?? {}
+  const list = []
+  for (const { clip, start } of layout(project)) {
+    if (clip.hold || clip.reverse) continue
+    for (const item of items) {
+      if (item.media !== clip.media) continue
+      const words = item.words.filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out).map((w) => ({ w: w.w, in: start + offsetOf(clip, Math.max(w.in, clip.in)), out: start + offsetOf(clip, Math.min(w.out, clip.out)) }))
+      if (words.length) list.push(words)
+    }
+  }
+  list.sort((a, b) => a[0].in - b[0].in)
+  const captions = list.map((words, i) => {
+    const at = round(words[0].in)
+    return { id: newId(), at, track: 0, duration: round(Math.max(MIN, Math.min(words.at(-1).out + HOLD, list[i + 1]?.[0].in ?? Infinity) - at)), words: words.map((w) => ({ w: w.w, in: round(w.in - at), out: round(w.out - at) })) }
+  })
+  const { captions: state, ...tracks } = project.tracks ?? {}
+  return { ...project, v: 3, captions, captionStyle: { ...CAPTIONS, ...style }, tracks: state ? { ...tracks, 'captions-0': state } : tracks }
+}
+
 /** Proyectos de versiones anteriores. */
-function upgrade(project) {
+const upgrade = (project) => freeCaptions(separate(project))
+function separate(project) {
   if (project.v >= 2) return project
   const [W, H] = FORMATS[project.format] ?? FORMATS['9:16']
   return {
@@ -682,6 +700,8 @@ export function tidy(raw) {
       ...(project.media[i.media].kind === 'image' ? { ...i, duration: number(i.duration, 3, MIN) } : cut(i)),
       at: number(i.at, 0, 0), x: number(i.x, 0.5, -0.5, 1.5), y: number(i.y, 0.5, -0.5, 1.5), size: number(i.size, 0.3, 0.02, 16),
     })),
+    captions: project.captions.filter((i) => i?.words?.length).map((i) => ({ ...i, id: i.id ?? newId(), at: number(i.at, 0, 0), duration: number(i.duration, 2, MIN) })),
+    captionStyle: { ...CAPTIONS, ...project.captionStyle },
     effects: (project.effects ?? []).filter((i) => i?.type).map((i) => ({ ...i, id: i.id ?? newId(), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), ...(i.amount !== undefined && { amount: number(i.amount, 1, 0, 1) }) })),
     texts: project.texts.map((i) => ({ ...i, id: i.id ?? newId(), text: String(i.text ?? ''), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), x: number(i.x, 0.5, 0, 1), y: number(i.y, 0.5, 0, 1), size: number(i.size, 0.09, 0.02, 1.5) })),
   })

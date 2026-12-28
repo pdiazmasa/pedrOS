@@ -79,7 +79,7 @@ export async function autoColor(project, id) {
   const place = placeOf(project, id)
   // Solo ese elemento, a pantalla completa y con su LUT, sin los ajustes que ya tenga.
   const alone = { ...place.clip, color: undefined, filter: undefined, keys: undefined, enter: undefined, exit: undefined, transition: undefined, blend: undefined, cutout: undefined, chroma: undefined, brush: undefined, opacity: 1, fit: undefined, zoom: 1, x: 0, y: 0, size: undefined, angle: 0, ...(place.clip.duration !== undefined && { hold: place.clip.duration, duration: undefined, in: 0, out: 0 }) }
-  const only = { ...project, clips: [alone], overlays: [], texts: [], effects: [], captions: undefined, tracks: {} }
+  const only = { ...project, clips: [alone], overlays: [], texts: [], effects: [], captions: [], tracks: {} }
   const places = layout(only)
   const [w, h] = [96, 96]
   const context = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })
