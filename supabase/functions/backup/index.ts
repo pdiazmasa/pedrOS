@@ -11,9 +11,7 @@ const KEEP = 8
 // Todo lo tuyo. Fuera quedan las claves (push_config, finance_settings) y los dispositivos.
 const TABLES = [
   'bible_readings', 'books', 'chess_lessons', 'chronopath_data', 'daily_log', 'finance_investments', 'finance_movements', 'finance_subscriptions', 'finance_trades',
-  'gym_routines', 'gym_sessions', 'gym_sets', 'meals', 'media_items',
-  // De versiones anteriores
-  'calendars', 'events', 'finance_category_rules', 'finance_history', 'finance_transactions', 'gym_logs', 'notes', 'trellos_boards', 'trellos_cards', 'trellos_columns',
+  'gym_routines', 'gym_sessions', 'gym_sets', 'meals', 'media_items', 'video_projects',
 ]
 const MISSING = ['42P01', 'PGRST205'] // la tabla ya no existe
 

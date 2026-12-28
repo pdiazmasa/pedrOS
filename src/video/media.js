@@ -1,6 +1,6 @@
 /** Abrir, medir y convertir vídeos en este dispositivo. No se sube nada. */
 import {
-  ALL_FORMATS, BlobSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSink, Conversion, Input, Mp4OutputFormat, Output, StreamTarget, VideoSampleSink,
+  ALL_FORMATS, BlobSource, canEncodeAudio, canEncodeVideo, Conversion, Input, Mp4OutputFormat, Output, StreamTarget,
 } from 'mediabunny'
 
 const even = (n) => Math.round(n / 2) * 2
@@ -38,24 +38,15 @@ export async function openVideo(file) {
   }
 }
 
-export const previewSink = (video) => new CanvasSink(video.track, { width: Math.min(1280, video.width), poolSize: 2 })
-
-/** Fotogramas por segundo que este dispositivo descodifica: por encima de los del vídeo, se ve fluido. */
-export async function measureDecode(video, start = 0) {
-  let count = 0
-  let format = null
-  let from = 0
-  for await (const sample of new VideoSampleSink(video.track).samples(start)) {
-    if (!count) { from = performance.now(); format = sample.format }
-    sample.close()
-    count++
-    if (count > 400 || performance.now() - from > 5000) break
-  }
-  const seconds = (performance.now() - from) / 1000
-  return { fps: count > 1 ? Math.round((count - 1) / seconds) : 0, format }
+/** Abre un audio (o el sonido de un vídeo). */
+export async function openAudio(file) {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+  const track = await input.getPrimaryAudioTrack()
+  if (!track || !(await track.canDecode())) throw new Error('No se puede leer este audio.')
+  return { input, duration: await input.computeDuration([track]) }
 }
 
-async function pickEncoder(options) {
+export async function pickEncoder(options) {
   for (const codec of ['avc', 'hevc']) {
     if (await canEncodeVideo(codec, { ...options, hardwareAcceleration: 'prefer-hardware' })) return { codec, hardware: true }
   }
@@ -63,24 +54,25 @@ async function pickEncoder(options) {
   throw new Error('Este navegador no puede crear un vídeo de este tamaño.')
 }
 
-/**
- * Convierte el tramo a MP4 dibujando cada fotograma en un lienzo, como hará el editor.
- * `short` es el lado corto (2160 = 4K). Se cancela con `signal`.
- */
-export async function convert(video, { short, bitrate, start, end, target, keyFrameInterval, onProgress, signal }) {
+export async function ensureAac() {
+  if (!(await canEncodeAudio('aac'))) (await import('@mediabunny/aac-encoder')).registerAacEncoder()
+}
+
+/** Convierte el vídeo entero a MP4. `short` es el lado corto. Se cancela con `signal`. */
+export async function convert(video, { short, bitrate, target, keyFrameInterval, onProgress, signal }) {
   const scale = short / Math.min(video.width, video.height)
   const width = even(video.width * scale)
   const height = even(video.height * scale)
   const frameRate = video.info.fps
   const encoder = await pickEncoder({ width, height, bitrate, frameRate })
-  if (!(await canEncodeAudio('aac'))) (await import('@mediabunny/aac-encoder')).registerAacEncoder()
+  await ensureAac()
   const canvas = new OffscreenCanvas(width, height)
   const context = canvas.getContext('2d', { alpha: false })
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target })
   const conversion = await Conversion.init({
     input: video.input,
     output,
-    trim: { start, end },
+    trim: { start: 0 },
     tracks: 'primary',
     video: {
       codec: encoder.codec, bitrate, keyFrameInterval, forceTranscode: true, allowRotationMetadata: false, processedWidth: width, processedHeight: height,
@@ -95,7 +87,6 @@ export async function convert(video, { short, bitrate, start, end, target, keyFr
   const cancel = () => conversion.cancel()
   if (signal.aborted) throw new DOMException('', 'AbortError')
   signal.addEventListener('abort', cancel)
-  const from = performance.now()
   try {
     await conversion.execute()
   } catch (e) {
@@ -104,35 +95,18 @@ export async function convert(video, { short, bitrate, start, end, target, keyFr
   } finally {
     signal.removeEventListener('abort', cancel)
   }
-  return { width, height, ...encoder, video: Math.round((end - start) * 10) / 10, seconds: Math.round((performance.now() - from) / 100) / 10, lost }
-}
-
-/** Archivo privado del navegador, para no llenar la memoria. Si no se puede, va a memoria. */
-export async function privateFile(name) {
-  try {
-    const folder = await navigator.storage.getDirectory()
-    const handle = await folder.getFileHandle(name, { create: true })
-    const target = new StreamTarget(await handle.createWritable(), { chunked: true })
-    return { target, where: 'disco', read: () => handle.getFile() }
-  } catch (e) {
-    console.warn('Sin disco privado:', e)
-    const target = new BufferTarget()
-    return { target, where: 'memoria', read: async () => new File([target.buffer], name, { type: 'video/mp4' }) }
-  }
+  return { width, height, lost }
 }
 
 export const canPickFile = () => 'showSaveFilePicker' in window
 /** Pregunta dónde guardar (ordenador) y escribe ahí directamente. */
 export async function chosenFile(suggestedName) {
   const handle = await window.showSaveFilePicker({ suggestedName, types: [{ description: 'Vídeo', accept: { 'video/mp4': ['.mp4'] } }] })
-  return { target: new StreamTarget(await handle.createWritable(), { chunked: true }), where: 'carpeta', read: () => handle.getFile() }
+  return new StreamTarget(await handle.createWritable(), { chunked: true })
 }
 
-export function describeDevice() {
-  const gl = document.createElement('canvas').getContext('webgl')
-  const debug = gl?.getExtension('WEBGL_debug_renderer_info')
-  return {
-    browser: navigator.userAgent, cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory ?? null,
-    gpu: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER) ?? null,
-  }
+/** Sin selector (móvil): se escribe en el disco privado y al terminar se comparte. */
+export async function temporaryFile(name) {
+  const handle = await (await navigator.storage.getDirectory()).getFileHandle('exportado.mp4', { create: true })
+  return { target: new StreamTarget(await handle.createWritable(), { chunked: true }), read: async () => new File([await handle.getFile()], name, { type: 'video/mp4' }) }
 }

@@ -53,7 +53,7 @@ export default function App() {
         <Route path="/peliculas" element={<Movies />} />
         <Route path="/libros" element={<Books />} />
         <Route path="/viajes" element={<Chronopath />} />
-        <Route path="/video" element={<Suspense fallback={null}><Video /></Suspense>} />
+        <Route path="/video/*" element={<Suspense fallback={null}><Video /></Suspense>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

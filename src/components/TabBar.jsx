@@ -23,7 +23,7 @@ export default function TabBar() {
                 to={to}
                 end={to === '/'}
                 className={({ isActive }) => `flex h-14 flex-col items-center justify-center gap-1 text-xs transition-colors sm:h-12 sm:text-sm ${
-                  isActive || also?.includes(pathname) ? 'text-link' : 'text-foreground-secondary hover:text-foreground'
+                  isActive || also?.some((path) => pathname.startsWith(path)) ? 'text-link' : 'text-foreground-secondary hover:text-foreground'
                 }`}
               >
                 <Icon className="h-6 w-6 sm:hidden" strokeWidth={1.75} />
