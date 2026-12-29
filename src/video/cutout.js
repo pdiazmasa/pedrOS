@@ -19,7 +19,7 @@ export async function loadCutout(project) {
   } catch (e) {
     console.error('Quitar fondo:', e)
     loading = null // se podrá volver a intentar
-    problem = new Error('No se ha podido preparar «Quitar fondo». La primera vez hace falta conexión.')
+    problem = new Error(navigator.onLine ? 'No se ha podido preparar «Quitar fondo». Cierra Editeitor, vuelve a abrirlo e inténtalo otra vez.' : 'No se ha podido preparar «Quitar fondo». La primera vez hace falta conexión.')
     throw problem
   }
 }

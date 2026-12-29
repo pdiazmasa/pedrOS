@@ -57,7 +57,9 @@ export default defineConfig({
       },
       workbox: {
         importScripts: ['push-sw.js'],
-        globIgnores: ['**/rnnoise-*.js', '**/vision_*'], // muy grandes: se guardan la primera vez que se usan
+        // Muy grandes: se guardan la primera vez que se usan. Solo vale para lo que no cambia de nombre en cada versión;
+        // si cambia, una ventana abierta desde antes ya no lo encontraría.
+        globIgnores: ['**/rnnoise-*.js', '**/vision_wasm*'],
         runtimeCaching: [
           {
             // Letras, reducción de ruido y recorte de personas del editor: se guardan al usarlas.
