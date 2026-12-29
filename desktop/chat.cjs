@@ -101,7 +101,7 @@ module.exports = ({ folder, server, tell }) => {
         ...(['sonnet', 'opus', 'haiku', 'fable'].includes(model) ? ['--model', model] : []),
         ...(/^[0-9a-f-]{36}$/.test(session ?? '') ? ['--resume', session] : []),
       ]
-      const mine = (child = spawn(file, args, { cwd: folder, windowsHide: true, env: { ...process.env, MCP_TOOL_TIMEOUT: '180000' } }))
+      const mine = (child = spawn(file, args, { cwd: folder, windowsHide: true, env: { ...process.env, MCP_TOOL_TIMEOUT: '180000', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } }))
       let rest = ''
       let log = ''
       let finished = false

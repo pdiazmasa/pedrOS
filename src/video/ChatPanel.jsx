@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, FolderPlus, LoaderCircle, Plus, Sparkles, Square, X } from 'lucide-react'
+import JobBar from './JobBar'
 import { Icon, PRIMARY, SECONDARY } from './kit'
 
 const TOOLS = { ver_montaje: 'Mirando el montaje', ver_fotogramas: 'Mirando la imagen', editar: 'Editando', crear_subtitulos: 'Creando subtítulos', abrir_proyecto: 'Abriendo un proyecto', Agent: 'Repartiendo el trabajo' }
@@ -91,7 +92,7 @@ export default function ChatPanel({ chat, ask = '', range, chosen, onClose }) {
   return (
     <section aria-label="Pedrito" className="flex min-h-0 flex-col overflow-hidden rounded-md bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:w-[340px] lg:shrink-0">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1">
-        <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span className="flex-1 text-sm">Pedrito</span>
+        <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span title={`Conversación del proyecto «${chat.name}»`} className="min-w-0 flex-1 truncate text-sm">Pedrito <span className="text-xs text-muted-foreground">{chat.name}</span></span>
         <select aria-label="Modelo" value={model} onChange={(e) => chat.setModel(e.target.value)} className="h-6 rounded border border-border bg-surface px-1 text-[11px]"><option value="">Automático</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
         {chat.grant && <Icon icon={FolderPlus} label="Dejar que Pedrito busque en otra carpeta" title="Dejar que Pedrito busque en otra carpeta: por ejemplo, la de tus vídeos anteriores" onClick={async () => { const path = await chat.grant(); if (path) { setText((t) => `${t}${t ? '\n' : ''}Puedes mirar en la carpeta ${path}`); input.current?.focus() } }} />}
         <Icon icon={Plus} label="Conversación nueva" disabled={busy} onClick={chat.clear} />
@@ -108,13 +109,16 @@ export default function ChatPanel({ chat, ask = '', range, chosen, onClose }) {
             )}
             {messages.map((m, i) => (
               m.role === 'user' ? <div key={i} className="ml-6 whitespace-pre-wrap rounded-lg bg-surface-elevated px-3 py-2">{m.text}</div>
+                : m.role === 'job' ? <div key={i} className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs ${m.failed ? 'bg-[#ff9f0a]/15 text-[#ffc56b]' : 'bg-[#30d158]/15 text-[#7ee2a8]'}`}>{m.failed ? <X className="h-3.5 w-3.5 shrink-0" /> : <Check className="h-3.5 w-3.5 shrink-0" />}{m.text}</div>
                 : m.role === 'tool' ? <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">{m.done ? m.failed ? <X className="h-3.5 w-3.5 shrink-0 text-red-400" /> : <Check className="h-3.5 w-3.5 shrink-0 text-[#7ee2a8]" /> : <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />}<span className="min-w-0 truncate">{m.agent ? '↳ ' : ''}{m.summary || TOOLS[m.name] || m.name}</span></div>
                   : m.role === 'error' ? <div key={i} role="alert" className="rounded-md bg-red-500/15 px-3 py-2 text-red-300">{m.text}</div>
                     : <div key={i}><Text>{m.text}</Text></div>
             ))}
             {busy && <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Trabajando…</p>}
+            {chat.cut && <div className="flex items-center justify-between gap-2 rounded-md bg-surface-elevated px-3 py-2 text-xs"><span>Editeitor se cerró antes de terminar: {chat.cut}.</span><button type="button" onClick={chat.resume} className={SECONDARY}>Seguir</button></div>}
             <span ref={end} />
           </div>
+          <JobBar jobs={chat.jobs} className="shrink-0 border-t border-border px-3 py-2" />
           <div className="shrink-0 border-t border-border p-2">
             {(range || chosen > 0) && <p className="flex gap-1.5 pb-1.5 text-[11px] text-muted-foreground">{range && <span className="rounded bg-[#ffd60a]/20 px-1.5 py-0.5 text-[#ffd60a]">Franja marcada</span>}{chosen > 0 && <span className="rounded bg-surface-elevated px-1.5 py-0.5">{chosen === 1 ? '1 elegido' : `${chosen} elegidos`}</span>}</p>}
             <div className="flex items-end gap-1.5 rounded-lg border border-border bg-background p-1.5 focus-within:border-link">

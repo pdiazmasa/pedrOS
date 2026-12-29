@@ -14,14 +14,16 @@ const r2 = (n) => Math.round(n * 100) / 100
 /* ── Casar vídeos y audios ── */
 /** `videos` y `audios`: [{ id, kind, name }]. Lo encontrado se apunta con cada vídeo, para no repetirlo. */
 export async function sync(videos, audios, onProgress) {
-  const { found, silent } = await matchAll(videos, audios, onProgress)
-  for (const { id } of videos) await writeNotes(id, { ...(await notesOf(id)), mics: found.filter((f) => f.video === id).map(({ audio, offset, from, to, score }) => ({ audio, offset, from: r2(from), to: r2(to), score })) })
+  const { found, silent, failed } = await matchAll(videos, audios, onProgress)
+  if (failed.length > (videos.length + audios.length) / 2) throw new Error('No se han podido leer los archivos. ¿Está abierto Google Drive y hay conexión?')
+  for (const { id } of videos) if (!failed.includes(id)) await writeNotes(id, { ...(await notesOf(id)), mics: found.filter((f) => f.video === id).map(({ audio, offset, from, to, score }) => ({ audio, offset, from: r2(from), to: r2(to), score })) })
   const used = new Set(found.map((f) => f.audio))
   const nameOf = (id) => [...videos, ...audios].find((f) => f.id === id)?.name
   return {
-    parejas: found.map((f) => ({ video: f.video, audio: f.audio, nombres: `${nameOf(f.video)} ↔ ${nameOf(f.audio)}`, desfase: f.offset, cubre: [r2(f.from), r2(f.to)], seguridad: f.score })),
-    videos_sin_audio: videos.filter((v) => !found.some((f) => f.video === v.id)).map((v) => ({ id: v.id, nombre: v.name, ...(silent.includes(v.id) && { motivo: 'no tiene sonido' }) })),
-    audios_sin_video: audios.filter((a) => !used.has(a.id)).map((a) => ({ id: a.id, nombre: a.name })),
+    // Con muchas, solo los nombres: lo demás está en «su_audio» de cada archivo.
+    parejas: found.map((f) => (found.length > 25 ? `${nameOf(f.video)} ↔ ${nameOf(f.audio)}` : { video: f.video, audio: f.audio, nombres: `${nameOf(f.video)} ↔ ${nameOf(f.audio)}`, desfase: f.offset, cubre: [r2(f.from), r2(f.to)], seguridad: f.score })),
+    videos_sin_audio: videos.filter((v) => !found.some((f) => f.video === v.id)).map((v) => ({ id: v.id, nombre: v.name, ...(silent.includes(v.id) && { motivo: 'no tiene sonido' }), ...(failed.includes(v.id) && { motivo: 'no se ha podido leer' }) })),
+    audios_sin_video: audios.filter((a) => !used.has(a.id)).map((a) => ({ id: a.id, nombre: a.name, ...(failed.includes(a.id) && { motivo: 'no se ha podido leer' }) })),
   }
 }
 /** Mete en el montaje cada vídeo con su audio bueno, en un subproyecto. Si el vídeo ya está en el montaje, se cambia ahí mismo. */

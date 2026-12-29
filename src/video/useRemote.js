@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ANIMATION_GUIDE, annotate, describe, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
-import { exportState, SOLO } from './agent'
-import { canTranscribe } from './speech'
+import { SOLO } from './agent'
+import { chatNow, setChat } from './chats'
+import { disk } from './disk'
+import { finishStudy } from './catalog'
+import { jobsFor, markSeen, startJob } from './jobs'
+import { canTranscribe, stopTranscribing } from './speech'
 import { changedIds } from './model'
 import { loadProjects } from './store'
 
@@ -14,7 +18,8 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
   const [said, setSaid] = useState('')
   const [visit, setVisit] = useState(null) // por dónde ha pasado Claude: { key, name, text, ids }
   const line = useRef(Promise.resolve())
-  const pending = useRef(null) // tarea larga: su estado o lo que ha dado
+  const gone = useRef(false) // ya no se ve este proyecto
+  useEffect(() => { gone.current = false; return () => { gone.current = true } }, [])
   const { start, job } = maker
   useEffect(() => { live.current = { ...tools, id, project, name, files, folder, job, edit } })
 
@@ -22,7 +27,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
     if (!ready) return undefined
     const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
     async function apply({ resumen, operaciones, agente }) {
-      if (operaciones?.length && operaciones.every(isStudy)) return startStudy(operaciones, live.current.files)
+      if (operaciones?.length && operaciones.every(isStudy)) return learn(operaciones)
       if (operaciones?.some((o) => Object.hasOwn(SOLO, o?.op))) return alone(operaciones, { resumen, agente })
       const before = live.current.project
       const notes = []
@@ -40,20 +45,43 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
       const { archivos, ...state } = describe(after, live.current.name, []) // eslint-disable-line no-unused-vars
       return state
     }
-    /** Lo que va solo y puede tardar: a los 95 segundos se contesta que sigue en marcha, y el resultado sale en ver_montaje. */
+    /**
+     * Lo que va solo y puede tardar: se ve su barra, y a los 95 segundos se contesta que sigue en marcha.
+     * Al acabar, Pedrito recibe el resultado y continúa (useChat.js).
+     */
+    async function long(op, work) {
+      const chat = chatNow(id).busy
+      const job = startJob(id, { op, chat }, work)
+      const slow = Symbol('lento')
+      let timer
+      const first = await Promise.race([job.run, new Promise((resolve) => { timer = setTimeout(resolve, 95000, slow) })]).catch((e) => { job.seen(); throw e }).finally(() => clearTimeout(timer))
+      if (first !== slow) { job.seen(); return first }
+      return { en_marcha: true, nota: chat ? 'Sigue solo. Cuando acabe recibirás el resultado y continuarás: no esperes mirando ni se lo pidas al usuario.' : 'Sigue trabajando. Mira «tareas» en ver_montaje dentro de un rato.' }
+    }
+    /** El editor, para un trabajo: falla si se ha cancelado o si ya se ha abierto otro proyecto. */
+    const guarded = (signal) => ({ get current() { signal.throwIfAborted(); if (gone.current) throw new Error('Se ha abierto otro proyecto antes de que terminara. Hay que volver a pedirlo.'); return live.current } })
     async function alone(operations, about) {
       const [o] = operations
       if (operations.length > 1) throw new Error(`«${operations.find((x) => Object.hasOwn(SOLO, x?.op)).op}» va sola, sin otras operaciones.`)
-      const work = SOLO[o.op](o, { live, say: setSaid, done: (before, after) => done(before, after, { ...about, resumen: about.resumen || o.op }) })
-      const slow = Symbol('lento')
-      const first = await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 95000, slow))])
-      if (first !== slow) return first
-      pending.current = { op: o.op, en_marcha: true }
-      work.then((resultado) => { pending.current = { op: o.op, resultado } }, (e) => { console.warn('Tarea:', e); pending.current = { op: o.op, error: e.message }; setSaid('No ha salido bien') })
-      return { en_marcha: true, nota: 'Sigue trabajando. Mira «tarea» en ver_montaje dentro de un minuto.' }
+      return long(o.op, (say, signal) => SOLO[o.op](o, { live: guarded(signal), say, signal, done: (before, after) => done(before, after, { ...about, resumen: about.resumen || o.op }) }))
+    }
+    /** Mirar y escuchar los archivos: van en una cola común (catalog.js). */
+    async function learn(operations) {
+      const { en_cola, nota } = await startStudy(operations, live.current.files)
+      if (!en_cola) return { en_cola, nota }
+      return long(operations.some((o) => o.op === 'transcribir') ? 'transcribir' : 'analizar', (say, signal) => finishStudy(say, signal))
     }
     return serve({
-      ver_montaje: async () => ({ ...(await annotate(see())), ...(pending.current && { tarea: pending.current }), ...(exportState() && { exportando: exportState() }), equipo: await health(live.current.project), guia: guide(), guia_animacion: ANIMATION_GUIDE }),
+      async ver_montaje({ guia, archivos } = {}) {
+        const { busy, session, guided } = chatNow(id)
+        const tareas = jobsFor(id)
+        // En el chat, la guía va una vez por conversación: son unas 9.000 palabras que ya tiene delante.
+        const known = guia === false || (guia !== true && busy && session && guided === session && disk.version >= 10)
+        if (busy && !known) setChat(id, { guided: session })
+        const { archivos: all, ...state } = archivos === false ? see() : await annotate(see())
+        if (busy) markSeen(id)
+        return { ...state, ...(archivos !== false && { archivos: all }), ...(tareas.length && { tareas }), equipo: await health(live.current.project), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { guia: guide(), guia_animacion: ANIMATION_GUIDE }) }
+      },
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()
         if (!projects.some((p) => p.id === wanted)) throw new Error(`No existe. Proyectos: ${JSON.stringify(projects.map((p) => ({ id: p.id, nombre: p.name })))}`)
@@ -78,9 +106,14 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
       async crear_subtitulos({ idioma = 'es' }) {
         if (!canTranscribe()) throw new Error('Esta versión de Editeitor no puede.')
         if (!live.current.project.clips.length) throw new Error('El montaje está vacío.')
-        const work = start(live.current.project, idioma === 'en' ? 'en' : 'es').then(() => true)
-        const done = await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 60000, false))])
-        if (!done) { work.catch(() => {}); return { en_marcha: true, nota: 'Sigue trabajando. Mira ver_montaje dentro de un rato.' } }
+        const project = live.current.project
+        const made = await long('subtitulos', async (say, signal) => {
+          signal.addEventListener('abort', stopTranscribing)
+          const timer = setInterval(() => { const now = live.current.job; if (now) say(`${now.stage === 'model' ? 'Descargando, solo esta vez' : 'Escuchando'} · ${Math.round((now.progress ?? 0) * 100)} %`) }, 500)
+          try { await start(project, idioma === 'en' ? 'en' : 'es') } finally { clearInterval(timer) }
+          return { hecho: true }
+        })
+        if (made.en_marcha) return made
         setSaid('Subtítulos creados')
         return { hecho: true }
       },

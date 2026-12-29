@@ -68,7 +68,7 @@ Trabajos habituales:
 - Locución: {op:"leer_en_voz_alta"}. Escríbela como se dice, con sus comas y puntos.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
-1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acabe «analizando».
+1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
 4. Si hay música, ponla primero, usa «ritmo» y haz caer los cortes en los marcadores. Con voz: duck en la música y normaliza las voces.
@@ -98,7 +98,7 @@ Operaciones para «editar» (en orden):
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity o volume. Sin puntos, los quita.
 - {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Va sola, sin otras operaciones. Explicación completa: ver_montaje la da en «guia_animacion».
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
-Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», vuelve a mirar ver_montaje):
+Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», siguen solas):
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
@@ -285,7 +285,7 @@ export async function startStudy(operations, files) {
     const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video') : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
     count += await study(wanted, op === 'analizar' ? ['look'] : ['listen'], idioma === 'en' ? 'en' : 'es')
   }
-  return { en_cola: count, nota: count ? 'Trabaja por detrás. Mira «analizando» en ver_montaje hasta que termine; cada archivo se hace una sola vez.' : 'Ya estaba hecho: está en «archivos» de ver_montaje.' }
+  return { en_cola: count, nota: count ? 'Trabaja por detrás; cada archivo se hace una sola vez.' : 'Ya estaba hecho: está en «archivos» de ver_montaje.' }
 }
 
 /* ── Editar ── */

@@ -26,10 +26,9 @@ async function ready(live, ids) {
   return importFiles(fresh.map(({ file }) => ({ file })))
 }
 
-let exporting = null // { nombre, hecho, … } mientras se exporta y al acabar
-export const exportState = () => exporting
+let exporting = false
 
-/** ctx: { live, say, done(before, after) }. `live.current` tiene el proyecto, los archivos y las herramientas del editor. */
+/** ctx: { live, say, signal, done(before, after) }. `live.current` tiene el proyecto, los archivos y las herramientas del editor. */
 export const SOLO = {
   async sincronizar({ videos, audios }, { live, say }) {
     const all = live.current.files
@@ -168,22 +167,24 @@ export const SOLO = {
     done(before, live.current.edit((p) => importMedia(p, [item])))
     return { archivo: item.id, nombre: item.name }
   },
-  async exportar({ nombre, lado, fps, codec = 'hevc', formato = 'mp4', desde, hasta }, { live, say }) {
-    if (exporting && !exporting.archivo && !exporting.error) throw new Error('ya se está exportando un vídeo')
+  async exportar({ nombre, lado, fps, codec = 'hevc', formato = 'mp4', desde, hasta }, { live, say, signal }) {
+    if (exporting) throw new Error('ya se está exportando un vídeo')
     const { root, folder, name } = live.current
     if (!folder) throw new Error('el proyecto no tiene carpeta donde guardar el vídeo')
     const project = desde !== undefined || hasta !== undefined ? slice(root, desde ?? 0, hasta ?? durationOf(root)) : root
     if (!durationOf(project)) throw new Error('el montaje está vacío')
     for (const [id, m] of Object.entries(usedMedia(project))) if (!(await original(id, m.kind))) throw new Error(`falta el archivo ${m.name}`)
     const format = formato === 'mov' ? 'mov' : 'mp4'
-    const state = (exporting = { nombre: clean(nombre) || clean(name) || 'Vídeo', hecho: '0 %' })
-    const saving = await diskExport(state.nombre, folder, format)
-    if (!saving) { exporting = null; throw new Error('no se ha elegido dónde guardarlo') }
-    const work = exportVideo(project, { short: lado ?? project.short ?? 1080, fps: fps ?? project.fps ?? 30, codec: codec === 'h264' ? 'avc' : 'hevc', format, target: saving.target, signal: new AbortController().signal, onProgress: (p) => { state.hecho = `${Math.round(p * 100)} %`; say(`Exportando · ${state.hecho}`) } })
-      .then(async () => { state.archivo = await saving.finish(true); state.hecho = '100 %'; say('Vídeo exportado') })
-      .catch(async (e) => { await saving.finish(false).catch(() => {}); state.error = e.message; say('No se ha podido exportar') })
-    await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 85000))])
-    return { ...state, ...(!state.archivo && !state.error && { nota: 'Sigue exportando. Mira «exportando» en ver_montaje.' }) }
+    const title = clean(nombre) || clean(name) || 'Vídeo'
+    exporting = true
+    try {
+      const saving = await diskExport(title, folder, format)
+      if (!saving) throw new Error('no se ha elegido dónde guardarlo')
+      try {
+        await exportVideo(project, { short: lado ?? project.short ?? 1080, fps: fps ?? project.fps ?? 30, codec: codec === 'h264' ? 'avc' : 'hevc', format, target: saving.target, signal, onProgress: (p) => say(`${title} · ${Math.round(p * 100)} %`) })
+      } catch (e) { await saving.finish(false).catch(() => {}); throw e }
+      return { archivo: await saving.finish(true) }
+    } finally { exporting = false }
   },
 
   async deshacer({ veces = 1 }, { live }) { for (let i = 0; i < Math.min(50, veces); i++) live.current.undo(); return { hecho: true, nota: 'Mira ver_montaje antes de seguir.' } },

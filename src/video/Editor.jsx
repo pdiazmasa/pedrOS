@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut,
+  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
 } from 'lucide-react'
 import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
@@ -33,6 +33,8 @@ import Timeline from './Timeline'
 import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
+import JobBar from './JobBar'
+import { useJobs } from './jobs'
 import { gallery, takeSound } from './gallery'
 import Guides from './Guides'
 import Meter from './Meter'
@@ -113,7 +115,8 @@ export default function Editor() {
   const [selected, setSelected] = useState([]) // ids elegidos
   const [tool, setTool] = useState('select') // 'select' (A) o 'cut' (B)
   const [magnet, setMagnet] = useState(true)
-  const workspace = useWorkspace()
+  const [wide, high] = FORMATS[root?.format] ?? [16, 9]
+  const workspace = useWorkspace(high > wide)
   const viewer = useRef(null)
   const [px, setPx] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -399,11 +402,12 @@ export default function Editor() {
   // Chat con Pedrito
   const [chatting, setChatting] = useState(false)
   const [ask, setAsk] = useState('') // con qué se abre el mensaje
-  const chat = useChat(id, () => [
+  const chat = useChat(id, name, () => [
     `Proyecto «${name}», cabezal en ${clock.get().toFixed(2)} s.`,
     selected.length ? `Elegido: ${selected.join(', ')}.` : '',
     range ? `Franja marcada: de ${range[0].toFixed(2)} a ${range[1].toFixed(2)} s.` : '',
   ].filter(Boolean).join(' '))
+  const jobs = useJobs(id)
   const openChat = () => { if (!chatting) chat.check(); setChatting(!chatting) }
   // Versión nueva de la web, lista para usar.
   const [fresh, setFresh] = useState(Boolean(window.newVersion))
@@ -966,7 +970,10 @@ export default function Editor() {
     <main className="studio min-h-screen bg-background px-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] font-sans text-foreground lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden lg:pb-1.5">
       <header className="flex h-12 shrink-0 items-center gap-1 pt-[env(safe-area-inset-top)] lg:h-10">
         <Icon icon={ChevronLeft} label="Volver" title="Proyectos" onClick={() => navigate('/video')} />
-        <Icon icon={LayoutDashboard} label="Colocar los módulos como al principio" onClick={workspace.reset} className="max-lg:hidden" />
+        <Menu left label="Distribución" className="max-lg:hidden" icon={LayoutDashboard} items={[
+          ...[['auto', 'Según el vídeo'], ['wide', 'Para vídeo horizontal'], ['tall', 'Para vídeo vertical']].map(([mode, label]) => ({ label, icon: workspace.mode === mode ? Check : undefined, onClick: () => workspace.setMode(mode) })),
+          { label: 'Colocar los módulos como al principio', icon: RotateCcw, onClick: workspace.reset },
+        ]} />
         <input aria-label="Nombre" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} className="mx-auto h-8 min-w-0 flex-1 truncate rounded bg-transparent px-2 text-center text-sm font-semibold outline-none focus:bg-surface lg:max-w-md" />
         <Saved unsaved={unsaved} pending={pending} />
         <Icon icon={Keyboard} label="Atajos" title="Atajos (?)" onClick={() => setHelp(true)} className="max-lg:hidden" />
@@ -990,6 +997,7 @@ export default function Editor() {
           </span>
         </div>
       )}
+      {!chatting && <JobBar jobs={jobs} className="mb-1.5 shrink-0 rounded-md bg-surface px-3 py-2" />}
       <div className="flex min-h-0 gap-1.5 lg:flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{project && <Workspace panels={panels} workspace={workspace} />}</div>
         {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}

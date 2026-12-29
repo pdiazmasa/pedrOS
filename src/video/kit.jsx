@@ -32,7 +32,7 @@ export function Icon({ icon, label, active, className = '', ...props }) {
 }
 
 /** Botón que abre una lista de acciones. `items`: [{ label, icon?, hint?, disabled?, onClick } | null para una línea]. */
-export function Menu({ label, icon, items, children, up = false, className = '' }) {
+export function Menu({ label, icon, items, children, up = false, left = false, className = '' }) {
   const [open, setOpen] = useState(false)
   const root = useRef(null)
   useEffect(() => {
@@ -45,7 +45,7 @@ export function Menu({ label, icon, items, children, up = false, className = '' 
   return (
     <span ref={root} className="relative">
       {children ? <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)} className={className}>{children}</button> : <Icon icon={icon} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={className} />}
-      {open && <MenuList items={items} onDone={() => setOpen(false)} className={`right-0 ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`} />}
+      {open && <MenuList items={items} onDone={() => setOpen(false)} className={`${left ? 'left-0' : 'right-0'} ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`} />}
     </span>
   )
 }

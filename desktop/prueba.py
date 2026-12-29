@@ -86,6 +86,8 @@ with sync_playwright() as p:
     # El narrador: se baja la voz la primera vez y lee en la carpeta del proyecto.
     page.set_default_timeout(400000)
     began = time.time()
+    heard = page.evaluate("async (folder) => { const file = (await editator.list(folder)).find((f) => f.kind === 'video'); if (!file) return 'sin vídeo'; const t = performance.now(); const data = await editator.listen('0123456789ab', file.path); return [data?.length ?? null, Math.round(performance.now() - t)] }", folder)
+    print('sonido para comparar (bytes, ms):', heard)
     spoken = page.evaluate("f => editator.speak(f, 'Voz - Prueba', [{ text: 'Hoy hacemos magia en la calle.', gap: 0.4 }, { text: 'Coge una carta.', gap: 0 }], { voice: 6, speed: 1, language: 'es' })", folder)
     print('narrador', round(time.time() - began, 1), 's', spoken['marks'], spoken['file']['size'])
     assert os.path.exists(spoken['file']['path']) and spoken['file']['size'] > 100000 and spoken['marks'][1][1] > 1.5

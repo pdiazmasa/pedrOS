@@ -34,7 +34,7 @@ module.exports = ({ binary, folder, tell }) => {
     child.stdout.on('data', read)
     child.stderr.on('data', read)
     child.on('error', reject)
-    child.on('close', (code) => (code === 0 ? resolve(log) : reject(new Error(keep?.stopped ? 'Cancelado' : log.trim().split('\n').at(-1) || `ffmpeg ${code}`))))
+    child.on('close', (code) => (code === 0 ? resolve(log) : reject(Object.assign(new Error(keep?.stopped ? 'Cancelado' : log.trim().split('\n').at(-1) || `ffmpeg ${code}`), { log }))))
   })
 
   /** El primer codificador que funciona de verdad en este ordenador. */
@@ -93,6 +93,36 @@ module.exports = ({ binary, folder, tell }) => {
         throw error
       } finally {
         jobs.delete(job)
+      }
+    },
+    /** El sonido de un archivo a 8 kHz y un canal, para comparar grabaciones. No lee la imagen. Se guarda: la segunda vez es al momento. null si no tiene. */
+    async listen(id, source, store) {
+      checkId(id)
+      const target = path.join(store, `${id}.pcm`)
+      const known = await fsp.readFile(target).catch(() => null)
+      if (known) { fsp.utimes(target, new Date(), new Date()).catch(() => {}); return known }
+      await fsp.mkdir(store, { recursive: true })
+      const temporary = `${target}.${process.hrtime.bigint()}.tmp`
+      const job = { id: `oido-${id}`, child: null, stopped: false }
+      jobs.add(job)
+      const timer = setTimeout(() => job.child?.kill(), 15 * 60000)
+      try {
+        // `first_pts=0`: si el sonido empieza algo más tarde que la imagen, se rellena para que los segundos cuadren.
+        await run(['-v', 'error', '-y', '-i', source, '-map', '0:a:0', '-vn', '-sn', '-dn', '-af', 'aresample=8000:async=1:first_pts=0', '-ac', '1', '-f', 's16le', temporary], { keep: job })
+        await fsp.rename(temporary, target)
+        return await fsp.readFile(target)
+      } catch (error) {
+        await fsp.rm(temporary, { force: true }).catch(() => {})
+        if (/matches no streams/i.test(error.log ?? error.message)) return null
+        throw error
+      } finally { clearTimeout(timer); jobs.delete(job) }
+    },
+    /** Borra lo escuchado hace más de un mes. */
+    async tidy(store) {
+      for (const name of await fsp.readdir(store).catch(() => [])) {
+        const file = path.join(store, name)
+        const stat = await fsp.stat(file).catch(() => null)
+        if (stat && Date.now() - stat.mtimeMs > 30 * 864e5) await fsp.rm(file, { force: true }).catch(() => {})
       }
     },
     /** Para uno o, sin `id`, todos. */

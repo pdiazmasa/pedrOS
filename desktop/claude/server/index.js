@@ -16,7 +16,7 @@ const TOOLS = [
   {
     name: 'ver_montaje',
     description: 'Lee el proyecto abierto en Editeitor: clips, audio, textos, capas, subtítulos con sus tiempos, archivos disponibles y la guía de operaciones para editar. Llámala antes de cambiar nada. Si no hay ningún proyecto abierto, devuelve la lista de proyectos.',
-    inputSchema: object(),
+    inputSchema: object({ guia: { type: 'boolean', description: 'true: con la guía completa, aunque ya se haya dado en esta conversación. false: sin ella.' }, archivos: { type: 'boolean', description: 'false: sin la lista de archivos, para ver solo cómo va el montaje.' } }),
     annotations: { title: 'Ver el montaje', readOnlyHint: true },
   },
   {

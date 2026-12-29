@@ -101,6 +101,18 @@ let total = 0
 let failed = []
 export const progress = () => (working || queue.length ? { hechos: total - queue.length - (working ? 1 : 0), total, ahora: working?.name } : failed.length ? { fallos: failed } : null)
 
+/** Espera a que se vacíe la cola, contando por dónde va. Si se cancela, no sigue con lo que quede. */
+export async function finishStudy(say, signal) {
+  const last = new Set()
+  signal.addEventListener('abort', () => { queue = [] })
+  while (working || queue.length) {
+    const { hechos, ahora } = progress()
+    last.add(ahora)
+    say(`${working?.task === 'listen' ? 'Escuchando' : 'Mirando'} ${ahora ?? ''} (${hechos + 1} de ${total}) · ${Math.floor((hechos / total) * 100)} %`)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+  return { hechos: total - failed.length, ...(failed.length && { fallos: failed }) }
+}
 /** Pone archivos a analizar. `what`: 'look', 'listen' o los dos. */
 export async function study(files, what, language) {
   if (!working && !queue.length) { total = 0; failed = [] }

@@ -2,7 +2,7 @@
  * Editeitor para Windows: una ventana que carga el editor de pedrOS y le da acceso a las carpetas que elijas.
  * El editor se actualiza con la web; esto solo cambia si hace falta algo nuevo del ordenador.
  */
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell } = require('electron')
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
@@ -37,6 +37,8 @@ let window = null
 const resource = (...names) => path.join(app.isPackaged ? process.resourcesPath : __dirname, ...names)
 const send = (name, value) => window?.webContents.send(`editator:${name}`, value)
 const proxies = () => path.join(app.getPath('userData'), 'proxies')
+const heard = () => path.join(app.getPath('userData'), 'oidos')
+let blocker = null // mientras se trabaja en algo largo
 const video = require('./video.cjs')({ binary: resource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'), get folder() { return proxies() }, tell: (value) => send('proxy', value) })
 const chat = require('./chat.cjs')({
   get folder() { return path.join(app.getPath('userData'), 'chat') },
@@ -306,6 +308,13 @@ const actions = {
   async transcribe(_, samples, language) {
     if (!(samples instanceof Int16Array) || !samples.length) throw new Error('No hay sonido.')
     return transcribe(samples, language)
+  },
+  /** El sonido de un archivo, en 16 bits y a 8 kHz. */
+  async listen(_, id, file) { return video.listen(id, await check(file), heard()) },
+  /** Que el ordenador no se duerma mientras se trabaja. */
+  async awake(_, on) {
+    if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension')
+    if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null }
   },
   /** Lee un texto y lo guarda en la carpeta del proyecto. Sin carpeta, solo devuelve el sonido. */
   async speak(_, folder, name, parts, { voice, speed, language } = {}) {
@@ -597,7 +606,7 @@ function createWindow() {
     if (input.key === 'F12') webContents.toggleDevTools()
     if (input.key === 'F11') window.setFullScreen(!window.isFullScreen())
   })
-  webContents.session.setPermissionRequestHandler((_, permission, done, details) => done(['screen-wake-lock', 'fullscreen', 'local-fonts', 'clipboard-sanitized-write'].includes(permission) || (permission === 'media' && new URL(details.requestingUrl).origin === ORIGIN && details.mediaTypes?.every((t) => t === 'audio')))) // el micrófono, para la voz en off; nunca la cámara
+  webContents.session.setPermissionRequestHandler((_, permission, done, details) => done(['screen-wake-lock', 'fullscreen', 'local-fonts', 'clipboard-sanitized-write', 'notifications'].includes(permission) || (permission === 'media' && new URL(details.requestingUrl).origin === ORIGIN && details.mediaTypes?.every((t) => t === 'audio')))) // el micrófono, para la voz en off; nunca la cámara
   window.loadURL(`${HOME}/video`)
 }
 
@@ -614,6 +623,7 @@ function update() {
 }
 
 app.whenReady().then(() => {
+  video.tidy(heard())
   // Proxies a medias de un cierre inesperado.
   for (const name of fs.existsSync(proxies()) ? fs.readdirSync(proxies()) : []) if (name.endsWith('.tmp.mp4')) fs.rmSync(path.join(proxies(), name), { force: true })
   app.setAppUserModelId('es.pedros.editator')
