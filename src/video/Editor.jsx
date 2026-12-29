@@ -856,7 +856,7 @@ export default function Editor() {
               <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
-              {found && !brush && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
+              {found && !brush && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
           </Stage>
           <div className="@container shrink-0 border-t border-border/60">
             <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
@@ -944,7 +944,7 @@ export default function Editor() {
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
             {said ? <span className="text-foreground">Pedrito: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
           </span>
-          <Icon icon={Magnet} label="Imán" title="El cabezal y lo que arrastras se pegan a cortes y marcadores. Con Alt, no." active={magnet} onClick={() => setMagnet(!magnet)} />
+          <Icon icon={Magnet} label="Imán" title="El cabezal y lo que arrastras se pegan a cortes y marcadores; en el visor, a bordes y centros. Con Alt, no." active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />
           <Icon icon={ZoomOut} label="Alejar" title="Alejar (Ctrl + rueda)" onClick={() => zoomTo(scale / 1.5)} />
           <input type="range" aria-label="Zoom" min={Math.log(1.5)} max={Math.log(MAX_ZOOM)} step="0.01" value={Math.log(scale)} onChange={(e) => zoomTo(Math.exp(Number(e.target.value)))} className="bar !w-24 shrink-0 max-lg:hidden" style={{ '--from': 0, '--to': (Math.log(scale) - Math.log(1.5)) / (Math.log(MAX_ZOOM) - Math.log(1.5)), '--zero': 0, '--mark': 0 }} />
