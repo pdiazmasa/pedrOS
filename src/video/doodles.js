@@ -21,7 +21,7 @@ export const LOOKS = [
   { id: 'rotulador', label: 'Rotulador', kind: 'ink', edge: 1, shake: 1, beat: 8, font: 'Permanent Marker', main: '#f2b33d', ink: '#4a0e1a', paper: '#fdf3dc', accent: '#d9293b' },
   { id: 'comic', label: 'Cómic', kind: 'ink', edge: 1.9, shake: 0, beat: 0, font: 'Bangers', drop: true, main: '#ffd60a', ink: '#111111', paper: '#ffffff', accent: '#ff3b30' },
   { id: 'recorte', label: 'Papel recortado', kind: 'cut', edge: 1.7, shake: 0.7, beat: 4, steps: 8, font: 'Lilita One', main: '#ff7a45', ink: '#22333b', paper: '#f4ead5', accent: '#2a9d8f' },
-  { id: 'tiza', label: 'Tiza', kind: 'chalk', edge: 0, shake: 1.3, beat: 6, font: 'Cabin Sketch', main: '#ffffff', ink: '#ffffff', paper: '#ffffff', accent: '#ffd166' },
+  { id: 'tiza', label: 'Tiza', kind: 'chalk', edge: 0, shake: 1.3, beat: 6, font: 'Londrina Solid', main: '#ffffff', ink: '#ffffff', paper: '#ffffff', accent: '#ffd166' },
   { id: 'neon', label: 'Neón', kind: 'neon', edge: 0, shake: 0, beat: 0, font: 'Righteous', main: '#ff2d95', ink: '#7df9ff', paper: '#7df9ff', accent: '#ffe55c' },
   { id: 'plano', label: 'Limpio', kind: 'flat', edge: 0, shake: 0, beat: 0, font: 'Poppins', main: '#4f7cff', ink: '#14213d', paper: '#ffffff', accent: '#ff5d73' },
 ]
@@ -59,10 +59,10 @@ function pencil(ctx, t, c) {
       const color = fill && dye(fill)
       trace(shaky(points, shake), true, soft)
       if (c.kind === 'chalk' || c.kind === 'neon') {
-        if (fill && c.kind === 'chalk') { ctx.save(); ctx.globalAlpha *= 0.16; ctx.fillStyle = color; ctx.fill(); ctx.restore() }
+        if (fill && c.kind === 'chalk') { ctx.save(); const all = ctx.globalAlpha; if (edge) { ctx.globalAlpha = all * 0.42; ctx.fillStyle = '#16211c'; ctx.fill() } ctx.globalAlpha = all * 0.2; ctx.fillStyle = color; ctx.fill(); ctx.restore() }
         if (!edge && !rim) { if (c.kind === 'neon' && fill) { ctx.save(); ctx.globalAlpha *= 0.55; ctx.fillStyle = color; ctx.fill(); ctx.restore() } return }
         const line = rim ? dye('main') : color ?? dye('main')
-        if (c.kind === 'neon') { ctx.save(); ctx.globalAlpha *= 0.35; ctx.fillStyle = '#000000'; ctx.fill(); ctx.restore(); glow(line, edge * 4); stroke(line, edge * 1.5); plain(); stroke('#ffffff', edge * 0.45) } else { stroke(line, edge * 1.3); trace(shaky(points, shake * 1.6), true, soft); ctx.save(); ctx.globalAlpha *= 0.6; stroke(line, edge * 0.7); ctx.restore() }
+        if (c.kind === 'neon') { ctx.save(); ctx.globalAlpha *= 0.35; ctx.fillStyle = '#000000'; ctx.fill(); ctx.restore(); glow(line, edge * 4); stroke(line, edge * 1.5); plain(); stroke('#ffffff', edge * 0.45) } else { glow('rgba(0,0,0,0.65)', 0.02); stroke(line, edge * 1.5); plain(); trace(shaky(points, shake * 1.6), true, soft); ctx.save(); ctx.globalAlpha *= 0.6; stroke(line, edge * 0.7); ctx.restore() }
         return
       }
       if (c.kind === 'cut' && edge) under((rim + edge * c.edge) * 2)
@@ -77,7 +77,7 @@ function pencil(ctx, t, c) {
       trace(cut(shaky(points, shake)), false, soft)
       const tone = dye(color)
       if (c.kind === 'neon') { glow(tone, width * 1.6); stroke(tone, width * 0.6); plain(); stroke('#ffffff', width * 0.2); return }
-      if (c.kind === 'chalk') { stroke(tone, width * 0.55); trace(cut(shaky(points, shake * 2)), false, soft); ctx.save(); ctx.globalAlpha *= 0.55; stroke(tone, width * 0.4); ctx.restore(); return }
+      if (c.kind === 'chalk') { glow('rgba(0,0,0,0.65)', 0.02); stroke(tone, width * 0.6); plain(); trace(cut(shaky(points, shake * 2)), false, soft); ctx.save(); ctx.globalAlpha *= 0.55; stroke(tone, width * 0.4); ctx.restore(); return }
       if (edge && c.kind === 'cut') under(width + edge * c.edge * 2)
       if (edge && c.kind === 'ink') stroke(c.ink, width + edge * c.edge * 2)
       stroke(tone, width)
@@ -94,6 +94,7 @@ function pencil(ctx, t, c) {
       if (edge && c.kind === 'cut') { ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 8 * zoom(); ctx.shadowOffsetY = 4 * zoom(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = wide * 1.2; ctx.strokeText(text, 0, 0); plain() }
       if (edge && c.kind === 'ink') { ctx.strokeStyle = c.ink; ctx.lineWidth = wide * (c.drop ? 1.3 : 1); if (c.drop) ctx.strokeText(text, 5, 7); ctx.strokeText(text, 0, 0) }
       if (c.kind === 'neon') glow(dye(color), 14)
+      if (c.kind === 'chalk') { ctx.strokeStyle = 'rgba(22,33,28,0.6)'; ctx.lineWidth = wide || 12; ctx.strokeText(text, 0, 0) }
       ctx.fillStyle = dye(color)
       ctx.fillText(text, 0, 0)
       ctx.restore()
@@ -169,7 +170,7 @@ export function pointsOf(path) {
   }
   return out.filter((l) => l.points.length > 1)
 }
-export const MOVES = ['quieto', 'balanceo', 'flota', 'late', 'gira', 'tiembla', 'sube', 'parpadea', 'crece', 'cruza']
+export const MOVES = ['quieto', 'balanceo', 'flota', 'late', 'gira', 'tiembla', 'sube', 'parpadea', 'crece', 'cruza', 'llega']
 const shapes = new WeakMap() // pieza → sus puntos
 /**
  * Dibuja las piezas de `item.parts` sobre un lienzo de 100 de ancho y 100 × tall de alto. Cada una: ruta (SVG) o circulo [x, y, r] o texto y pos [x, y];
@@ -200,6 +201,7 @@ function drawParts(p, t, last, item) {
       case 'parpadea': alpha = Math.sin(w * 7) > -0.2 ? 1 : 0.15; break
       case 'crece': scale = ease(begun / Math.max(0.3, (last - (part.espera ?? 0)) * 0.7)); break
       case 'cruza': dx = (ease(begun / Math.max(0.4, last * 0.75)) - 0.5) * 100; break
+      case 'llega': dx = (mx < 50 ? -1 : 1) * (1 - ease(begun * speed / 1.3)) * 60; dy = -Math.abs(Math.sin(begun * speed * 9)) * 2 * clamp(1.3 - begun * speed); scale = 1; alpha = clamp(begun * 5); break
       default:
     }
     p.ctx.save()

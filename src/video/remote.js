@@ -136,7 +136,7 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"forma", forma, contorno?:true, valores?:{at, duration, x, y, size (ancho), tall (alto partido por ancho), color, gradient, stroke {color, width 0.002-0.08}, shadow, round 0-0.5 (esquinas de rect), angle, opacity, …}}  forma: ${SHAPES.map((s) => s.id).join('|')}. ring (rodear), under (subrayar), wave, curl (flecha curva) y corners son trazos para señalar algo: su color va en stroke. Con enter {type:"type"} se dibujan solas.
 - {op:"estilo_dibujos", estilo:"${LOOKS.map((l) => l.id).join('"|"')}", colores?:{main, ink (oscuro), paper (claro), accent}, letra?}  Cómo son todos los dibujos de este vídeo. Elígelo antes del primero, según el tema, y que no se parezca al de los últimos vídeos («dibujos» de ver_montaje los dice).
 - {op:"dibujo", dibujo?, piezas?, nombre?, valores?:{at, duration, x, y, size (ancho), tall, text, angle, inks (colores solo suyos), …}}  Dibujo animado con fondo transparente, sin gastar en código. Entra y sale solo.
-  Lo normal es inventarlo para lo que se cuenta en ese momento, con piezas en un lienzo de 100 de ancho y 100 × tall de alto, de atrás adelante: {ruta:"trazado SVG"} o {circulo:[x, y, r]} o {texto, pos:[x, y], letra:16, usar?:true (se puede reescribir)}; color "main"|"ink"|"paper"|"accent"|"#hex", trazo (grosor: si es solo línea), trazar:segundos (se dibuja sola), espera (s), vel, eje:[x, y] y mover: ${MOVES.join(', ')}. De 4 a 15 piezas grandes y claras; el borde y el temblor los pone el estilo. Mira cómo queda.
+  Lo normal es inventarlo para lo que se cuenta en ese momento, con piezas en un lienzo de 100 de ancho y 100 × tall de alto, de atrás adelante: {ruta:"trazado SVG"} o {circulo:[x, y, r]} o {texto, pos:[x, y], letra:16, usar?:true (se puede reescribir)}; color "main"|"ink"|"paper"|"accent"|"#hex", trazo (grosor: si es solo línea), trazar:segundos (se dibuja sola), espera (s), vel, eje:[x, y] y mover: ${MOVES.join(', ')} (cruza: de izquierda a derecha; llega: entra por el lado más cercano y se queda). De 4 a 15 piezas grandes y claras; el borde y el temblor los pone el estilo. Mira cómo queda.
   Ya hechos, para lo de siempre: ${DOODLES.map((d) => (d.hint ? `${d.id} (text)` : d.id)).join(', ')}.
 - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
 - {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?, volumen?:0-2}
@@ -325,9 +325,16 @@ export async function annotate(state) {
   return { ...state, archivos, ...(working && { analizando: working }) }
 }
 /** Cómo va este ordenador: gráfica, códec de cada vídeo y proxies. Sirve para saber por qué algo va lento. */
-export async function health(project) {
+let card = null // nombre de la gráfica: se mira una vez; cada lienzo de más le quita uno al visor
+function cardName() {
+  if (card) return card
   const gl = new OffscreenCanvas(1, 1).getContext('webgl2')
   const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  card = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return card
+}
+export async function health(project) {
   const videos = {}
   for (const [id, m] of Object.entries(usedMedia(project))) {
     if (m.kind !== 'video') continue
@@ -337,7 +344,7 @@ export async function health(project) {
     source?.input.dispose()
   }
   const machine = (disk?.version ?? 0) >= 5 ? await disk.machine().catch(() => null) : null
-  return { programa: disk?.version ?? null, ...(machine && { ordenador: machine }), grafica: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null, vista: viewNow(), videos }
+  return { programa: disk?.version ?? null, ...(machine && { ordenador: machine }), grafica: cardName(), vista: viewNow(), videos }
 }
 
 /** Operaciones que miran archivos y no tocan el montaje. */
