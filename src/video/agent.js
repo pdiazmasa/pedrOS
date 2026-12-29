@@ -10,9 +10,11 @@ import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { textOf } from './papers'
 import { animationOf, placeAnimation } from './remote'
 import { replicate } from './replica'
+import { review } from './review'
 import { addFolder, foldersOf, putIn } from './shelf'
 import { captionsOf, speak, VOICES } from './speak'
 import { createProject, renameProject } from './store'
+import { addLessons, guideFor, loadStyles, saveStyle, styleOfProject, STYLES } from './styles'
 import { styleOf, sync, wordsOf } from './tasks'
 import { followZone } from './zone'
 
@@ -119,6 +121,22 @@ export const SOLO = {
     done(before, live.current.edit((p) => importMedia(p, items)))
     return { archivos: items.map((i) => ({ id: i.id, nombre: i.name, tipo: i.kind, duracion: i.duration })) }
   },
+  async repasar(_, { live }) { return review(live.current.project) },
+  async estilo_pedro({ estilo }, { live }) {
+    if (estilo !== undefined && !STYLES.some((s) => s.id === estilo)) throw new Error(`«estilo» es uno de: ${STYLES.map((s) => s.id).join(', ')}`)
+    if (estilo) live.current.editRoot((p) => ({ ...p, style: estilo }))
+    const id = estilo ?? styleOfProject(live.current.project, live.current.folder)
+    const all = await loadStyles()
+    return id ? guideFor(all.find((s) => s.id === id)) : { estilos: all.map(guideFor) }
+  },
+  async aprender({ estilo, lecciones }) {
+    const style = (await loadStyles()).find((s) => s.id === estilo)
+    if (!style) throw new Error(`«estilo» es uno de: ${STYLES.map((s) => s.id).join(', ')}`)
+    if (!Array.isArray(lecciones) || lecciones.length > 6) throw new Error('«lecciones»: de 0 a 6, [{ texto, id? }]')
+    const next = addLessons(style, lecciones)
+    if (lecciones.length) await saveStyle(next)
+    return { apuntadas: lecciones.length }
+  },
   async estilo({ archivo }, { live }) {
     const file = live.current.files.find((f) => f.id === archivo)
     if (!file) throw new Error(`no hay ningún archivo «${archivo}»`)
@@ -169,7 +187,7 @@ export const SOLO = {
   },
   async exportar({ nombre, lado, fps, codec = 'hevc', formato = 'mp4', desde, hasta }, { live, say, signal }) {
     if (exporting) throw new Error('ya se está exportando un vídeo')
-    const { root, folder, name } = live.current
+    const { id, root, folder, name } = live.current
     if (!folder) throw new Error('el proyecto no tiene carpeta donde guardar el vídeo')
     const project = desde !== undefined || hasta !== undefined ? slice(root, desde ?? 0, hasta ?? durationOf(root)) : root
     if (!durationOf(project)) throw new Error('el montaje está vacío')
@@ -183,7 +201,9 @@ export const SOLO = {
       try {
         await exportVideo(project, { short: lado ?? project.short ?? 1080, fps: fps ?? project.fps ?? 30, codec: codec === 'h264' ? 'avc' : 'hevc', format, target: saving.target, signal, onProgress: (p) => say(`${title} · ${Math.round(p * 100)} %`) })
       } catch (e) { await saving.finish(false).catch(() => {}); throw e }
-      return { archivo: await saving.finish(true) }
+      const archivo = await saving.finish(true)
+      if (project === root) window.dispatchEvent(new CustomEvent('video-exportado', { detail: id }))
+      return { archivo }
     } finally { exporting = false }
   },
 

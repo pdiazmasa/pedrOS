@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, FolderPlus, LoaderCircle, Plus, Sparkles, Square, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Check, FolderPlus, LoaderCircle, Plus, Sparkles, Square, X } from 'lucide-react'
 import JobBar from './JobBar'
 import { Icon, PRIMARY, SECONDARY } from './kit'
 
@@ -77,7 +77,7 @@ function Usage({ usage, onRefresh }) {
 }
 
 /** Conversación con Pedrito al lado del montaje. `chat`: lo que devuelve useChat. */
-export default function ChatPanel({ chat, ask = '', range, chosen, onClose }) {
+export default function ChatPanel({ chat, ask = '', range, chosen, onClose, onStyles }) {
   const [text, setText] = useState(ask)
   const end = useRef(null)
   const input = useRef(null)
@@ -95,6 +95,7 @@ export default function ChatPanel({ chat, ask = '', range, chosen, onClose }) {
         <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span title={`Conversación del proyecto «${chat.name}»`} className="min-w-0 flex-1 truncate text-sm">Pedrito <span className="text-xs text-muted-foreground">{chat.name}</span></span>
         <select aria-label="Modelo" value={model} onChange={(e) => chat.setModel(e.target.value)} className="h-6 rounded border border-border bg-surface px-1 text-[11px]"><option value="">Automático</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
         {chat.grant && <Icon icon={FolderPlus} label="Dejar que Pedrito busque en otra carpeta" title="Dejar que Pedrito busque en otra carpeta: por ejemplo, la de tus vídeos anteriores" onClick={async () => { const path = await chat.grant(); if (path) { setText((t) => `${t}${t ? '\n' : ''}Puedes mirar en la carpeta ${path}`); input.current?.focus() } }} />}
+        <Icon icon={BookOpen} label="Así editas" title="Así editas: lo que Pedrito sabe de tu estilo" onClick={onStyles} />
         <Icon icon={Plus} label="Conversación nueva" disabled={busy} onClick={chat.clear} />
         <Icon icon={X} label="Cerrar el chat" onClick={onClose} />
       </div>

@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import { disk } from './disk'
 import { chatOf, keepChat } from './library'
 
-const EMPTY = { messages: [], session: null, guided: null, waiting: null, busy: false, loaded: false }
+const EMPTY = { lesson: null, messages: [], session: null, guided: null, waiting: null, busy: false, loaded: false }
 const all = new Map() // proyecto → { messages, session, guided (conversación que ya tiene la guía), waiting (trabajo que se esperaba), busy, loaded }
 const listeners = new Set()
 const enders = new Set() // avisos de que ha acabado de contestar

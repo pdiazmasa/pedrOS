@@ -41,7 +41,7 @@ const forgetKey = (key) => kv('readwrite', (s) => s.delete(key))
 export const keepDraft = (draft) => remember(`draft:${draft.id}`, draft)
 export const draftOf = (id) => recall(`draft:${id}`)
 export const allDrafts = () => kv('readonly', (s) => s.getAll(IDBKeyRange.bound('draft:', 'draft:\uffff')))
-export const dropDraft = (id) => Promise.all([forgetKey(`draft:${id}`), forgetKey(`cover:${id}`), forgetKey(`chat:${id}`)])
+export const dropDraft = (id) => Promise.all([forgetKey(`draft:${id}`), forgetKey(`cover:${id}`), forgetKey(`chat:${id}`), forgetKey(`suyo:${id}`)])
 /* Portada de cada proyecto, para la lista. */
 export const keepCover = (id, url) => remember(`cover:${id}`, url)
 export const coverOf = (id) => recall(`cover:${id}`)
@@ -109,6 +109,13 @@ export const writeNotes = (id, notes) => remember(`notas:${id}`, notes)
 /* Conversación con Claude de cada proyecto. */
 export const chatOf = (id) => recall(`chat:${id}`)
 export const keepChat = (id, chat) => remember(`chat:${id}`, chat)
+
+/* Cómo dejó Pedrito cada proyecto y lo retocado desde entonces (learn.js). */
+export const recallMine = (id) => recall(`suyo:${id}`)
+export const rememberMine = (id, value) => remember(`suyo:${id}`, value)
+/* Copia de los estilos del usuario (styles.js). */
+export const storedStyles = () => recall('estilos')
+export const keepStyles = (rows) => remember('estilos', rows)
 
 /* Recorrido de la cámara (steady.js). */
 export const pathsOf = (id) => recall(`camino:${id}`)

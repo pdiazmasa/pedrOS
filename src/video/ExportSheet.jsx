@@ -81,6 +81,7 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
         onProgress: (done) => setProgress({ done, left: done > 0.03 ? ((performance.now() - from) / 1000) * (1 / done - 1) : null }),
       })
       setResult(saving ? await saving.finish(true) : temporary ? await temporary.read() : true)
+      if (!part) window.dispatchEvent(new CustomEvent('video-exportado'))
     } catch (e) {
       await saving?.finish(false).catch(() => {})
       if (e.name !== 'AbortError') {

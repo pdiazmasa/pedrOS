@@ -34,6 +34,7 @@ import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
 import JobBar from './JobBar'
+import StylesSheet from './StylesSheet'
 import { newShape } from './shapes'
 import { useJobs } from './jobs'
 import { gallery, takeSound } from './gallery'
@@ -403,11 +404,14 @@ export default function Editor() {
   // Chat con Pedrito
   const [chatting, setChatting] = useState(false)
   const [ask, setAsk] = useState('') // con qué se abre el mensaje
+  const liveRoot = useRef(null)
+  useEffect(() => { liveRoot.current = root })
+  const [styling, setStyling] = useState(false)
   const chat = useChat(id, name, () => [
     `Proyecto «${name}», cabezal en ${clock.get().toFixed(2)} s.`,
     selected.length ? `Elegido: ${selected.join(', ')}.` : '',
     range ? `Franja marcada: de ${range[0].toFixed(2)} a ${range[1].toFixed(2)} s.` : '',
-  ].filter(Boolean).join(' '))
+  ].filter(Boolean).join(' '), () => liveRoot.current)
   const jobs = useJobs(id)
   const openChat = () => { if (!chatting) chat.check(); setChatting(!chatting) }
   // Versión nueva de la web, lista para usar.
@@ -1003,7 +1007,7 @@ export default function Editor() {
       {!chatting && <JobBar jobs={jobs} className="mb-1.5 shrink-0 rounded-md bg-surface px-3 py-2" />}
       <div className="flex min-h-0 gap-1.5 lg:flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{project && <Workspace panels={panels} workspace={workspace} />}</div>
-        {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}
+        {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} onStyles={() => setStyling(true)} />}
       </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
       {copying && <ReplicaSheet
@@ -1013,6 +1017,7 @@ export default function Editor() {
         onFinish={() => { setCopying(false); if (!chatting) openChat(); setAsk(`Acabo de replicar «${replicaOf.current.name}» con mis tomas a partir del segundo ${replicaOf.current.from}. Compara los dos vídeos plano a plano y copia lo que falte: textos con su letra, color y sitio, subtítulos, zooms, transiciones y efectos.`) }}
       />}
       {naming && <Sheet title="Guardar preajuste" onClose={() => setNaming(null)}><form onSubmit={(e) => { e.preventDefault(); savePreset(new FormData(e.currentTarget).get('name'), naming); setNaming(null) }} className="space-y-3"><input name="name" aria-label="Nombre del preajuste" autoFocus required maxLength={40} placeholder={naming.list === 'texts' ? 'Título de Mágico Man' : 'Color de la calle'} className={FIELD} /><p className="text-sm text-muted-foreground">{naming.list === 'texts' ? 'Lo tendrás en la pestaña Texto.' : naming.list === 'audio' ? 'Lo tendrás en la pestaña Audio.' : 'Lo tendrás en la pestaña Filtros.'}</p><button className={`w-full ${PRIMARY}`}>Guardar</button></form></Sheet>}
+      {styling && <StylesSheet current={root.style} onCurrent={(style) => editRoot((p) => ({ ...p, style }))} learning={chat.learning} onLearning={chat.setLearning} onClose={() => setStyling(false)} />}
       {help && <Shortcuts onClose={() => setHelp(false)} />}
       {exporting && <ExportSheet project={root} range={top ? null : range} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}
     </main>

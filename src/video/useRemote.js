@@ -5,10 +5,12 @@ import { SOLO } from './agent'
 import { chatNow, setChat } from './chats'
 import { disk } from './disk'
 import { finishStudy } from './catalog'
-import { jobsFor, markSeen, startJob } from './jobs'
+import { touch } from './learn'
+import { jobsFor, jobsOf, markSeen, startJob } from './jobs'
 import { canTranscribe, stopTranscribing } from './speech'
 import { changedIds } from './model'
 import { loadProjects } from './store'
+import { styleOfProject } from './styles'
 
 /** Contesta a Claude mientras hay un proyecto abierto. Devuelve lo último que ha hecho, para enseñarlo. */
 export function useRemote({ id, project, name, files, folder, edit, maker, tools }) {
@@ -37,6 +39,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
       return { ...(notes.length && { resultado: notes.length > 1 ? notes : notes[0] }), ...done(before, live.current.edit(() => next), { resumen, agente }) }
     }
     function done(before, after, { resumen, agente }) {
+      if (chatNow(id).busy || jobsOf(id).some((j) => j.chat && !j.done)) touch(id)
       live.current = { ...live.current, project: after }
       const text = String(resumen ?? '').slice(0, 120)
       const name = String(agente ?? 'Pedrito').slice(0, 24)
@@ -80,7 +83,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
         if (busy && !known) setChat(id, { guided: session })
         const { archivos: all, ...state } = archivos === false ? see() : await annotate(see())
         if (busy) markSeen(id)
-        return { ...state, ...(archivos !== false && { archivos: all }), ...(tareas.length && { tareas }), equipo: await health(live.current.project), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { guia: guide(), guia_animacion: ANIMATION_GUIDE }) }
+        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(archivos !== false && { archivos: all }), ...(tareas.length && { tareas }), equipo: await health(live.current.project), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { guia: guide(), guia_animacion: ANIMATION_GUIDE }) }
       },
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()
