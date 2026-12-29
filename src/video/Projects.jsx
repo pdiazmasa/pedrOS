@@ -75,11 +75,11 @@ export default function Projects() {
     try {
       const found = file ? { folder: null, project: JSON.parse(await file.text()) } : await disk.pickProject()
       if (!found) return
-      if (!found.project?.id || !found.project.data) throw new Error('Ese archivo no es un proyecto de Editator.')
+      if (!found.project?.id || !found.project.data) throw new Error('Ese archivo no es un proyecto de Editeitor.')
       navigate(`/video/${await adoptProject({ folder: found.folder, project: { ...found.project, data: tidy(found.project.data) } })}`)
     } catch (e) {
       console.error('Abrir proyecto:', e)
-      setError(e instanceof SyntaxError ? 'Ese archivo no es un proyecto de Editator.' : e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''))
+      setError(e instanceof SyntaxError ? 'Ese archivo no es un proyecto de Editeitor.' : e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''))
     }
   }
   const copy = (project) => run(async () => { await copyProject(project); await reload() })
@@ -96,7 +96,7 @@ export default function Projects() {
       <div className="mx-auto max-w-[1680px]">
         <header className="mb-4 flex min-h-10 items-center gap-2">
           {!window.editator && <Icon icon={ChevronLeft} label="Volver" onClick={() => navigate('/mas')} />}
-          <span className="flex-1 text-sm font-semibold">Editator</span>
+          <span className="flex-1 text-sm font-semibold">Editeitor</span>
           <button type="button" onClick={() => ((disk?.version ?? 0) >= 5 ? openFile() : picker.current.click())} className={`flex items-center gap-1.5 ${SECONDARY}`}><FolderOpen className="h-3.5 w-3.5" />Abrir proyecto</button>
           <input ref={picker} type="file" accept=".editator" aria-label="Archivo de proyecto" onChange={(e) => { const [file] = e.target.files; e.target.value = ''; if (file) openFile(file) }} className="hidden" />
           {canConnect() && <button type="button" onClick={() => { disk.connectClaude().then(() => setConnecting(true), () => setError('No se ha podido abrir el complemento.')) }} className={`flex items-center gap-1.5 ${SECONDARY}`}><Plug className="h-3.5 w-3.5" />Conectar la app de Claude</button>}
@@ -120,9 +120,9 @@ export default function Projects() {
       </div>
       {connecting && (
         <Sheet title="Conectar la app de Claude" onClose={() => setConnecting(false)}>
-          <p className="mb-3">Esto es para que la app de Claude pueda editar aquí. El chat de Editator no lo necesita: está dentro de cada proyecto, en el botón «Claude» de arriba a la derecha.</p>
+          <p className="mb-3">Esto es para que la app de Claude pueda editar aquí. El chat de Editeitor no lo necesita: está dentro de cada proyecto, en el botón «Claude» de arriba a la derecha.</p>
           <p className="mb-3">En la ventana de Claude que se abre, pulsa «Instalar».</p>
-          <p className="text-muted-foreground">Si no se abre: en la app de Claude ve a Ajustes → Desktop app → Extensions → Advanced settings → Install Extension, y elige «Editator para Claude» en Descargas.</p>
+          <p className="text-muted-foreground">Si no se abre: en la app de Claude ve a Ajustes → Desktop app → Extensions → Advanced settings → Install Extension, y elige «Editeitor para Claude» en Descargas.</p>
         </Sheet>
       )}
       {deleting && (

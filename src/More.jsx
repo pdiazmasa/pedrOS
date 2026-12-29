@@ -12,7 +12,7 @@ const LINKS = [
   { to: '/peliculas', label: 'Películas', icon: Clapperboard },
   { to: '/libros', label: 'Libros', icon: Library },
   { to: '/viajes', label: 'Viajes', icon: MapIcon },
-  { to: '/video', label: 'Editator', icon: Scissors },
+  { to: '/video', label: 'Editeitor', icon: Scissors },
 ]
 
 function Switch({ label, on, busy = false, onToggle }) {

@@ -1,9 +1,9 @@
 {
   "manifest_version": "0.3",
   "name": "editator",
-  "display_name": "Editator",
-  "version": "1.0.0",
-  "description": "Deja que Claude vea y edite el montaje que tienes abierto en Editator.",
+  "display_name": "Editeitor",
+  "version": "1.0.1",
+  "description": "Deja que Claude vea y edite el montaje que tienes abierto en Editeitor.",
   "author": { "name": "Pedro Díaz" },
   "icon": "icon.png",
   "server": {

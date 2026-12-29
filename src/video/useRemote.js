@@ -58,7 +58,7 @@ export function useRemote({ id, project, name, files, edit, maker }) {
       // De una en una: si hay varios agentes, cada uno edita sobre lo que ha dejado el anterior.
       editar: (request) => { const next = line.current.then(() => apply(request)); line.current = next.catch(() => {}); return next },
       async crear_subtitulos({ idioma = 'es' }) {
-        if (!canTranscribe()) throw new Error('Esta versión de Editator no puede.')
+        if (!canTranscribe()) throw new Error('Esta versión de Editeitor no puede.')
         if (!live.current.project.clips.length) throw new Error('El montaje está vacío.')
         const work = start(live.current.project, idioma === 'en' ? 'en' : 'es').then(() => true)
         const done = await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 60000, false))])

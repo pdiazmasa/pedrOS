@@ -81,7 +81,7 @@ export default function CaptionsPanel({ project, maker, clock, edit, endGroup, o
           <Segmented label="Idioma" options={LANGUAGES} value={language} onChange={setLanguage} />
           <button type="button" disabled={!project.clips.length} onClick={() => maker.start(project, language).catch(() => {})} className={`w-full ${any ? SECONDARY : PRIMARY}`}>{any ? 'Volver a crear' : 'Crear subtítulos'}</button>
         </>
-      ) : !any && <p className="text-sm text-muted-foreground">Instala la última versión de Editator para crear subtítulos.</p>}
+      ) : !any && <p className="text-sm text-muted-foreground">Instala la última versión de Editeitor para crear subtítulos.</p>}
 
       {!job && <button type="button" onClick={onAdd} className={`w-full ${SECONDARY}`}>Escribir uno a mano</button>}
       {any && !job && (

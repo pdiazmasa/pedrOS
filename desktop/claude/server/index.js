@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Complemento de Editator para Claude (MCP por la entrada y salida estándar, sin dependencias).
+ * Complemento de Editeitor para Claude (MCP por la entrada y salida estándar, sin dependencias).
  * No sabe editar: pasa cada petición al programa, que tiene que estar abierto.
  */
 const fs = require('node:fs')
@@ -15,13 +15,13 @@ const object = (properties = {}, required = []) => ({ type: 'object', properties
 const TOOLS = [
   {
     name: 'ver_montaje',
-    description: 'Lee el proyecto abierto en Editator: clips, audio, textos, capas, subtítulos con sus tiempos, archivos disponibles y la guía de operaciones para editar. Llámala antes de cambiar nada. Si no hay ningún proyecto abierto, devuelve la lista de proyectos.',
+    description: 'Lee el proyecto abierto en Editeitor: clips, audio, textos, capas, subtítulos con sus tiempos, archivos disponibles y la guía de operaciones para editar. Llámala antes de cambiar nada. Si no hay ningún proyecto abierto, devuelve la lista de proyectos.',
     inputSchema: object(),
     annotations: { title: 'Ver el montaje', readOnlyHint: true },
   },
   {
     name: 'abrir_proyecto',
-    description: 'Abre en Editator un proyecto de la lista que da ver_montaje.',
+    description: 'Abre en Editeitor un proyecto de la lista que da ver_montaje.',
     inputSchema: object({ id: { type: 'string' } }, ['id']),
     annotations: { title: 'Abrir un proyecto', readOnlyHint: false, destructiveHint: false },
   },
@@ -51,7 +51,7 @@ function call(name, args) {
     try {
       connection = JSON.parse(fs.readFileSync(path.join(DATA, 'conexion.json'), 'utf8'))
     } catch {
-      reject(new Error('Editator no está abierto en este ordenador. Pide al usuario que lo abra.'))
+      reject(new Error('Editeitor no está abierto en este ordenador. Pide al usuario que lo abra.'))
       return
     }
     let text = ''
@@ -59,14 +59,14 @@ function call(name, args) {
     socket.setEncoding('utf8')
     socket.on('connect', () => socket.write(`${JSON.stringify({ token: connection.token, name, args })}\n`))
     socket.on('data', (chunk) => { text += chunk })
-    socket.on('error', () => reject(new Error('No se puede hablar con Editator. Pide al usuario que lo cierre y lo vuelva a abrir.')))
+    socket.on('error', () => reject(new Error('No se puede hablar con Editeitor. Pide al usuario que lo cierre y lo vuelva a abrir.')))
     socket.on('close', () => {
       try {
         const { result, error } = JSON.parse(text)
         if (error) reject(new Error(error))
         else resolve(result)
       } catch {
-        reject(new Error('Editator se ha cerrado sin contestar.'))
+        reject(new Error('Editeitor se ha cerrado sin contestar.'))
       }
     })
   })
@@ -78,7 +78,7 @@ async function handle({ id, method, params }) {
   if (id === undefined) return // avisos
   if (method === 'initialize') {
     const version = VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0]
-    send({ id, result: { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: 'editator', title: 'Editator', version: '1.0.0' }, instructions: 'Editator es el editor de vídeo del usuario. Empieza por ver_montaje, mira fotogramas si la decisión depende de la imagen y aplica los cambios con editar. Después de editar, comprueba el resultado con ver_fotogramas. Exportar lo hace el usuario.' } })
+    send({ id, result: { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: 'editator', title: 'Editeitor', version: '1.0.0' }, instructions: 'Editeitor es el editor de vídeo del usuario. Empieza por ver_montaje, mira fotogramas si la decisión depende de la imagen y aplica los cambios con editar. Después de editar, comprueba el resultado con ver_fotogramas. Exportar lo hace el usuario.' } })
   } else if (method === 'ping') send({ id, result: {} })
   else if (method === 'tools/list') send({ id, result: { tools: TOOLS } })
   else if (method === 'tools/call') {

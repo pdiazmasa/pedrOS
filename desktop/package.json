@@ -1,7 +1,7 @@
 {
   "name": "editator",
   "productName": "Editator",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Editor de vídeo de pedrOS para Windows",
   "author": "Pedro Díaz",
   "private": true,
@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "es.pedros.editator",
-    "productName": "Editator",
+    "productName": "Editeitor",
     "artifactName": "Editator-Instalar.${ext}",
     "files": [
       "main.cjs",
@@ -63,12 +63,13 @@
     "fileAssociations": [
       {
         "ext": "editator",
-        "name": "Proyecto de Editator",
+        "name": "Proyecto de Editeitor",
         "icon": "icon.ico"
       }
     ],
     "win": {
       "target": "nsis",
+      "executableName": "Editator",
       "icon": "icon.ico",
       "signAndEditExecutable": true
     },
@@ -76,7 +77,7 @@
       "oneClick": true,
       "perMachine": false,
       "createDesktopShortcut": "always",
-      "shortcutName": "Editator",
+      "shortcutName": "Editeitor",
       "language": "3082",
       "installerLanguages": [
         "es_ES"

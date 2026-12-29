@@ -1,5 +1,5 @@
 /**
- * Editator para Windows: una ventana que carga el editor de pedrOS y le da acceso a las carpetas que elijas.
+ * Editeitor para Windows: una ventana que carga el editor de pedrOS y le da acceso a las carpetas que elijas.
  * El editor se actualiza con la web; esto solo cambia si hace falta algo nuevo del ordenador.
  */
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require('electron')
@@ -11,6 +11,8 @@ const crypto = require('node:crypto')
 const net = require('node:net')
 const { spawn } = require('node:child_process')
 
+// Los datos siguen donde estaban cuando el programa se llamaba Editator: ahí están los proxies y los permisos.
+if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Editator'))
 const HOME = (!app.isPackaged && process.env.EDITATOR_URL) || 'https://pedroserp.vercel.app'
 const ORIGIN = new URL(HOME).origin
 const PROJECT = '.editator'
@@ -61,7 +63,7 @@ async function check(target) {
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
   })
   const plain = path.resolve(target)
-  if (!inside(plain)) throw new Error('Editator no tiene permiso para esa carpeta.')
+  if (!inside(plain)) throw new Error('Editeitor no tiene permiso para esa carpeta.')
   return plain
 }
 
@@ -217,7 +219,7 @@ function ask(name, args) {
   return new Promise((resolve, reject) => {
     if (!window || new URL(window.webContents.getURL()).origin !== ORIGIN) { reject(new Error('El editor no está cargado.')); return }
     const id = ++asked
-    const timer = setTimeout(() => { questions.delete(id); reject(new Error('El editor no ha contestado. ¿Has iniciado sesión en Editator?')) }, 110000)
+    const timer = setTimeout(() => { questions.delete(id); reject(new Error('El editor no ha contestado. ¿Has iniciado sesión en Editeitor?')) }, 110000)
     questions.set(id, { resolve, reject, timer })
     window.webContents.send('editator:request', { id, name, args })
   })
@@ -267,7 +269,7 @@ const actions = {
   async connectClaude() {
     const file = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'editator.mcpb')
     // Se copia fuera del programa para que se pueda elegir a mano si Claude no lo abre.
-    const copy = path.join(app.getPath('downloads'), 'Editator para Claude.mcpb')
+    const copy = path.join(app.getPath('downloads'), 'Editeitor para Claude.mcpb')
     await fsp.copyFile(file, copy)
     const problem = await shell.openPath(copy)
     if (problem) shell.showItemInFolder(copy)
@@ -333,10 +335,10 @@ const actions = {
   },
   /** Abre un archivo de proyecto: { folder, project }. */
   async pickProject() {
-    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Abrir un proyecto', defaultPath: drive() ?? undefined, filters: [{ name: 'Proyecto de Editator', extensions: [PROJECT.slice(1)] }], properties: ['openFile'] })
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Abrir un proyecto', defaultPath: drive() ?? undefined, filters: [{ name: 'Proyecto de Editeitor', extensions: [PROJECT.slice(1)] }], properties: ['openFile'] })
     if (canceled) return null
     const project = JSON.parse(await fsp.readFile(filePaths[0], 'utf8'))
-    if (!project?.id || !project.data) throw new Error('Ese archivo no es un proyecto de Editator.')
+    if (!project?.id || !project.data) throw new Error('Ese archivo no es un proyecto de Editeitor.')
     const folder = path.dirname(filePaths[0])
     allow(folder)
     return { folder, project }
@@ -463,7 +465,7 @@ function openFile(argv) {
     waiting = { folder, project }
     window?.webContents.send('editator:open')
   } catch {
-    dialog.showErrorBox('Editator', 'Este proyecto no se puede abrir.')
+    dialog.showErrorBox('Editeitor', 'Este proyecto no se puede abrir.')
   }
 }
 app.on('second-instance', (_, argv) => {
@@ -471,11 +473,11 @@ app.on('second-instance', (_, argv) => {
   if (window) { if (window.isMinimized()) window.restore(); window.focus() }
 })
 
-const OFFLINE = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>Editator</title><body style="margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;background:#000;color:#f5f5f7;font:17px system-ui">Sin conexión<a href="${HOME}/video" style="background:#0071e3;color:#fff;padding:10px 22px;border-radius:99px;text-decoration:none">Reintentar</a>`)}`
+const OFFLINE = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>Editeitor</title><body style="margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;background:#000;color:#f5f5f7;font:17px system-ui">Sin conexión<a href="${HOME}/video" style="background:#0071e3;color:#fff;padding:10px 22px;border-radius:99px;text-decoration:none">Reintentar</a>`)}`
 
 function createWindow() {
   window = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 960, minHeight: 600, show: false, backgroundColor: '#000000', title: 'Editator',
+    width: 1440, height: 900, minWidth: 960, minHeight: 600, show: false, backgroundColor: '#000000', title: 'Editeitor',
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
   })

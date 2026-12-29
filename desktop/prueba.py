@@ -78,6 +78,14 @@ with sync_playwright() as p:
     print('soltar', page.evaluate("async () => { const [f] = await editator.dropped([...document.querySelector('#soltar').files]); return [f.name, f.kind, (await editator.read(f.path, 0, 4)).length] }"))
     assert page.evaluate("async () => (await editator.dropped([new File(['x'], 'C:/Windows/win.ini')])).length") == 0
     print('chat', page.evaluate('editator.chatState()'), '| drive', page.evaluate('editator.driveFolder()'))
+    # El botón «Instalar» del chat tiene que abrir de verdad el instalador de Claude Code.
+    if not page.evaluate('editator.chatState()')['installed']:
+        page.evaluate('editator.chatInstall()')
+        start = time.time()
+        while not page.evaluate('editator.chatState()')['installed'] and time.time() - start < 240:
+            time.sleep(3)
+        print('instalar Claude Code', page.evaluate('editator.chatState()'), round(time.time() - start), 's')
+        assert page.evaluate('editator.chatState()')['installed']
     # El complemento también tiene que funcionar sin Node, ejecutado por el propio programa: así lo usa el chat.
     alone = subprocess.run([app, os.path.join(os.path.dirname(app), 'resources', 'claude', 'server', 'index.js')], input=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}) + '\n', capture_output=True, encoding='utf8', env={**os.environ, 'ELECTRON_RUN_AS_NODE': '1'}, timeout=60)
     print('complemento sin Node', len(json.loads(alone.stdout)['result']['tools']))

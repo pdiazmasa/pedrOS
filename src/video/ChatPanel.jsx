@@ -19,7 +19,14 @@ function Text({ children }) {
   })
 }
 
+const ORDER = 'irm https://claude.ai/install.ps1 | iex'
 function Setup({ state, onInstall, onSignIn, onCheck }) {
+  const [copied, setCopied] = useState(false)
+  // Al acabar en la otra ventana, esto avanza solo.
+  useEffect(() => {
+    const timer = setTimeout(onCheck, 4000)
+    return () => clearTimeout(timer)
+  }, [state, onCheck])
   return (
     <div className="space-y-3 p-3 text-sm">
       <p>El chat usa <strong>Claude Code</strong> con tu propia cuenta de Claude. Gasta del límite de tu plan, igual que la app.</p>
@@ -27,8 +34,15 @@ function Setup({ state, onInstall, onSignIn, onCheck }) {
         <li className="flex items-center gap-2">{state.installed ? <Check className="h-4 w-4 text-[#7ee2a8]" /> : <span className="w-4 text-center">1</span>}<span className="flex-1">Instalar Claude Code</span>{!state.installed && <button type="button" onClick={onInstall} className={PRIMARY}>Instalar</button>}</li>
         <li className="flex items-center gap-2"><span className="w-4 text-center">2</span><span className="flex-1">Entrar con tu cuenta</span>{state.installed && <button type="button" onClick={onSignIn} className={PRIMARY}>Entrar</button>}</li>
       </ol>
-      <p className="text-xs text-muted-foreground">Se abre una ventana de Windows con el instalador oficial de Anthropic. Editator no ve tu contraseña.</p>
-      <button type="button" onClick={onCheck} className={`w-full ${SECONDARY}`}>Ya está</button>
+      <p className="text-xs text-muted-foreground">Se abre una ventana de Windows con el instalador oficial de Anthropic. Editeitor no ve tu contraseña.</p>
+      {!state.installed && (
+        <div className="space-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
+          <p>La app de Claude lleva Claude Code dentro, pero solo para ella. Editeitor necesita el programa suelto.</p>
+          <p>Si no se abre ninguna ventana, abre PowerShell desde el menú Inicio, pega esto y pulsa Intro:</p>
+          <button type="button" title="Copiar" onClick={() => navigator.clipboard.writeText(ORDER).then(() => setCopied(true), () => {})} className="w-full select-text rounded bg-background px-2 py-1.5 text-left font-mono text-foreground">{ORDER}</button>
+          {copied && <p role="status">Copiado</p>}
+        </div>
+      )}
     </div>
   )
 }

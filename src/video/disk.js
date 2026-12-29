@@ -1,4 +1,4 @@
-/** Lo que añade el programa Editator (desktop/): carpetas y archivos del ordenador. En la web, `disk` es null. */
+/** Lo que añade el programa Editeitor (desktop/): carpetas y archivos del ordenador. En la web, `disk` es null. */
 import { BlobSource, CustomSource, StreamTarget } from 'mediabunny'
 
 export const disk = window.editator ?? null

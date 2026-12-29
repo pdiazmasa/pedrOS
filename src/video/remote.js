@@ -1,4 +1,4 @@
-/** Lo que Claude puede hacer en Editator. Las peticiones llegan del complemento (desktop/claude) a través del programa. */
+/** Lo que Claude puede hacer en Editeitor. Las peticiones llegan del complemento (desktop/claude) a través del programa. */
 import { CanvasSink } from 'mediabunny'
 import { ANIMATIONS } from './animate'
 import { findBeats } from './beats'
@@ -37,7 +37,7 @@ export function serve(next) {
       try {
         // Al cambiar de página hay un momento sin nadie que conteste.
         for (let i = 0; !handlers && i < 150; i++) await new Promise((resolve) => setTimeout(resolve, 100))
-        if (!handlers) throw new Error('Pide al usuario que abra la lista de Proyectos en Editator.')
+        if (!handlers) throw new Error('Pide al usuario que abra la lista de Proyectos en Editeitor.')
         if (!Object.hasOwn(handlers, name)) throw new Error('No hay ningún proyecto abierto. Usa ver_montaje para ver la lista y abrir_proyecto.')
         await disk.answer(id, await handlers[name](args))
       } catch (e) {

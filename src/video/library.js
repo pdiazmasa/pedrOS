@@ -2,7 +2,7 @@
  * Los archivos de vídeo y audio en este dispositivo.
  * - Los originales se quedan donde están: solo se recuerda dónde (Chrome en ordenador).
  * - Si el dispositivo no lee bien un vídeo, o no puede recordar dónde está (móvil), se crea una copia ligera.
- * - En el programa Editator se leen directamente del ordenador, de la carpeta de cada proyecto.
+ * - En el programa Editeitor se leen directamente del ordenador, de la carpeta de cada proyecto.
  * - Las copias y los audios se guardan en el disco privado del navegador.
  */
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, EncodedPacketSink, Input, StreamTarget } from 'mediabunny'

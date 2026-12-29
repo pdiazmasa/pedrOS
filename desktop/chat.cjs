@@ -1,5 +1,5 @@
 /**
- * Chat con Claude dentro de Editator. Lanza el Claude Code que tengas instalado, con tu propia cuenta,
+ * Chat con Claude dentro de Editeitor. Lanza el Claude Code que tengas instalado, con tu propia cuenta,
  * y solo le da las herramientas de este editor: no puede tocar otros archivos ni ejecutar nada en el ordenador.
  */
 const { spawn } = require('node:child_process')
@@ -21,7 +21,11 @@ function find() {
 }
 
 /** Una ventana de PowerShell a la vista, para que se vea lo que pasa. */
-const terminal = (command) => spawn('cmd.exe', ['/c', 'start', 'Claude', 'powershell.exe', '-NoProfile', '-NoExit', '-Command', command], { windowsHide: true, detached: true, stdio: 'ignore' }).unref()
+function terminal(command) {
+  // El título va entre comillas: si no, `start` lo toma por el programa y abre la app de Claude. La orden va codificada para que cmd no la toque.
+  const code = Buffer.from(command, 'utf16le').toString('base64')
+  spawn('cmd.exe', ['/d', '/s', '/c', `"start "Claude Code" powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -EncodedCommand ${code}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).unref()
+}
 
 module.exports = ({ folder, server, tell }) => {
   let child = null
@@ -40,8 +44,8 @@ module.exports = ({ folder, server, tell }) => {
         setTimeout(() => probe.kill(), 15000).unref()
       })
     },
-    // El instalador oficial de Anthropic y su inicio de sesión: Editator no ve tu cuenta ni tu contraseña.
-    install() { if (windows) terminal('irm https://claude.ai/install.ps1 | iex; Write-Host "Listo. Vuelve a Editator."') },
+    // El instalador oficial de Anthropic y su inicio de sesión: Editeitor no ve tu cuenta ni tu contraseña.
+    install() { if (windows) terminal('irm https://claude.ai/install.ps1 | iex; Write-Host "Listo. Vuelve a Editeitor."') },
     signIn() { const file = find(); if (windows && file) terminal(`& '${file.replaceAll("'", "''")}' auth login`) },
 
     /** Manda un mensaje. `session`: la conversación que sigue; sin ella, empieza otra. */
