@@ -1,7 +1,7 @@
 {
   "name": "editator",
   "productName": "Editator",
-  "version": "1.4.4",
+  "version": "1.5.0",
   "description": "Editor de vídeo de pedrOS para Windows",
   "author": "Pedro Díaz",
   "private": true,
@@ -24,7 +24,11 @@
       "preload.cjs",
       "video.cjs",
       "chat.cjs",
+      "hablar.cjs",
       "icon.png"
+    ],
+    "asarUnpack": [
+      "**/node_modules/sherpa-onnx-*/**"
     ],
     "extraResources": [
       {
@@ -91,6 +95,8 @@
     }
   },
   "dependencies": {
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "sherpa-onnx-node": "2.0.4",
+    "unbzip2-stream": "1.4.3"
   }
 }

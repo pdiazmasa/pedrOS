@@ -5,7 +5,7 @@ import { Icon, PRIMARY, SECONDARY } from './kit'
 const TOOLS = { ver_montaje: 'Mirando el montaje', ver_fotogramas: 'Mirando la imagen', editar: 'Editando', crear_subtitulos: 'Creando subtítulos', abrir_proyecto: 'Abriendo un proyecto', Agent: 'Repartiendo el trabajo' }
 const IDEAS = [
   ['Montar desde un guion', 'Monta el vídeo entero con el guion y los archivos de la carpeta. Que se parezca a este vídeo mío: '],
-  ['Replicar un vídeo', 'Haz un vídeo lo más parecido posible a este archivo de la carpeta, con mis clips. El vídeo de referencia es: '],
+  ['Replicar un vídeo', 'Replica este vídeo con mis tomas, y copia también sus textos, zooms y efectos. El vídeo es: '],
   ['Casar cada vídeo con su audio', 'Los audios están grabados aparte. Casa cada vídeo con el suyo, quita el sonido de la cámara y pon cada pareja en un subproyecto, por orden de grabación.'],
   ['Quitar pausas y muletillas', 'Quita las pausas de más de medio segundo, las muletillas y lo que esté repetido. No toques el principio ni el final.'],
   ['Montar al ritmo de una música', 'Monta mis tomas de recurso al ritmo de una música. Busca una que pegue.'],
@@ -76,8 +76,8 @@ function Usage({ usage, onRefresh }) {
 }
 
 /** Conversación con Pedrito al lado del montaje. `chat`: lo que devuelve useChat. */
-export default function ChatPanel({ chat, range, chosen, onClose }) {
-  const [text, setText] = useState('')
+export default function ChatPanel({ chat, ask = '', range, chosen, onClose }) {
+  const [text, setText] = useState(ask)
   const end = useRef(null)
   const input = useRef(null)
   const { messages, busy, state, model } = chat

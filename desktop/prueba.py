@@ -83,6 +83,12 @@ with sync_playwright() as p:
     assert [d['name'] for d in page.evaluate('f => editator.docs(f)', folder)] == ['Guion.docx'] and folder in page.evaluate('editator.browse(null)')['carpetas']
     seen = page.evaluate('f => editator.browse(f)', folder)['archivos']
     assert page.evaluate('f => editator.open([f])', next(a['ruta'] for a in seen if a['tipo'] == 'audio'))[0]['kind'] == 'audio'
+    # El narrador: se baja la voz la primera vez y lee en la carpeta del proyecto.
+    page.set_default_timeout(400000)
+    began = time.time()
+    spoken = page.evaluate("f => editator.speak(f, 'Voz - Prueba', [{ text: 'Hoy hacemos magia en la calle.', gap: 0.4 }, { text: 'Coge una carta.', gap: 0 }], { voice: 6, speed: 1, language: 'es' })", folder)
+    print('narrador', round(time.time() - began, 1), 's', spoken['marks'], spoken['file']['size'])
+    assert os.path.exists(spoken['file']['path']) and spoken['file']['size'] > 100000 and spoken['marks'][1][1] > 1.5
     print('chat', page.evaluate('editator.chatState()'), '| drive', page.evaluate('editator.driveFolder()'))
     # El botón «Instalar» del chat tiene que abrir de verdad el instalador de Claude Code.
     if not page.evaluate('editator.chatState()')['installed']:

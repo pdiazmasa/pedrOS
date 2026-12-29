@@ -275,7 +275,7 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState('basic')
@@ -293,9 +293,9 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
     )
   }
 
-  if (list === 'effects') return <EffectPanel item={item} set={set} endGroup={endGroup} luts={luts} onLut={onLut} />
-
   const context = { project, item, id: item.id, clock, edit, endGroup, onSeek }
+  if (list === 'effects') return <EffectPanel key={item.id} context={context} item={item} set={set} endGroup={endGroup} luts={luts} onLut={onLut} />
+
   const media = project.media[item.media]
   const over = list === 'overlays'
   const tabs = TABS[list === 'texts' ? (isSticker(item) ? 'sticker' : 'text') : list === 'audio' ? 'audio' : media.kind].filter(([id]) => !item.hold || media.kind === 'image' || (id !== 'sound' && id !== 'speed'))
@@ -323,7 +323,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null) }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
-      {section === 'image' && list === 'texts' && <>{isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
+      {section === 'image' && list === 'texts' && <>{isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}{reader && <Group title="Leer en voz alta">{reader}</Group>}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
 
       {nested && section === 'image' && (
         <div className="flex gap-2">

@@ -15,7 +15,7 @@ import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
+  clipsEnd, addCaptions, addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
@@ -39,6 +39,12 @@ import Meter from './Meter'
 import { presetsNow, savePreset } from './presets'
 import { fromSrt, toSrt } from './srt'
 import TalkPanel from './TalkPanel'
+import Cameras from './Cameras'
+import { camAt, lineUp, makeMulticam, switchCam } from './multicam'
+import { replicate } from './replica'
+import ReplicaSheet from './ReplicaSheet'
+import SpeakPanel from './SpeakPanel'
+import { captionsOf } from './speak'
 import { placePairs, sync } from './tasks'
 import { makeSound, SOUNDS } from './sfx'
 import { canRecord, record, saveSound } from './voice'
@@ -163,8 +169,8 @@ export default function Editor() {
     if (now.project && !now.playing) now.seek(now.time)
   }, [view, ready])
   const mediaKey = project && Object.keys(project.media).join()
-  const usedKey = root && Object.keys(usedMedia(root)).join()
-  useEffect(() => { if (root) prepare(usedMedia(root)).catch((e) => console.error('Copias:', e)) }, [usedKey, files]) // eslint-disable-line react-hooks/exhaustive-deps
+  const usedKey = root && Object.keys(usedMedia(root, true)).join()
+  useEffect(() => { if (root) prepare(usedMedia(root, true)).catch((e) => console.error('Copias:', e)) }, [usedKey, files]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Carpeta del proyecto: se mira al abrir y al volver a la ventana.
   useEffect(() => { if (disk) folderOf(id).then((path) => path && setFolder(path)) }, [id])
@@ -242,6 +248,8 @@ export default function Editor() {
   }, [pace])
   useEffect(() => { if (playing) return () => setPace((n) => (n > 0 ? 0 : n)); return undefined }, [playing])
   useEffect(() => () => clearInterval(back.current), [])
+  /** Corta en el cabezal y sigue con la cámara `n`. */
+  const swapCam = useCallback((n, whole) => edit((p) => switchCam(p, player.current.time, n, whole)), [edit])
   const select = useCallback((ids) => setSelected(withGroups(project, Array.isArray(ids) ? ids : ids ? [ids] : [])), [project])
   const group = useCallback((on) => edit((p) => setGroup(p, selected, on && selected.length > 1)), [edit, selected])
   // Copiar y pegar solo el aspecto.
@@ -335,6 +343,7 @@ export default function Editor() {
       const actions = command && event.altKey ? { c: copyLook, v: putLook } : event.altKey ? { g: wrap } : command
         ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
         : { ' ': toggle, j: () => shuttle(-1), k: () => shuttle(0), l: () => shuttle(1), s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
+      if (/^[1-9]$/.test(key) && !command && !event.altKey && player.current && camAt(project, player.current.time)) { event.preventDefault(); swapCam(Number(key)); return }
       if (!actions[key]) return
       event.preventDefault()
       actions[key]()
@@ -352,7 +361,7 @@ export default function Editor() {
     window.addEventListener('keydown', onKey)
     window.addEventListener('paste', onPaste)
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
-  }, [markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, shuttle, side, step, toggle, undo])
+  }, [project, swapCam, markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, shuttle, side, step, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
   async function add(picked, place) {
@@ -389,6 +398,7 @@ export default function Editor() {
 
   // Chat con Pedrito
   const [chatting, setChatting] = useState(false)
+  const [ask, setAsk] = useState('') // con qué se abre el mensaje
   const chat = useChat(id, () => [
     `Proyecto «${name}», cabezal en ${clock.get().toFixed(2)} s.`,
     selected.length ? `Elegido: ${selected.join(', ')}.` : '',
@@ -705,6 +715,7 @@ export default function Editor() {
       ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
       ...(list === 'clips' ? [{ label: 'Poner encima', icon: Layers, onClick: () => edit((p) => toOverlay(p, key)) }] : list === 'overlays' ? [{ label: 'Pasar al montaje', icon: Layers, onClick: () => edit((p) => toClip(p, key)) }] : []),
       ...(kind === 'nest' && selected.length < 2 ? [] : [{ label: 'Crear subproyecto', icon: Boxes, hint: 'Alt+G', onClick: wrap }]),
+      ...(videosChosen.length > 1 ? [{ label: 'Crear multicámara', icon: Boxes, disabled: busy, onClick: () => multicam(videosChosen, chosen.some((c) => c.list === 'audio') ? [...new Set(chosen.filter((c) => c.list === 'audio').map((c) => c.item.media))] : null) }] : []),
       ...(pairable ? [{ label: 'Sincronizar vídeo y audio', icon: AudioLines, disabled: busy, onClick: pairUp }] : []),
       ...(selected.length > 1 ? [{ label: 'Agrupar', icon: Group, hint: 'Ctrl+G', onClick: () => group(true) }] : []), ...(item.group ? [{ label: 'Desagrupar', icon: Ungroup, hint: 'Ctrl+Mayús+G', onClick: () => group(false) }] : []),
       null, ...strip, null, { label: 'Borrar', icon: Trash2, hint: 'Supr', onClick: erase },
@@ -730,6 +741,63 @@ export default function Editor() {
       setBusy(false)
     }
   }
+  /** Junta varias cámaras que grabaron lo mismo. `videos`: ids de archivos; el sonido se busca también en las grabaciones de audio. */
+  async function multicam(videos, audios = null) {
+    setBusy(true)
+    setError('')
+    try {
+      const known = (key) => { const f = available.find((x) => x.id === key); return f ? { id: key, kind: f.kind, name: f.file.name } : { id: key, kind: project.media[key].kind, name: project.media[key].name } }
+      const sounds = (audios ?? available.filter((f) => f.kind === 'audio' && !/^(Música|Efecto|Voz) - /.test(f.file.name) && !common.some((c) => c.id === f.id)).map((f) => f.id)).map(known)
+      const items = await itemsOf([...videos, ...sounds.map((s) => s.id)])
+      const ready = importMedia(project, items)
+      const found = await lineUp(ready, videos.map(known), sounds, (text, p) => setPacking(`${text} · ${Math.round(p * 100)} %`))
+      let made = null
+      edit((p) => {
+        // Si las cámaras ya estaban en el montaje, el multicámara ocupa su sitio.
+        const old = [...p.clips, ...p.overlays, ...p.audio].filter((c) => selected.includes(c.id) && (found.cams.some((x) => x.id === c.media) || c.media === found.sound))
+        const [next, key] = makeMulticam(importMedia(removeAll(p, old.map((c) => c.id)), items), found, old.length ? Math.min(...old.map((c) => c.at)) : clipsEnd(p))
+        made = key
+        return next
+      })
+      setSelected([made])
+      seek(placeOf(liveProject.current, made)?.start ?? 0)
+      if (found.lost.length) setError(`Se han quedado fuera porque no suenan igual: ${found.lost.map((v) => v.name).join(', ')}.`)
+    } catch (e) {
+      console.error('Multicámara:', e)
+      setError(e.message)
+    } finally {
+      setPacking('')
+      setBusy(false)
+    }
+  }
+  /** Los archivos `ids`, listos para meterlos en el proyecto. */
+  async function itemsOf(ids) {
+    const fresh = ids.filter((key) => !project.media[key]).map((key) => available.find((f) => f.id === key))
+    return importFiles(fresh.map(({ file }) => ({ file })))
+  }
+  const [copying, setCopying] = useState(false) // «Replicar un vídeo» abierto
+  async function replica({ ref, takes, sound, color }, onProgress) {
+    const items = await itemsOf([ref, ...takes])
+    const ready = importMedia(project, items)
+    const get = (key) => ({ id: key, ...ready.media[key] })
+    const start = ready.clips.length ? ready : { ...ready, format: ready.media[ref].width > ready.media[ref].height ? '16:9' : '9:16' }
+    const [next, report] = await replicate(start, get(ref), takes.map(get), { sound, color, onProgress })
+    edit(() => next)
+    setPx(null)
+    seek(report.desde)
+    replicaOf.current = { name: ready.media[ref].name, from: report.desde }
+    return report
+  }
+  const replicaOf = useRef(null)
+  /** Lo que ha leído el narrador, en el cabezal. `at`: si va con un texto, donde empieza él. */
+  async function narrate({ file, lines }, { captions }, at = clock.get()) {
+    const items = await importFiles([{ file }])
+    edit((p) => { const next = addMedia(p, items, { time: at }); return captions ? addCaptions(next, captionsOf(lines, at)) : next })
+  }
+  const liveProject = useRef(null)
+  useEffect(() => { liveProject.current = project })
+  const videosChosen = [...new Set(chosen.filter((c) => c.list !== 'audio' && project?.media[c.item.media]?.kind === 'video' && !c.item.hold).map((c) => c.item.media))]
+
   const pairable = chosen.some((c) => c.list === 'audio') && chosen.some((c) => c.list !== 'audio' && project.media[c.item.media]?.kind === 'video' && !c.item.hold) && chosen.every((c) => c.list === 'audio' || project.media[c.item.media]?.kind === 'video')
 
   const panels = project && {
@@ -760,6 +828,9 @@ export default function Editor() {
           onSticker={newSticker}
           onSound={(sound) => newSound(sound)}
           onPreset={applyPreset}
+          onMulticam={multicam}
+          onReplica={() => setCopying(true)}
+          narrator={<SpeakPanel folder={folder} onDone={narrate} />}
           talk={tab === 'talk' && <TalkPanel key={top ?? ''} project={project} files={available} clock={clock} edit={edit} onSeek={seek} />}
           canSfx={canRecord}
           tab={tab}
@@ -778,7 +849,7 @@ export default function Editor() {
               <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
-              {found && !brush && !playing && ['clips', 'texts', 'overlays', 'captions'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
+              {found && !brush && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
           </Stage>
           <div className="@container shrink-0 border-t border-border/60">
             <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
@@ -806,10 +877,10 @@ export default function Editor() {
       ),
     },
     settings: {
-      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
+      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
@@ -876,6 +947,7 @@ export default function Editor() {
       body: (
         <>
         {top && <Levels root={root} inside={inside} onLeave={leave} onRename={(text) => editRoot((p) => ({ ...p, media: { ...p.media, [top]: { ...p.media[top], name: text } } }))} />}
+        <Cameras project={project} clock={clock} playing={playing} onSwitch={swapCam} />
         <div className="flex min-h-0 lg:flex-1"><div className="flex min-h-0 min-w-0 flex-1 flex-col"><Timeline
           project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={steady.menu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={steady.media}
@@ -920,9 +992,15 @@ export default function Editor() {
       )}
       <div className="flex min-h-0 gap-1.5 lg:flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{project && <Workspace panels={panels} workspace={workspace} />}</div>
-        {chatting && project && <ChatPanel chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}
+        {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}
       </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
+      {copying && <ReplicaSheet
+        videos={available.filter((f) => f.kind === 'video').map((f) => ({ id: f.id, name: f.file.name }))}
+        onPick={async () => { try { const [item] = await importFiles((await pick('video', folder)).slice(0, 1)); if (!item) return null; edit((p) => importMedia(p, [item])); return item.id } catch (e) { if (e.name !== 'AbortError') setError(e.message); return null } }}
+        onRun={replica} canFinish={Boolean(canChat)} onClose={() => setCopying(false)}
+        onFinish={() => { setCopying(false); if (!chatting) openChat(); setAsk(`Acabo de replicar «${replicaOf.current.name}» con mis tomas a partir del segundo ${replicaOf.current.from}. Compara los dos vídeos plano a plano y copia lo que falte: textos con su letra, color y sitio, subtítulos, zooms, transiciones y efectos.`) }}
+      />}
       {naming && <Sheet title="Guardar preajuste" onClose={() => setNaming(null)}><form onSubmit={(e) => { e.preventDefault(); savePreset(new FormData(e.currentTarget).get('name'), naming); setNaming(null) }} className="space-y-3"><input name="name" aria-label="Nombre del preajuste" autoFocus required maxLength={40} placeholder={naming.list === 'texts' ? 'Título de Mágico Man' : 'Color de la calle'} className={FIELD} /><p className="text-sm text-muted-foreground">{naming.list === 'texts' ? 'Lo tendrás en la pestaña Texto.' : naming.list === 'audio' ? 'Lo tendrás en la pestaña Audio.' : 'Lo tendrás en la pestaña Filtros.'}</p><button className={`w-full ${PRIMARY}`}>Guardar</button></form></Sheet>}
       {help && <Shortcuts onClose={() => setHelp(false)} />}
       {exporting && <ExportSheet project={root} range={top ? null : range} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}

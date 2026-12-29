@@ -5,16 +5,26 @@ import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { importFiles, original } from './library'
-import { addMedia, durationOf, find, importMedia, slice, update, usedMedia } from './model'
+import { addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, slice, update, usedMedia, ZONE } from './model'
+import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { textOf } from './papers'
 import { animationOf, placeAnimation } from './remote'
+import { replicate } from './replica'
 import { addFolder, foldersOf, putIn } from './shelf'
+import { captionsOf, speak, VOICES } from './speak'
 import { createProject, renameProject } from './store'
 import { styleOf, sync, wordsOf } from './tasks'
+import { followZone } from './zone'
 
 const r2 = (n) => Math.round(n * 100) / 100
 const newer = () => { if ((disk?.version ?? 0) < 8) throw new Error('para esto hace falta la última versión de Editeitor: pide al usuario que lo cierre y lo vuelva a abrir') }
 const clean = (name) => String(name ?? '').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 80)
+
+/** Los archivos `ids` que aún no estén en el proyecto, abiertos. */
+async function ready(live, ids) {
+  const fresh = ids.filter((id) => !live.current.project.media[id]).map((id) => live.current.files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
+  return importFiles(fresh.map(({ file }) => ({ file })))
+}
 
 let exporting = null // { nombre, hecho, … } mientras se exporta y al acabar
 export const exportState = () => exporting
@@ -27,6 +37,50 @@ export const SOLO = {
     const [v, a] = [pick(videos, 'video'), pick(audios, 'audio')]
     if (!v.length || !a.length) throw new Error('hacen falta vídeos y audios')
     return sync(v, a, (text, p) => say(`${text} · ${Math.round(p * 100)} %`))
+  },
+
+  async multicamara({ videos, audios, tiempo }, { live, say, done }) {
+    if (!Array.isArray(videos) || videos.length < 2 || videos.length > 9) throw new Error('faltan «videos»: de 2 a 9 ids de cámaras que grabaran a la vez')
+    const items = await ready(live, [...videos, ...(audios ?? [])])
+    const before = live.current.project
+    const base = importMedia(before, items)
+    const as = (id) => ({ id, kind: base.media[id].kind, name: base.media[id].name })
+    const found = await lineUp(base, videos.map(as), (audios ?? []).map(as), (text, p) => say(`${text} · ${Math.round(p * 100)} %`))
+    let made = null
+    const after = live.current.edit((p) => { const [next, id] = makeMulticam(importMedia(p, items), found, tiempo ?? clipsEnd(p)); made = id; return next })
+    return { id: made, camaras: anglesOf(after, find(after, made).item).map(({ n, name }) => ({ camara: n, nombre: name })), ...(found.lost.length && { fuera: found.lost.map((v) => v.name) }), ...done(before, after) }
+  },
+  async replicar({ archivo, tomas, sonido = true, color = true }, { live, say, done }) {
+    const all = live.current.files.filter((f) => f.kind === 'video' && f.id !== archivo && !isMade(f.file)).map((f) => f.id)
+    const chosen = tomas ?? all
+    const items = await ready(live, [archivo, ...chosen])
+    const before = live.current.project
+    const base = importMedia(before, items)
+    const get = (id) => ({ id, ...base.media[id] })
+    const [next, report] = await replicate(base, get(archivo), chosen.map(get), { sound: Boolean(sonido), color: Boolean(color), onProgress: (text, p) => say(`${text} · ${Math.round(p * 100)} %`) })
+    return { resultado: report, nota: 'Compara ahora los dos con ver_fotogramas y copia textos, zooms, transiciones y efectos.', ...done(before, live.current.edit(() => next)) }
+  },
+  async tapar({ tiempo, duracion = 3, x, y, size = 0.15, alto, forma = 'oval', modo = 'blur', seguir = true, id }, { live, say, done }) {
+    const before = live.current.project
+    let [next, key] = [before, id]
+    if (id) { if (find(before, id)?.item.type !== 'zone') throw new Error(`«${id}» no es una zona tapada`) } else {
+      for (const [name, v] of Object.entries({ tiempo, x, y })) if (!Number.isFinite(v)) throw new Error(`falta «${name}»`)
+      if (!['oval', 'box'].includes(forma) || !['blur', 'pixel', 'solid'].includes(modo)) throw new Error('«forma» es oval o box; «modo», blur, pixel o solid')
+      ;[next, key] = addEffect(before, 'zone', tiempo, { ...ZONE, x, y, size, tall: alto ?? (forma === 'box' ? 0.3 : 1.25), shape: forma, look: modo, duration: Math.max(0.1, duracion) })
+    }
+    let lost = null
+    if (seguir) [next, lost] = await followZone(next, key, tiempo ?? find(next, key).item.at, (p) => say(`Siguiendo la zona · ${Math.round(p * 100)} %`))
+    return { id: key, ...(lost !== null && { perdida_en: r2(lost), nota: 'Desde ahí no la sigue: corta la zona en ese punto o pon otra.' }), ...done(before, live.current.edit(() => next)) }
+  },
+  async leer_en_voz_alta({ texto, voz = 'alba', velocidad = 1, idioma = 'es', tiempo = 0, subtitulos = false }, { live, say, done }) {
+    if (typeof texto !== 'string' || !texto.trim()) throw new Error('falta «texto»')
+    if (!VOICES.some((v) => v.id === voz)) throw new Error(`«voz» es una de: ${VOICES.map((v) => v.id).join(', ')}`)
+    const { file, lines } = await speak(texto, { voice: voz, speed: Math.min(1.5, Math.max(0.7, velocidad)), language: idioma }, live.current.folder, say)
+    const items = await importFiles([{ file }])
+    const before = live.current.project
+    let key = null
+    const after = live.current.edit((p) => { const next = addMedia(p, items, { time: tiempo }); key = next.audio.at(-1).id; return subtitulos ? addCaptions(next, captionsOf(lines, tiempo)) : next })
+    return { id: key, archivo: items[0].id, frases: lines.map((l) => [r2(tiempo + l.from), r2(tiempo + l.to), l.text]), ...done(before, after) }
   },
 
   async animacion(o, { live, say, done }) {

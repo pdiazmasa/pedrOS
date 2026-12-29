@@ -14,6 +14,7 @@ export function frameOf(project, id, time) {
   }
   const item = resolve(place.clip, keyTime(place, time))
   const media = project.media[item.media]
+  if (item.type === 'zone') return { item, x: item.x, y: item.y, w: item.size, h: (item.size * (item.tall ?? 1) * W) / H, angle: item.angle ?? 0 }
   if (!media && item.text === undefined) return null
   const size = media && croppedSize(item, media)
   const box = media ? boxOf(item, size.width, size.height, W, H) : textBox(item, W, H)
@@ -24,7 +25,7 @@ export function frameOf(project, id, time) {
 export function pickAt(project, time, x, y) {
   const [a, b] = FORMATS[project.format]
   const order = (list) => [...project[list]].sort((p, q) => (q.track ?? 0) - (p.track ?? 0))
-  return [...order('captions'), ...order('texts'), ...order('overlays'), ...project.clips.toReversed()].find(({ id }) => {
+  return [...order('captions'), ...order('texts'), ...order('effects').filter((e) => e.type === 'zone'), ...order('overlays'), ...project.clips.toReversed()].find(({ id }) => {
     const box = frameOf(project, id, time)
     if (!box) return false
     const turn = (-box.angle * Math.PI) / 180

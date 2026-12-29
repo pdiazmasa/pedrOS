@@ -1,4 +1,6 @@
 /** Lo que Claude puede hacer en Editeitor. Las peticiones llegan del complemento (desktop/claude) a través del programa. */
+import { anglesOf, castCams } from './multicam'
+import { VOICES } from './speak'
 import { CHANNELS, HUES, WHEELS } from './grade'
 import { BANDS } from './sound'
 import { CanvasSink } from 'mediabunny'
@@ -61,7 +63,10 @@ Trabajos habituales:
 - Vídeos y audios grabados aparte: {op:"sincronizar"} los casa escuchándolos y {op:"poner_parejas"} pone cada vídeo con su audio bueno en un subproyecto, sin el sonido de la cámara. Cuenta los que no hayan encajado. Desde ahí, transcribe los audios buenos, no los vídeos.
 - Quitar pausas, muletillas y repeticiones: transcribe y usa {op:"limpiar_habla"}. Después lee lo que queda con {op:"leer_habla"} y quita con {op:"quitar_tramos"} lo que se repita con otras palabras o no aporte: quédate con la toma mejor dicha, casi siempre la última. Corta en frases enteras.
 - Con guion: {op:"leer_guion"} lee el Word de la carpeta. Sigue su orden aunque se grabara en otro.
-- Con la forma de otro vídeo suyo: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
+- Varias cámaras a la vez: {op:"multicamara"} y después {op:"camaras"} con los cortes. Cambia cada 2-5 s, siempre en un final de frase o de gesto, y enseña a quien habla.
+- Tapar una cara o una matrícula: mírala con ver_fotogramas, calcula su centro y usa {op:"tapar"}. Comprueba después 6-9 fotogramas de ese tramo: si se destapa en alguno, corrígelo.
+- Locución: {op:"leer_en_voz_alta"}. Escríbela como se dice, con sus comas y puntos.
+- Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
 1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acabe «analizando».
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
@@ -85,7 +90,7 @@ Operaciones para «editar» (en orden):
   · con sonido (clips, capas de vídeo, audio): studio 0-1 (voz de estudio: más clara y pareja; 0.6 va bien), eq {low, mid, high} en dB de -12 a 12, volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
   · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
   · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua), ease true (claves suaves). Textos: behind true (detrás de las personas del clip)
-  · efectos: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
+  · efectos: si type es zone (zona tapada): x, y, size, tall, angle, shape, look, amount, fill. Los demás: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
 - {op:"filtro", filtro, tiempo, duracion, intensidad?}  Un filtro como elemento, sobre todo lo de abajo. filtro: ${FILTERS.map((f) => f.id).join('|')}
 - {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
@@ -94,6 +99,9 @@ Operaciones para «editar» (en orden):
 - {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Va sola, sin otras operaciones. Explicación completa: ver_montaje la da en «guia_animacion».
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
 Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», vuelve a mirar ver_montaje):
+- {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
+- {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
+- {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id, palabras?:true}  - {op:"estilo", archivo}
 - {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
@@ -106,6 +114,7 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
 - {op:"montar_ritmo", musica:idDelAudio, archivos:[ids o {archivo, tramos:[[inicio, fin]]}], cada?:2, desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Con capa:true van por encima, como recursos.
 - {op:"transiciones", tipo, duracion?, ids?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
+- {op:"camaras", id, cortes:[[segundo, cámara], …]}  En un clip multicámara: desde cada segundo del montaje, esa cámara.
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}   - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
 - {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?, volumen?:0-2}
 - {op:"igualar_color", de:id, a:[ids]}  Copia el color de un clip a otros, para que casen planos de cámaras o luces distintas.   - {op:"deslizar", id, segundos}  Cambia qué trozo del original se ve, sin mover el clip ni su duración.
@@ -134,11 +143,11 @@ export function describe(project, name, files) {
   for (const [id, m] of Object.entries(project.media)) if (m.kind !== 'nest') known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
   return {
     proyecto: { nombre: name, formato: project.format, fps: project.fps ?? 30, duracion: r2(durationOf(project)) },
-    clips: layout(project).map(({ clip, start, end }) => ({ inicio: r2(start), fin: r2(end), ...rest(clip) })),
+    clips: layout(project).map(({ clip, start, end }) => ({ inicio: r2(start), fin: r2(end), ...rest(clip), ...(project.media[clip.media]?.angle && { camara: project.media[clip.media].angle.n, camaras: anglesOf(project, clip).map((a) => `${a.n}: ${a.name}`) }) })),
     capas: project.overlays.map((o) => ({ fin: r2(o.at + lengthOf(o)), ...rest(o) })),
     audio: project.audio.map((a) => ({ fin: r2(a.at + lengthOf(a)), ...rest(a) })),
     textos: project.texts,
-    efectos: project.effects,
+    efectos: project.effects.map(({ keys, ...e }) => ({ ...e, ...(keys && { sigue: true }) })),
     marcadores: project.markers,
     ...(Object.values(project.tracks ?? {}).some((t) => t && Object.values(t).some(Boolean)) && { pistas: project.tracks }),
     subtitulos: project.captions.length ? { ...project.captionStyle, items: project.captions.map((c) => ({ id: c.id, at: r2(c.at), fin: r2(c.at + c.duration), texto: captionText(c) })) } : null,
@@ -311,7 +320,7 @@ const FIELDS = {
   clips: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, hold: number(0.1, 600), zoom: number(0.02, 10), x: number(-5, 5), y: number(-5, 5), fit: one('cover', 'contain', 'blur'), transition: shape({ type: one(...TRANSITIONS.slice(1).map((t) => t.id)), duration: number(0.1, 5) }, ['type', 'duration']) },
   audio: { ...SOUND, at: time, in: time, out: time, duck: bool, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
-  effects: { type: one('adjust', 'filter', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
     ...POSE, behind: bool, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
@@ -508,6 +517,11 @@ const OPS = {
     let next = project
     for (const id of a) { need(next, id); next = update(next, id, { grade: await matchColor(next, id, de) }) }
     return next
+  },
+  camaras(project, { id, cortes }) {
+    need(project, id)
+    if (!Array.isArray(cortes) || !cortes.length || cortes.some((c) => !Array.isArray(c) || !time(c[0]) || !Number.isInteger(c[1]))) throw new Error('«cortes» es [[segundo del montaje, cámara], …]')
+    return castCams(project, id, cortes)
   },
   deslizar(project, { id, segundos }) { need(project, id); if (!Number.isFinite(segundos)) throw new Error('falta «segundos»'); return slip(project, id, segundos) },
   pista(project, { lista, numero = 0, oculta, muda, bloqueada, volumen }) {

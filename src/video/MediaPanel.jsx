@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
+import { CopyPlus, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
@@ -88,12 +88,13 @@ function Presets({ list, onUse }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, onPreset, talk, tab, children }) {
+export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, onPreset, onMulticam, onReplica, talk, narrator, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
   const isMedia = tab === 'video' || tab === 'audio'
   const sounds = tab === 'audio' && canSfx && ['efectos', 'musica'].includes(place) ? place : null
+  const reading = tab === 'audio' && canSfx && place === 'narrador'
   const [here, setHere] = useState('') // carpeta abierta
   const [naming, setNaming] = useState(null) // carpeta a la que se le escribe el nombre
   const [picked, setPicked] = useState([]) // archivos elegidos, para moverlos juntos
@@ -101,6 +102,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   // Al buscar se mira en todas las carpetas.
   const sorted = isMedia && place === 'project' && !query.trim() ? lookIn(project, shown, folder, here) : null
   const visible = sorted ? sorted.files : shown
+  const cameras = picked.filter((id) => files.some((f) => f.id === id && f.kind === 'video'))
   const choose = (id, more) => setPicked((list) => (!more ? [id] : list.includes(id) ? list.filter((i) => i !== id) : [...list, id]))
   function newFolder() {
     const [, id] = addFolder(project, 'Carpeta nueva') // el id se decide fuera, para poder escribir el nombre
@@ -110,28 +112,31 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); onDropFiles(e.dataTransfer) }}>
-      {isMedia && (
+      {isMedia && !reading && (
         <div className="flex shrink-0 items-center gap-2 p-2">
           {canFolder && !folder ? <button type="button" onClick={onFolder} className={`flex shrink-0 items-center gap-1.5 ${PRIMARY}`}><FolderOpen className="h-4 w-4" strokeWidth={1.75} />Elegir carpeta</button> : null}
           <button type="button" disabled={busy} onClick={() => { if (sounds) setPlace('project'); onPick(tab, place === 'common') }} className={`shrink-0 ${SECONDARY}`}>Importar</button>
           <span className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" /><input type="search" aria-label="Buscar en los medios" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} className={`${FIELD} pl-7`} /></span>
           {place === 'project' && <Icon icon={FolderPlus} label="Carpeta nueva" title={picked.length ? `Carpeta nueva con ${picked.length === 1 ? 'el elegido' : `los ${picked.length} elegidos`}` : 'Carpeta nueva. Arrastra archivos dentro.'} onClick={newFolder} />}
+          {tab === 'video' && place === 'project' && files.some((f) => f.kind === 'video') && <Icon icon={CopyPlus} label="Replicar un vídeo" title="Replicar un vídeo: los mismos cortes y encuadres con tus tomas" onClick={onReplica} />}
         </div>
       )}
-      {isMedia && <div className="px-2 pb-1"><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }, ...(tab === 'audio' && canSfx ? [{ id: 'efectos', label: 'Efectos' }, { id: 'musica', label: 'Música' }] : [])]} value={sounds ?? (place === 'common' ? 'common' : 'project')} onChange={setPlace} /></div>}
+      {tab === 'video' && cameras.length > 1 && <div className="px-2 pb-2"><button type="button" disabled={busy} title="Grabaron lo mismo a la vez: se ponen en hora por el sonido" onClick={() => { onMulticam(cameras); setPicked([]) }} className={`w-full ${PRIMARY}`}>Crear multicámara con los {cameras.length}</button></div>}
+      {isMedia && <div className={`px-2 pb-1 ${reading ? 'pt-2' : ''}`}><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }, ...(tab === 'audio' && canSfx ? [{ id: 'efectos', label: 'Efectos' }, { id: 'musica', label: 'Música' }, { id: 'narrador', label: 'Narrador' }] : [])]} value={sounds ?? (reading ? 'narrador' : place === 'common' ? 'common' : 'project')} onChange={setPlace} /></div>}
       {sorted?.trail.length > 0 && <Trail trail={sorted.trail} onOpen={setHere} change={onShelf} />}
       <div key={`${tab}-${place}`} className="min-h-0 flex-1 overflow-y-auto p-2.5">
         {isMedia && place === 'common' && !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Guarda aquí lo que uses en todos los vídeos, como un final o un logo: pulsa la estrella de un archivo o Importar.</p>}
         {sounds && <SoundGallery key={sounds} kind={sounds} query={query} busy={busy} onAdd={onSound} />}
-        {isMedia && !sounds && place === 'project' && !files.some((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab)) && (
+        {isMedia && !sounds && !reading && place === 'project' && !files.some((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab)) && (
           <button type="button" onClick={() => (canFolder && !folder ? onFolder() : onPick(tab))} className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground hover:border-link hover:text-foreground">
             <FolderOpen className="h-7 w-7" strokeWidth={1.4} />
             <span>{canFolder && !folder ? 'Elige la carpeta donde están tus vídeos. Puede ser de Google Drive.' : `Pulsa para añadir ${tab === 'audio' ? 'música o sonidos' : 'vídeos y fotos'}, o arrástralos desde Windows.`}</span>
           </button>
         )}
         {sorted?.trail.length > 0 && !sorted.files.length && !sorted.folders.length && <p className="p-3 text-center text-xs text-muted-foreground">Carpeta vacía. Arrastra archivos hasta aquí desde «Medios».</p>}
-        {isMedia && !sounds && <ul className={GRID}>{sorted?.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}{visible.map((item) => <Card key={item.id} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
+        {isMedia && !sounds && !reading && <ul className={GRID}>{sorted?.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}{visible.map((item) => <Card key={item.id} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
         {tab === 'talk' && talk}
+        {reading && narrator}
         <Presets list={{ text: 'texts', filter: 'clips', audio: 'audio', effect: 'effects' }[tab]} onUse={onPreset} />
         {tab === 'text' && (
           <div className={GRID}>
@@ -141,7 +146,10 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
         {tab === 'sticker' && <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} {...draggable('sticker', s)} onClick={() => onSticker(s)} className="aspect-square rounded text-3xl leading-none hover:bg-surface-elevated">{s}</button>)}</div>}
         {tab === 'effect' && (
           <>
-            <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={`mb-2.5 w-full ${SECONDARY}`}>Capa de ajuste</button>
+            <div className="mb-2.5 grid grid-cols-2 gap-1.5">
+              <button type="button" title="Desenfoca o tapa una cara, una matrícula…" {...draggable('effect', 'zone')} onClick={() => onEffect('zone')} className={SECONDARY}>Tapar una zona</button>
+              <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={SECONDARY}>Capa de ajuste</button>
+            </div>
             <div className={GRID}>
               {EFFECTS.map(({ id, label }) => <button key={id} type="button" {...draggable('effect', id)} onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample effect={id} /></span>{label}</button>)}
             </div>

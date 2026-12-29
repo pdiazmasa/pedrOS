@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Captions, SlidersHorizontal, Smile, Sparkles, Type, WandSparkles } from 'lucide-react'
+import { Captions, EyeOff, SlidersHorizontal, Smile, Sparkles, Type, WandSparkles } from 'lucide-react'
 import { effectLabel } from './effects'
 import { keyTimes } from './keys'
 import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
@@ -85,6 +85,7 @@ function describe(item, list, info) {
   if (list === 'captions') return [`Subtítulo: ${captionText(item)}`, TINT.captions, captionText(item), Captions]
   if (list === 'texts' && isSticker(item)) return [`Pegatina: ${item.text}`, TINT.sticker, item.text, Smile]
   if (list === 'texts') return [`Texto: ${item.text}`, TINT.texts, item.text || 'Texto', Type]
+  if (list === 'effects' && item.type === 'zone') return ['Zona tapada', TINT.adjust, { blur: 'Zona desenfocada', pixel: 'Zona pixelada', solid: 'Zona cubierta' }[item.look] ?? 'Zona tapada', EyeOff]
   if (list === 'effects' && item.type === 'adjust') return ['Capa de ajuste', TINT.adjust, 'Ajuste', SlidersHorizontal]
   if (list === 'effects') return [`${item.type === 'filter' ? 'Filtro' : 'Efecto'}: ${effectLabel(item)}`, item.type === 'filter' ? TINT.filter : TINT.effects, effectLabel(item), item.type === 'filter' ? WandSparkles : Sparkles]
   if (list === 'audio') return [`Audio: ${info.name}`, TINT.audio]

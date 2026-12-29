@@ -26,7 +26,7 @@ export { lengthOf, speedOf } from './speed'
  *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja cuando hay subtítulos (voz).
  * texts:  [{ id, text, at, duration, x, y, size, color, gradient? (segundo color), bend? (curva, de -1 a 1), font?, bold?: false, italic?, stroke?: { color, width }, box?: { color, opacity },
  *           shadow?: { color, blur }, align?, spacing?, line?, angle?, opacity?, enter?, exit?, keys? }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
- * effects: [{ id, type, at, duration, amount?, speed?, color?, filter?, lut? }]   Efecto (effects.js) o capa de ajuste (`type: 'adjust'`) sobre todo lo de abajo.
+ * effects: [{ id, type, at, duration, amount?, speed?, color?, filter?, lut? }]   Efecto (effects.js), capa de ajuste (`type: 'adjust'`) o zona tapada (`type: 'zone'`, ver zone.js) sobre todo lo de abajo.
  * background?: color del fondo.   Cualquier elemento puede llevar `group`: los del mismo grupo se eligen y se mueven juntos.
  * Otros ajustes de clips y capas: reverse?: true, crop?: { l, t, r, b } (partes que se quitan de cada lado), blend? (solo capas), loop?: { type, speed } (animate.js),
  *         ease?: true (claves suaves). Textos: behind?: true (detrás de las personas).
@@ -105,7 +105,7 @@ function shiftRun(clips, index, by) {
   return next
 }
 
-const clipsEnd = (project) => Math.max(0, ...layout(project).map((p) => p.end))
+export const clipsEnd = (project) => Math.max(0, ...layout(project).map((p) => p.end))
 /** Dura hasta lo último que se ve; si no hay imagen, hasta que acabe el sonido. */
 export function durationOf(project) {
   const end = (list) => Math.max(0, ...list.map((i) => i.at + lengthOf(i)))
@@ -255,13 +255,16 @@ export function rippleDelete(project, ids) {
 }
 
 /** Archivos que salen en el montaje: { [id]: … }. En `media` puede haber más, importados y sin usar. */
-export function usedMedia(project) {
+/** `cameras`: también las cámaras de un multicámara que ahora no se ven. */
+export function usedMedia(project, cameras = false) {
   const used = new Set()
   const look = (p) => {
     for (const id of [...p.clips, ...p.audio, ...p.overlays, ...p.effects].flatMap((i) => [i.media, i.lut?.id])) {
       if (!id || used.has(id)) continue
       used.add(id)
-      if (project.media[id]?.kind === 'nest') look(project.media[id].project) // y los de sus subproyectos
+      const media = project.media[id]
+      if (media?.kind === 'nest') look(media.project) // y los de sus subproyectos
+      if (cameras && media?.angle) look({ clips: Object.entries(project.media).filter(([, m]) => m.angle?.set === media.angle.set).map(([key]) => ({ media: key })), audio: [], overlays: [], effects: [] })
     }
   }
   look(project)
@@ -491,8 +494,10 @@ export const addText = (project, time, style = { color: '#ffffff', stroke: { col
 export const STICKER = { size: 0.25, color: '#ffffff', sticker: true }
 export const isSticker = (item) => Boolean(item.sticker) || (item.text !== undefined && item.size >= 0.2 && !item.stroke && /^\p{Extended_Pictographic}/u.test(item.text) && [...new Intl.Segmenter().segment(item.text)].length === 1)
 
-/** Añade un efecto o una capa de ajuste en `time`. */
-export const addEffect = (project, type, time, values = {}) => {
+/** Una zona recién puesta: del tamaño de una cara, algo por encima del centro. */
+export const ZONE = { x: 0.5, y: 0.4, size: 0.18, tall: 1.25, shape: 'oval', look: 'blur', amount: 0.8 }
+/** Añade un efecto, una capa de ajuste o una zona tapada en `time`. */
+export const addEffect = (project, type, time, values = type === 'zone' ? ZONE : {}) => {
   const effect = { id: newId(), type, at: round(time), duration: 3, ...values }
   return [{ ...project, effects: [...project.effects, effect] }, effect.id]
 }
@@ -647,6 +652,8 @@ export function placeWords(project, wordsOf) {
     .sort((a, b) => a.in - b.in)
 }
 
+/** Añade subtítulos de palabras sueltas sin quitar los que hay. */
+export const addCaptions = (project, words) => ({ ...project, captions: [...project.captions, ...buildCaptions(project, words).captions] })
 export const captionText = (item) => item.words.map((w) => w.w).join(' ')
 export const styleCaptions = (project, values) => ({ ...project, captionStyle: { ...project.captionStyle, ...values } })
 export const clearCaptions = (project) => ({ ...project, captions: [] })

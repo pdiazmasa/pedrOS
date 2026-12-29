@@ -1,5 +1,6 @@
 /** Efectos sobre la imagen ya montada. Un solo programa en la gráfica; cada efecto es un caso. */
 import { cssFilter, FILTERS, lookOf, tint } from './look'
+import { resolve } from './keys'
 import { applyLut } from './lut'
 
 export const EFFECTS = [
@@ -7,7 +8,7 @@ export const EFFECTS = [
   { id: 'grain', label: 'Grano' }, { id: 'old', label: 'Película antigua' }, { id: 'vignette', label: 'Viñeta' }, { id: 'glow', label: 'Resplandor' }, { id: 'blur', label: 'Desenfoque' }, { id: 'rush', label: 'Velocidad' },
   { id: 'pixel', label: 'Píxeles' }, { id: 'mirror', label: 'Espejo' }, { id: 'kaleido', label: 'Caleidoscopio' }, { id: 'flash', label: 'Destellos' }, { id: 'bars', label: 'Barras de cine' },
 ]
-export const effectLabel = ({ type, filter }) => (type === 'adjust' ? 'Ajuste' : type === 'filter' ? FILTERS.find((f) => f.id === filter?.id)?.label ?? 'Filtro' : EFFECTS.find((e) => e.id === type)?.label ?? 'Efecto')
+export const effectLabel = ({ type, filter }) => (type === 'adjust' ? 'Ajuste' : type === 'zone' ? 'Zona tapada' : type === 'filter' ? FILTERS.find((f) => f.id === filter?.id)?.label ?? 'Filtro' : EFFECTS.find((e) => e.id === type)?.label ?? 'Efecto')
 
 const SHADER = `#version 300 es
 precision highp float; in vec2 p; out vec4 o; uniform sampler2D image; uniform int kind; uniform float k, t; uniform vec2 size;
@@ -71,7 +72,7 @@ function ready() {
 }
 /** Para exportar: mejor avisar que sacar el vídeo sin sus efectos. */
 export function requireEffects(project) {
-  if ((project.effects.some((e) => e.type !== 'adjust' && e.type !== 'filter') || project.clips.some((c) => ['glitch', 'pixel', 'colors'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
+  if ((project.effects.some((e) => !['adjust', 'filter', 'zone'].includes(e.type)) || project.clips.some((c) => ['glitch', 'pixel', 'colors'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
 }
 
 /** Pasa por el efecto lo que hay dibujado en `ctx`. */
@@ -94,8 +95,40 @@ export function drawEffect(ctx, W, H, type, amount, time) {
   ctx.restore()
 }
 
+const tiny = new OffscreenCanvas(1, 1).getContext('2d')
+/** Desenfoca, pixela o cubre un trozo de la imagen (zone.js). Se reduce de verdad: no se puede recuperar lo de debajo. */
+function drawZone(ctx, W, H, { x, y, size, tall = 1, angle = 0, shape, look, amount = 0.7, fill = '#000000' }) {
+  const [w, h] = [size * W, size * W * tall]
+  const [cx, cy] = [x * W, y * H]
+  const turn = (angle * Math.PI) / 180
+  // Caja recta que contiene la zona girada, con margen para que el borde no se aclare.
+  const bw = Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn)) + 4
+  const bh = Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn)) + 4
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate(turn)
+  ctx.beginPath()
+  if (shape === 'box') ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(w, h) * 0.06)
+  else ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
+  ctx.clip()
+  ctx.rotate(-turn)
+  if (look === 'solid') { ctx.fillStyle = fill; ctx.fillRect(-bw / 2, -bh / 2, bw, bh) } else {
+    const cells = Math.max(3, Math.round(22 - amount * 18))
+    const [tw, th] = [cells, Math.max(2, Math.round((cells * bh) / bw))]
+    tiny.canvas.width = tw
+    tiny.canvas.height = th
+    tiny.imageSmoothingQuality = 'high'
+    tiny.drawImage(ctx.canvas, cx - bw / 2, cy - bh / 2, bw, bh, 0, 0, tw, th)
+    ctx.imageSmoothingEnabled = look !== 'pixel'
+    if (look !== 'pixel') { ctx.imageSmoothingQuality = 'high'; ctx.filter = `blur(${bw / tw / 2}px)`; ctx.drawImage(tiny.canvas, -bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1); ctx.filter = 'none' }
+    else ctx.drawImage(tiny.canvas, -bw / 2, -bh / 2, bw, bh)
+  }
+  ctx.restore()
+}
+
 /** Un efecto o una capa de ajuste, `time` segundos después de empezar. */
 export function drawLayer(ctx, W, H, item, time) {
+  if (item.type === 'zone') { drawZone(ctx, W, H, resolve(item, time)); return }
   const amount = item.amount ?? 1
   if (item.type !== 'adjust' && item.type !== 'filter') { drawEffect(ctx, W, H, item.type, amount, time * (item.speed ?? 1)); return }
   const look = lookOf(item)

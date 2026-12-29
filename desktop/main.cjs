@@ -9,7 +9,7 @@ const path = require('node:path')
 const os = require('node:os')
 const crypto = require('node:crypto')
 const net = require('node:net')
-const { spawn } = require('node:child_process')
+const { fork, spawn } = require('node:child_process')
 
 // Los datos siguen donde estaban cuando el programa se llamaba Editator: ahí están los proxies y los permisos.
 if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'Editator'))
@@ -211,6 +211,33 @@ async function transcribe(samples, language) {
   }
 }
 
+/* ── Texto a voz, en este ordenador (hablar.cjs) ── */
+const VOICE = {
+  url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2',
+  sha256: '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427',
+  size: 128774318,
+}
+let speaking = null
+/** Lee `parts` y deja el sonido en `out`. Devuelve cuándo empieza y acaba cada una. */
+function speak(parts, { voice, speed, language }, out) {
+  if (speaking) throw new Error('Ya se está leyendo un texto.')
+  return new Promise((resolve, reject) => {
+    const child = fork(path.join(__dirname, 'hablar.cjs'), { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    speaking = child
+    let log = ''
+    child.stderr.on('data', (chunk) => { log = (log + chunk).slice(-2000) })
+    let answer = null
+    child.on('message', (message) => { if (message.stage) window?.webContents.send('editator:speaking', message); else answer = message })
+    child.on('error', (error) => { answer = { error: error.message } })
+    child.on('close', () => {
+      speaking = null
+      if (answer?.done) resolve(answer.marks)
+      else { console.error('Voz:', answer?.error, log); reject(new Error(answer?.error ?? 'No se ha podido leer el texto.')) }
+    })
+    child.send({ model: VOICE, folder: path.join(app.getPath('userData'), 'modelos', 'voz-3'), parts, voice, speed, language, out, threads: Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2))) })
+  })
+}
+
 /* ── Claude: el complemento (claude/server/index.js) habla con el editor por un canal local de Windows ── */
 const connectionFile = () => path.join(app.getPath('userData'), 'conexion.json')
 const questions = new Map() // peticiones que está atendiendo el editor
@@ -279,6 +306,19 @@ const actions = {
   async transcribe(_, samples, language) {
     if (!(samples instanceof Int16Array) || !samples.length) throw new Error('No hay sonido.')
     return transcribe(samples, language)
+  },
+  /** Lee un texto y lo guarda en la carpeta del proyecto. Sin carpeta, solo devuelve el sonido. */
+  async speak(_, folder, name, parts, { voice, speed, language } = {}) {
+    if (!Array.isArray(parts) || !parts.length || parts.length > 400 || parts.some((p) => typeof p?.text !== 'string' || !p.text || p.text.length > 5000 || !(p.gap >= 0 && p.gap < 10))) throw new Error('Texto no válido.')
+    if (!Number.isInteger(voice) || voice < 0 || voice > 9 || !(speed >= 0.5 && speed <= 2) || !/^[a-z]{2}$/.test(language)) throw new Error('Voz no válida.')
+    const root = folder && await check(folder)
+    const temporary = await fsp.mkdtemp(path.join(os.tmpdir(), 'editator-voz-'))
+    try {
+      const out = path.join(temporary, 'voz.wav')
+      const marks = await speak(parts.map(({ text, gap }) => ({ text, gap })), { voice, speed, language }, out)
+      const data = await fsp.readFile(out)
+      return root ? { file: await actions.saveFile(null, root, `${cleanName(name)}.wav`, new Uint8Array(data)), marks } : { data: new Uint8Array(data), marks }
+    } finally { await fsp.rm(temporary, { recursive: true, force: true }).catch(() => {}) }
   },
   async stopTranscribing() { listening?.control.abort(); listening?.child?.kill() },
   /* Proxies */
