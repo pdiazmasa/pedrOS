@@ -9,11 +9,11 @@ import { Actions, Cell, Color, Group, Key, Num, Prop, Row, Slider, Toggle } from
 import { FontPicker } from './TextPanel'
 import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
-import { BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
+import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
 import { normalizeGain } from './sound'
 import SpeedPanel from './SpeedPanel'
-import TextPanel from './TextPanel'
+import TextPanel, { StickerPanel } from './TextPanel'
 import Sample from './Sample'
 import { LEVELS, useSteadyState } from './steady'
 import { useProp } from './useProp'
@@ -26,6 +26,7 @@ const TABS = {
   nest: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['color', 'Ajuste']],
   audio: [['sound', 'Básico'], ['speed', 'Velocidad']],
   text: [['image', 'Texto'], ['motion', 'Animación']],
+  sticker: [['image', 'Pegatina'], ['motion', 'Animación']],
 }
 const GREEN = '#00b140'
 
@@ -265,7 +266,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
   const context = { project, item, id: item.id, clock, edit, endGroup, onSeek }
   const media = project.media[item.media]
   const over = list === 'overlays'
-  const tabs = TABS[list === 'texts' ? 'text' : list === 'audio' ? 'audio' : media.kind].filter(([id]) => !item.hold || media.kind === 'image' || (id !== 'sound' && id !== 'speed'))
+  const tabs = TABS[list === 'texts' ? (isSticker(item) ? 'sticker' : 'text') : list === 'audio' ? 'audio' : media.kind].filter(([id]) => !item.hold || media.kind === 'image' || (id !== 'sound' && id !== 'speed'))
   const section = tabs.some(([id]) => id === wanted) ? wanted : tabs[0][0]
   const type = item.transition?.type ?? 'none'
   const moving = media?.kind === 'video' && !item.hold
@@ -290,7 +291,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null) }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
-      {section === 'image' && list === 'texts' && <><TextPanel item={item} set={set} context={context} endGroup={endGroup} /><Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
+      {section === 'image' && list === 'texts' && <>{isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
 
       {nested && section === 'image' && (
         <div className="flex gap-2">

@@ -17,7 +17,7 @@ const GAP = 3
 const HEIGHT = { captions: 24, texts: 28, effects: 26, overlays: 46, clips: 70, audio: 44 }
 const EMPTY = 22 // pista libre
 const ICONS = { captions: Captions, texts: Type, effects: Sparkles, overlays: Layers, clips: Film, audio: AudioLines }
-const LABELS = { captions: 'Subtítulos', texts: 'Texto', effects: 'Efectos y filtros', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
+const LABELS = { captions: 'Subtítulos', texts: 'Texto y pegatinas', effects: 'Ajustes y efectos', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
 
 function Playhead({ clock, px }) {
   const time = useTime(clock)

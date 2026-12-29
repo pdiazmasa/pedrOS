@@ -6,7 +6,7 @@ import { phrases, progress, study } from './catalog'
 import { LOOPS } from './animate'
 import { autoColor, findScenes, followPeople } from './assist'
 import { loadCutout } from './cutout'
-import { disk } from './disk'
+import { disk, isMade } from './disk'
 import { EFFECTS } from './effects'
 import { LEVELS } from './steady'
 import { viewNow } from './view'
@@ -16,9 +16,10 @@ import { full, importFiles, notesOf, PEAKS, picture, preview, statusOf, waveform
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
-  BLENDS, FORMATS, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, frameSize, freeze, importMedia, layout, layoutOverlays, lengthOf, moveClip, placeCaptions, placeOf, placeWords, putTransition, remove, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
+  BLENDS, FORMATS, TIMED, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
 } from './model'
-import { gather, isNest, nest, unnest } from './nest'
+import { gather, isNest, nest, ownNest, unnest } from './nest'
+import { cleanTalk, dropParts, placePairs, sortClips, sortFiles, toTheBeat } from './tasks'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
 import { drawFrame } from './render'
@@ -41,7 +42,7 @@ export function serve(next) {
         if (!Object.hasOwn(handlers, name)) throw new Error('No hay ningún proyecto abierto. Usa ver_montaje para ver la lista y abrir_proyecto.')
         await disk.answer(id, await handlers[name](args))
       } catch (e) {
-        await disk.answer(id, null, e.message || 'Ha fallado.')
+        await disk.answer(id, null, e.message?.replace(/Error invoking remote method '[^']*': (Error: )?/, '') || 'Ha fallado.')
       }
     })
   }
@@ -52,8 +53,14 @@ export function serve(next) {
 const r2 = (n) => Math.round(n * 100) / 100
 
 const GUIDE = `Tiempos en segundos. Todo va por tiempo: «at» es dónde empieza en el montaje. in/out: trozo del archivo original. fin: dónde acaba.
-Pistas, de abajo arriba: clips (vídeo base; puede haber huecos, que se ven negros), capas (vídeo o imagen encima, con «track»), textos y subtítulos. El audio va aparte.
+Tipos de elementos, de abajo arriba: vídeo (clips, la pista base, puede haber huecos, que se ven negros; y capas, vídeo o imagen encima, con «track»), ajuste (filtros y capas de ajuste: cambian el color de todo lo que tienen debajo), efecto, texto, pegatina y subtítulos. El audio va aparte. Un subproyecto es un montaje entero metido en un solo elemento.
 Si un clip cae sobre otro, los siguientes se corren; en las demás pistas, lo que choca pasa a la pista siguiente.
+Los archivos con «exportado» son vídeos terminados que se sacaron de aquí, no material grabado.
+Trabajos habituales:
+- Vídeos y audios grabados aparte: {op:"sincronizar"} los casa escuchándolos y {op:"poner_parejas"} pone cada vídeo con su audio bueno en un subproyecto, sin el sonido de la cámara. Cuenta los que no hayan encajado. Desde ahí, transcribe los audios buenos, no los vídeos.
+- Quitar pausas, muletillas y repeticiones: transcribe y usa {op:"limpiar_habla"}. Después lee lo que queda con {op:"leer_habla"} y quita con {op:"quitar_tramos"} lo que se repita con otras palabras o no aporte: quédate con la toma mejor dicha, casi siempre la última. Corta en frases enteras.
+- Con guion: {op:"leer_guion"} lee el Word de la carpeta. Sigue su orden aunque se grabara en otro.
+- Con la forma de otro vídeo suyo: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
 1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acabe «analizando».
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
@@ -84,8 +91,21 @@ Operaciones para «editar» (en orden):
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity o volume. Sin puntos, los quita.
 - {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Va sola, sin otras operaciones. Explicación completa: ver_montaje la da en «guia_animacion».
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
+Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», vuelve a mirar ver_montaje):
+- {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id, palabras?:true}  - {op:"estilo", archivo}
+- {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
+- {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
+- {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…).
+- {op:"poner_parejas", videos?:[ids], orden?:"fecha"|"nombre"|"dado", tiempo?}  Cada vídeo con su audio, en un subproyecto que dura lo mismo que el vídeo. Si el vídeo ya estaba en el montaje, se cambia ahí mismo con sus cortes.
+- {op:"ordenar", por:"fecha"|"nombre"}  Pone los clips por orden de grabación, seguidos.
+- {op:"limpiar_habla", ids?, silencio?:0.5, muletillas?:true, repeticiones?:true, mas?:["en plan"], acercar?:1.08}  Quita las pausas más largas que «silencio» (menos al principio y al final), muletillas y palabras o frases dichas dos veces seguidas. «mas»: otras muletillas que quitar siempre. «acercar»: zoom en un trozo de cada dos, para disimular los saltos. Mira «resultado».
+- {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
+- {op:"montar_ritmo", musica:idDelAudio, archivos:[ids o {archivo, tramos:[[inicio, fin]]}], cada?:2, desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Con capa:true van por encima, como recursos.
+- {op:"transiciones", tipo, duracion?, ids?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
+- {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}   - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
+- {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?}
 - {op:"subproyecto", ids:[…], nombre?}  Mete esos elementos en un subproyecto: un solo elemento que se puede mover, animar, acelerar y recortar entero.   - {op:"deshacer_subproyecto", id}  Los deja sueltos otra vez.
 - {op:"borrar", id}  Deja el hueco.   - {op:"cerrar_huecos"}  Junta los clips.
 - {op:"cortar", tiempo, id?}  Sin id corta el clip que hay ahí.
@@ -107,7 +127,7 @@ En vídeo vertical deja libre el 15 % de arriba y el 20 % de abajo, que las rede
 export function describe(project, name, files) {
   const title = (item) => project.media[item.media]?.name
   const rest = ({ id, media, ...values }) => ({ id, archivo: title({ media }), ...values })  
-  const known = new Map(files.map((f) => [f.id, { id: f.id, nombre: f.file.name, tipo: f.kind }]))
+  const known = new Map(files.map((f) => [f.id, { id: f.id, nombre: f.file.name, tipo: f.kind, ...(isMade(f.file) && { exportado: true }) }]))
   for (const [id, m] of Object.entries(project.media)) if (m.kind !== 'nest') known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
   return {
     proyecto: { nombre: name, formato: project.format, fps: project.fps ?? 30, duracion: r2(durationOf(project)) },
@@ -117,6 +137,7 @@ export function describe(project, name, files) {
     textos: project.texts,
     efectos: project.effects,
     marcadores: project.markers,
+    ...(Object.values(project.tracks ?? {}).some((t) => t && Object.values(t).some(Boolean)) && { pistas: project.tracks }),
     subtitulos: project.captions.length ? { ...project.captionStyle, items: project.captions.map((c) => ({ id: c.id, at: r2(c.at), fin: r2(c.at + c.duration), texto: captionText(c) })) } : null,
     archivos: [...known.values()],
   }
@@ -206,11 +227,13 @@ export async function annotate(state) {
   const archivos = await Promise.all(state.archivos.map(async (a) => {
     const notes = await notesOf(a.id)
     if (!notes) return a
-    const { duration, width, height, best, shake, light, cuts, words } = notes
+    const { duration, width, height, best, shake, light, cuts, words, mics, when: shot } = notes
     return {
       ...a, ...(duration && { duracion: duration, tamano: `${width}×${height}` }),
       ...(best && { mejores_tramos: best, temblor: shake, luz: light, ...(cuts.length && { cambios_de_plano: cuts }) }),
       ...(words && { se_dice: phrases(words) }),
+      ...(shot && { grabado: new Date(shot).toISOString().slice(0, 19) }),
+      ...(mics && { su_audio: mics.map((m) => ({ archivo: m.audio, desfase: m.offset, cubre: [m.from, m.to] })) }),
     }
   }))
   const working = progress()
@@ -233,7 +256,6 @@ export async function health(project) {
 }
 
 /** Operaciones que miran archivos y no tocan el montaje. */
-export const isAnimation = (o) => o?.op === 'animacion' || o?.op === 'leer_animacion'
 /** Comprueba una petición de animación y devuelve lo que hace falta para dibujarla. */
 export function animationOf(project, o) {
   if (typeof o.codigo !== 'string' || !o.codigo.includes('dibujar') || o.codigo.length > 120000) throw new Error('falta «codigo», con la función dibujar(ctx, t)')
@@ -416,6 +438,69 @@ const OPS = {
     return update(project, id, { color: await autoColor(project, id) })
   },
   cerrar_huecos: (project) => closeGaps(project),
+  async poner_parejas(project, { videos, orden = 'fecha', tiempo }, files) {
+    const known = files.filter((f) => f.kind === 'video')
+    const wanted = videos ?? (await Promise.all(known.map(async (f) => ((await notesOf(f.id))?.mics?.length ? f.id : null)))).filter(Boolean)
+    if (!wanted.length) throw new Error('no hay parejas; usa antes «sincronizar»')
+    const chosen = wanted.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
+    const sorted = orden === 'dado' ? chosen : await sortFiles(chosen, orden === 'nombre' ? 'nombre' : 'fecha')
+    return placePairs(project, sorted.map((f) => f.id), (p, id) => bring(p, id, files), { time: tiempo === undefined ? undefined : when(tiempo) })
+  },
+  async ordenar(project, { por = 'fecha' }, files) { return sortClips(project, por === 'nombre' ? 'nombre' : 'fecha', files) },
+  async limpiar_habla(project, { ids, silencio = 0.5, muletillas = true, repeticiones = true, mas = [], acercar }, files, say) {
+    const wanted = ids ?? layout(project).map((p) => p.clip.id)
+    for (const id of wanted) need(project, id)
+    if (!number(0.15, 10)(silencio)) throw new Error('«silencio» va de 0.15 a 10 segundos')
+    if (!Array.isArray(mas)) throw new Error('«mas» es una lista de palabras o frases')
+    const [next, report] = await cleanTalk(project, wanted, { silencio, muletillas, repeticiones, mas: mas.map(String), acercar: number(1, 1.5)(acercar) ? acercar : undefined })
+    say(report)
+    return next
+  },
+  quitar_tramos(project, { id, tramos }) {
+    need(project, id)
+    if (!Array.isArray(tramos) || !tramos.length || tramos.some((t) => !Array.isArray(t) || !time(t[0]) || !time(t[1]) || t[1] <= t[0])) throw new Error('«tramos» es [[inicio, fin], …] en segundos del original')
+    return dropParts(project, id, tramos)
+  },
+  async montar_ritmo(project, { musica, archivos, cada = 2, desde, hasta, capa = false, sonido = false, orden = 'dado' }, files, say) {
+    need(project, musica, 'audio')
+    if (!Array.isArray(archivos) || !archivos.length) throw new Error('falta «archivos»: [id, …] o [{ archivo, tramos: [[inicio, fin]] }, …]')
+    const asked = archivos.map((a) => (typeof a === 'string' ? { archivo: a } : a))
+    const rank = orden === 'dado' ? null : (await sortFiles(asked.map((a) => files.find((f) => f.id === a.archivo)).filter(Boolean), orden)).map((f) => f.id)
+    if (rank) asked.sort((a, b) => rank.indexOf(a.archivo) - rank.indexOf(b.archivo))
+    const takes = []
+    for (const { archivo, tramos } of asked) {
+      const item = await bring(project, archivo, files)
+      if (item.kind !== 'video') throw new Error(`«${item.name}» no es un vídeo`)
+      takes.push({ item, parts: tramos ?? (await notesOf(archivo))?.best ?? [[0, item.duration]] })
+    }
+    const [next, report] = await toTheBeat(project, musica, takes, { every: Math.max(1, Math.min(32, Math.round(cada))), from: desde, to: hasta, over: Boolean(capa), sound: Boolean(sonido) })
+    say(report)
+    return next
+  },
+  async cambiar_archivo(project, { id, archivo }, files) {
+    const { item } = need(project, id)
+    const file = await bring(project, archivo, files)
+    if (file.kind !== project.media[item.media]?.kind) throw new Error('tiene que ser del mismo tipo')
+    return swapMedia(project, id, file)
+  },
+  agrupar(project, { ids }) { for (const id of ids ?? []) need(project, id); if (!(ids?.length > 1)) throw new Error('hacen falta al menos dos «ids»'); return setGroup(project, ids, true) },
+  desagrupar(project, { ids }) { for (const id of ids ?? []) need(project, id); return setGroup(project, ids ?? [], false) },
+  duplicar(project, { id }) { need(project, id); const [next, copy] = duplicate(project, id); return ownNest(next, copy) },
+  copiar_aspecto(project, { de, a }) { const source = need(project, de); for (const id of a ?? []) need(project, id); return pasteLook(project, source, a ?? []) },
+  pegatina(project, { emoji, valores = {} }) {
+    if (typeof emoji !== 'string' || !emoji || emoji.length > 20) throw new Error('falta «emoji»')
+    const [next, id] = addText(project, when(valores.at, 0), { text: emoji, size: 0.25, color: '#ffffff', sticker: true })
+    return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
+  },
+  pista(project, { lista, numero = 0, oculta, muda, bloqueada }) {
+    if (!['clips', ...TIMED].includes(lista)) throw new Error(`«lista» es una de: clips, ${TIMED.join(', ')}`)
+    const values = Object.fromEntries(Object.entries({ hidden: oculta, muted: muda, locked: bloqueada }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v || undefined]))
+    return setTrack(project, lista, lista === 'clips' ? undefined : numero, values)
+  },
+  transiciones(project, { tipo, duracion = 0.5, ids }) {
+    if (tipo && !TRANSITIONS.slice(1).some((t) => t.id === tipo)) throw new Error('«tipo» no válido')
+    return layout(project).filter((p, i, all) => joined(all, i) && (!ids || ids.includes(p.clip.id))).reduce((next, { clip }) => settle(putTransition(next, clip.id, tipo ? { type: tipo, duration: Math.min(5, Math.max(0.1, duracion)) } : null), next), project)
+  },
   subproyecto(project, { ids, nombre }) {
     if (!Array.isArray(ids) || !ids.length) throw new Error('falta «ids»')
     for (const id of ids) need(project, id)
@@ -480,13 +565,14 @@ export async function placeAnimation(project, item, { tiempo, capa, transparente
   return settle(addMedia(next, [item], { time: when(tiempo, 0), over, main: !over }), project)
 }
 
-export async function operate(project, operations, files) {
+/** `say(datos)`: lo que una operación quiera contar además del montaje. */
+export async function operate(project, operations, files, say = () => {}) {
   if (!Array.isArray(operations) || !operations.length) throw new Error('Faltan las operaciones.')
   let next = project
   for (const [i, operation] of operations.entries()) {
     try {
       if (!Object.hasOwn(OPS, operation?.op)) throw new Error(`no existe; valen: ${Object.keys(OPS).join(', ')}`)
-      next = settle(await OPS[operation.op](next, operation, files), next)
+      next = settle(await OPS[operation.op](next, operation, files, say), next)
     } catch (e) {
       throw new Error(`Operación ${i + 1} (${operation?.op}): ${e.message}. No se ha cambiado nada.`)
     }

@@ -77,6 +77,12 @@ with sync_playwright() as p:
     cdp.send('DOM.setFileInputFiles', {'files': [outside], 'objectId': cdp.send('Runtime.evaluate', {'expression': "document.querySelector('#soltar')"})['result']['objectId']})
     print('soltar', page.evaluate("async () => { const [f] = await editator.dropped([...document.querySelector('#soltar').files]); return [f.name, f.kind, (await editator.read(f.path, 0, 4)).length] }"))
     assert page.evaluate("async () => (await editator.dropped([new File(['x'], 'C:/Windows/win.ini')])).length") == 0
+    # Lo que usa Pedrito: el guion y las carpetas con permiso.
+    zipfile.ZipFile(os.path.join(folder, 'Guion.docx'), 'w').writestr('word/document.xml', '<w:document/>')
+    print('guion', page.evaluate('f => editator.docs(f)', folder), '| carpetas', page.evaluate('editator.browse(null)')['carpetas'])
+    assert [d['name'] for d in page.evaluate('f => editator.docs(f)', folder)] == ['Guion.docx'] and folder in page.evaluate('editator.browse(null)')['carpetas']
+    seen = page.evaluate('f => editator.browse(f)', folder)['archivos']
+    assert page.evaluate('f => editator.open([f])', next(a['ruta'] for a in seen if a['tipo'] == 'audio'))[0]['kind'] == 'audio'
     print('chat', page.evaluate('editator.chatState()'), '| drive', page.evaluate('editator.driveFolder()'))
     # El botón «Instalar» del chat tiene que abrir de verdad el instalador de Claude Code.
     if not page.evaluate('editator.chatState()')['installed']:

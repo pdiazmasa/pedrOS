@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 
 const COLORS = ['#d97757', '#5eb0ff', '#7ee2a8', '#ffd60a', '#c792ea']
-const colorOf = (name) => COLORS[name === 'Claude' ? 0 : 1 + ([...name].reduce((n, c) => n + c.charCodeAt(0), 0) % (COLORS.length - 1))]
+const colorOf = (name) => COLORS[name === 'Pedrito' ? 0 : 1 + ([...name].reduce((n, c) => n + c.charCodeAt(0), 0) % (COLORS.length - 1))]
 
-/** Los punteros de Claude y sus agentes: pasan por lo que acaban de cambiar. `spotOf(id)`: { x, y } de un elemento, o null. */
+/** Los punteros de Pedrito y sus agentes: pasan por lo que acaban de cambiar. `spotOf(id)`: { x, y } de un elemento, o null. */
 export default function Pointers({ visit, spotOf }) {
   const [pointers, setPointers] = useState({}) // nombre → { x, y, text }
   useEffect(() => {

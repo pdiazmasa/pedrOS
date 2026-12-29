@@ -15,7 +15,7 @@ import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
+  addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
@@ -33,6 +33,8 @@ import Timeline from './Timeline'
 import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
+import { gallery, takeSound } from './gallery'
+import { placePairs, sync } from './tasks'
 import { makeSound, SOUNDS } from './sfx'
 import { canRecord, record, saveSound } from './voice'
 import { toXml } from './xml'
@@ -248,7 +250,7 @@ export default function Editor() {
   }, [edit])
   const still = useCallback(() => edit((p) => freeze(p, player.current.time)), [edit])
 
-  // Franja marcada (I y O), para pedirle algo a Claude o exportar solo ese trozo.
+  // Franja marcada (I y O), para pedirle algo a Pedrito o exportar solo ese trozo.
   const [range, setRange] = useState(null)
   const markRange = useCallback((edge) => setRange((now) => {
     const time = clock.get()
@@ -354,9 +356,9 @@ export default function Editor() {
   const [common, setCommon] = useState([]) // archivos para todos los proyectos
   useEffect(() => { commonFiles().then(setCommon) }, [])
   const available = useMemo(() => [...new Map([...common.filter((f) => !f.file.missing), ...others, ...files].map((f) => [f.id, f])).values()], [common, files, others])
-  const { said, visit } = useRemote({ id, project, name, files: available, folder, edit, maker })
+  const { said, visit } = useRemote({ id, project, name, files: available, folder, edit, maker, tools: { root, editRoot, undo, redo, rename } })
 
-  // Chat con Claude
+  // Chat con Pedrito
   const [chatting, setChatting] = useState(false)
   const chat = useChat(id, () => [
     `Proyecto «${name}», cabezal en ${clock.get().toFixed(2)} s.`,
@@ -609,13 +611,20 @@ export default function Editor() {
   const saveName = () => { if (name.trim()) renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.')) }
   useEffect(() => { paster.current = { files: (data) => dropFiles(data, {}), text: (text) => { const [next, key] = addText(project, clock.get(), { text }); edit(() => next); setSelected([key]) } } })
   const newText = (style) => { const [next, textId] = addText(project, clock.get(), TEXT_STYLES.find((t) => t.id === style)?.values); edit(() => next); setSelected([textId]) }
-  const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, size: 0.25, color: '#ffffff' }); edit(() => next); setSelected([textId]) }
+  const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, ...STICKER }); edit(() => next); setSelected([textId]) }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
   const newFilter = (id) => { const [next, filterId] = addEffect(project, 'filter', clock.get(), { filter: { id, amount: 1 } }); edit(() => next); setSelected([filterId]) }
   /** Un efecto de sonido de los del programa. La primera vez se guarda en la carpeta del proyecto. */
   async function newSound(id, time = clock.get()) {
     setError('')
     try {
+      if (id.includes('/')) { // de la galería
+        setBusy(true)
+        const item = Object.values(await gallery()).flat().find((s) => s.f === id)
+        const items = await importFiles([{ file: await takeSound(item, folder) }])
+        edit((p) => addMedia(p, items, { time }))
+        return
+      }
       const file = `Efecto - ${SOUNDS.find((s) => s.id === id).label}`
       const known = Object.entries(project.media).find(([, m]) => m.name === `${file}.wav`)
       const items = known ? [{ id: known[0], ...known[1] }] : await importFiles([{ file: await saveSound(await makeSound(id), folder, file) }])
@@ -623,6 +632,8 @@ export default function Editor() {
     } catch (e) {
       console.error('Efecto de sonido:', e)
       setError(e.message || 'No se ha podido añadir el sonido.')
+    } finally {
+      setBusy(false)
     }
   }
   /** Algo de un panel, soltado en la línea de tiempo. */
@@ -631,7 +642,7 @@ export default function Editor() {
     if (kind === 'transition') { edit((p) => setTransition(p, id, time, joint)); setSelected([joint]); setSection('image'); return }
     const [next, key] = kind === 'filter' ? addEffect(project, 'filter', time, { filter: { id, amount: 1 } })
       : kind === 'effect' ? addEffect(project, id, time)
-        : addText(project, time, kind === 'sticker' ? { text: id, size: 0.25, color: '#ffffff' } : TEXT_STYLES.find((t) => t.id === id)?.values)
+        : addText(project, time, kind === 'sticker' ? { text: id, ...STICKER } : TEXT_STYLES.find((t) => t.id === id)?.values)
     edit(() => next)
     setSelected([key])
   }
@@ -655,10 +666,32 @@ export default function Editor() {
       ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
       ...(list === 'clips' ? [{ label: 'Poner encima', icon: Layers, onClick: () => edit((p) => toOverlay(p, key)) }] : list === 'overlays' ? [{ label: 'Pasar al montaje', icon: Layers, onClick: () => edit((p) => toClip(p, key)) }] : []),
       ...(kind === 'nest' && selected.length < 2 ? [] : [{ label: 'Crear subproyecto', icon: Boxes, hint: 'Alt+G', onClick: wrap }]),
+      ...(pairable ? [{ label: 'Sincronizar vídeo y audio', icon: AudioLines, disabled: busy, onClick: pairUp }] : []),
       ...(selected.length > 1 ? [{ label: 'Agrupar', icon: Group, hint: 'Ctrl+G', onClick: () => group(true) }] : []), ...(item.group ? [{ label: 'Desagrupar', icon: Ungroup, hint: 'Ctrl+Mayús+G', onClick: () => group(false) }] : []),
       null, ...strip, null, { label: 'Borrar', icon: Trash2, hint: 'Supr', onClick: erase },
     ]
   }
+
+  /** Casa los vídeos y los audios elegidos, escuchándolos, y deja cada pareja en un subproyecto. */
+  async function pairUp() {
+    const [videos, audios] = [chosen.filter((c) => c.list !== 'audio'), chosen.filter((c) => c.list === 'audio')].map((list) => [...new Set(list.map((c) => c.item.media))].map((key) => ({ id: key, kind: project.media[key].kind, name: project.media[key].name })))
+    setBusy(true)
+    setError('')
+    try {
+      const { parejas } = await sync(videos, audios, (text, p) => setPacking(`${text} · ${Math.round(p * 100)} %`))
+      if (!parejas.length) throw new Error('No he encontrado el mismo sonido en el vídeo y en el audio elegidos.')
+      const next = await placePairs(project, [...new Set(parejas.map((p) => p.video))], (p, key) => ({ id: key, ...p.media[key] }))
+      const used = new Set(parejas.map((p) => p.audio))
+      edit(() => removeAll(next, chosen.filter((c) => c.list === 'audio' && used.has(c.item.media)).map((c) => c.item.id)))
+    } catch (e) {
+      console.error('Sincronizar:', e)
+      setError(e.message)
+    } finally {
+      setPacking('')
+      setBusy(false)
+    }
+  }
+  const pairable = chosen.some((c) => c.list === 'audio') && chosen.some((c) => c.list !== 'audio' && project.media[c.item.media]?.kind === 'video' && !c.item.hold) && chosen.every((c) => c.list === 'audio' || project.media[c.item.media]?.kind === 'video')
 
   const panels = project && {
     media: {
@@ -667,6 +700,8 @@ export default function Editor() {
       bar: <MediaTabs tab={tab} onTab={setTab} />,
       body: (
         <MediaPanel
+          project={root}
+          onShelf={editRoot}
           files={[...new Map([...others, ...files].map((f) => [f.id, f])).values()]}
           common={common}
           onCommon={(item) => toggleCommon(item).then(setCommon).catch(() => setError('No se ha podido guardar en comunes.'))}
@@ -727,7 +762,7 @@ export default function Editor() {
       ),
     },
     settings: {
-      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: 'Texto', audio: 'Audio', effects: found?.item.type === 'filter' ? 'Filtro' : 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
+      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} onUnwrap={unwrap} /> : chosen.length ? (
@@ -785,7 +820,7 @@ export default function Editor() {
           {canRecord && <Icon icon={Mic} label={recording ? 'Parar la grabación' : 'Grabar voz en off'} active={Boolean(recording)} onClick={voice} className={recording ? 'animate-pulse !text-red-500' : ''} />}
           <Under clock={clock} places={places}>{(under) => <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />}</Under>
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
-            {said ? <span className="text-foreground">Claude: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
+            {said ? <span className="text-foreground">Pedrito: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
           </span>
           <Icon icon={Magnet} label="Imán" title="Pegarse a cortes y marcadores" active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />
@@ -820,7 +855,7 @@ export default function Editor() {
         <Saved unsaved={unsaved} pending={pending} />
         <Icon icon={Keyboard} label="Atajos" title="Atajos (?)" onClick={() => setHelp(true)} className="max-lg:hidden" />
         {fresh && <button type="button" onClick={() => window.newVersion()} className="h-7 rounded-full bg-[#30d158]/20 px-3 text-xs text-[#7ee2a8] hover:bg-[#30d158]/30">Actualizar Editeitor</button>}
-        {canChat && <button type="button" aria-pressed={chatting} onClick={openChat} className={`flex items-center gap-1.5 ${SECONDARY} ${chatting ? '!bg-[#d97757] !text-black' : ''}`}><Sparkles className="h-3.5 w-3.5" />Claude</button>}
+        {canChat && <button type="button" aria-pressed={chatting} onClick={openChat} className={`flex items-center gap-1.5 ${SECONDARY} ${chatting ? '!bg-[#d97757] !text-black' : ''}`}><Sparkles className="h-3.5 w-3.5" />Pedrito</button>}
         <Menu label="Sacar el proyecto" icon={PackageOpen} items={[
           { label: 'Guardar una copia del proyecto', icon: FileDown, disabled: !project, onClick: () => download(JSON.stringify(payload()), `${fileName()}.editator`, 'application/json') },
           ...(canChat ? [{ label: 'Guardar con todos sus archivos…', icon: FolderDown, disabled: !project, onClick: pack }] : []),

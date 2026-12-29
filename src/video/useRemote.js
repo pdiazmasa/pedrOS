@@ -1,68 +1,59 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ANIMATION_GUIDE, animationOf, annotate, describe, guide, health, isAnimation, isStudy, operate, placeAnimation, serve, sheet, startStudy } from './remote'
-import { renderAnimation, saveAnimation } from './animation'
-import { importFiles } from './library'
+import { ANIMATION_GUIDE, annotate, describe, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
+import { exportState, SOLO } from './agent'
 import { canTranscribe } from './speech'
 import { changedIds } from './model'
 import { loadProjects } from './store'
 
 /** Contesta a Claude mientras hay un proyecto abierto. Devuelve lo último que ha hecho, para enseñarlo. */
-export function useRemote({ id, project, name, files, folder, edit, maker }) {
+export function useRemote({ id, project, name, files, folder, edit, maker, tools }) {
   const navigate = useNavigate()
   const ready = Boolean(project)
   const live = useRef(null)
   const [said, setSaid] = useState('')
   const [visit, setVisit] = useState(null) // por dónde ha pasado Claude: { key, name, text, ids }
   const line = useRef(Promise.resolve())
+  const pending = useRef(null) // tarea larga: su estado o lo que ha dado
   const { start, job } = maker
-  useEffect(() => { live.current = { project, name, files, folder, job, edit } })
+  useEffect(() => { live.current = { ...tools, id, project, name, files, folder, job, edit } })
 
   useEffect(() => {
     if (!ready) return undefined
     const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
     async function apply({ resumen, operaciones, agente }) {
       if (operaciones?.length && operaciones.every(isStudy)) return startStudy(operaciones, live.current.files)
-      if (operaciones?.some(isAnimation)) return animate(operaciones, { resumen, agente })
+      if (operaciones?.some((o) => Object.hasOwn(SOLO, o?.op))) return alone(operaciones, { resumen, agente })
       const before = live.current.project
-      const next = await operate(before, operaciones, live.current.files)
+      const notes = []
+      const next = await operate(before, operaciones, live.current.files, (note) => notes.push(note))
       if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')
       // Al momento, sin esperar a que se pinte: puede llegar otra petición enseguida.
-      return done(before, live.current.edit(() => next), { resumen, agente })
+      return { ...(notes.length && { resultado: notes.length > 1 ? notes : notes[0] }), ...done(before, live.current.edit(() => next), { resumen, agente }) }
     }
     function done(before, after, { resumen, agente }) {
       live.current = { ...live.current, project: after }
       const text = String(resumen ?? '').slice(0, 120)
-      const name = String(agente ?? 'Claude').slice(0, 24)
+      const name = String(agente ?? 'Pedrito').slice(0, 24)
       setSaid(agente ? `${name}: ${text}` : text)
       setVisit({ key: performance.now(), name, text, ids: changedIds(before, after) })
       const { archivos, ...state } = describe(after, live.current.name, []) // eslint-disable-line no-unused-vars
       return state
     }
-    /** Dibuja una animación escrita por Claude y la mete en el montaje. */
-    async function animate(operations, about) {
+    /** Lo que va solo y puede tardar: a los 95 segundos se contesta que sigue en marcha, y el resultado sale en ver_montaje. */
+    async function alone(operations, about) {
       const [o] = operations
-      if (operations.length > 1) throw new Error('Las operaciones de animación van solas, de una en una.')
-      const { media } = live.current.project
-      if (o.op === 'leer_animacion') {
-        if (!media[o.archivo]?.code) throw new Error('Ese archivo no es una animación.')
-        return { codigo: media[o.archivo].code }
-      }
-      const wanted = animationOf(live.current.project, o)
-      const title = String(o.nombre || 'Animación')
-      const work = (async () => {
-        const made = await renderAnimation({ ...wanted, onProgress: (p) => setSaid(`Dibujando «${title}»: ${Math.round(p * 100)} %`) })
-        const [item] = await importFiles([{ file: await saveAnimation(made, live.current.folder, title) }])
-        const before = live.current.project
-        const next = await placeAnimation(before, { ...item, code: wanted.code }, o)
-        return { archivo: item.id, ...done(before, live.current.edit(() => next), { ...about, resumen: about.resumen || title }) }
-      })()
-      const slow = new Promise((resolve) => setTimeout(resolve, 95000, { en_marcha: true, nota: 'Sigue dibujándose. Mira ver_montaje dentro de un minuto; saldrá en «archivos» con «animacion».' }))
-      work.catch((e) => { console.warn('Animación:', e); setSaid('La animación ha fallado') })
-      return Promise.race([work, slow])
+      if (operations.length > 1) throw new Error(`«${operations.find((x) => Object.hasOwn(SOLO, x?.op)).op}» va sola, sin otras operaciones.`)
+      const work = SOLO[o.op](o, { live, say: setSaid, done: (before, after) => done(before, after, { ...about, resumen: about.resumen || o.op }) })
+      const slow = Symbol('lento')
+      const first = await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 95000, slow))])
+      if (first !== slow) return first
+      pending.current = { op: o.op, en_marcha: true }
+      work.then((resultado) => { pending.current = { op: o.op, resultado } }, (e) => { console.warn('Tarea:', e); pending.current = { op: o.op, error: e.message }; setSaid('No ha salido bien') })
+      return { en_marcha: true, nota: 'Sigue trabajando. Mira «tarea» en ver_montaje dentro de un minuto.' }
     }
     return serve({
-      ver_montaje: async () => ({ ...(await annotate(see())), equipo: await health(live.current.project), guia: guide(), guia_animacion: ANIMATION_GUIDE }),
+      ver_montaje: async () => ({ ...(await annotate(see())), ...(pending.current && { tarea: pending.current }), ...(exportState() && { exportando: exportState() }), equipo: await health(live.current.project), guia: guide(), guia_animacion: ANIMATION_GUIDE }),
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()
         if (!projects.some((p) => p.id === wanted)) throw new Error(`No existe. Proyectos: ${JSON.stringify(projects.map((p) => ({ id: p.id, nombre: p.name })))}`)

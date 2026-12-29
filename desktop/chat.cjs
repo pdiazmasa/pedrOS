@@ -1,5 +1,5 @@
 /**
- * Chat con Claude dentro de Editeitor. Lanza el Claude Code que tengas instalado, con tu propia cuenta,
+ * Pedrito, el chat de Editeitor. Lanza el Claude Code que tengas instalado, con tu propia cuenta,
  * y solo le da las herramientas de este editor: no puede tocar otros archivos ni ejecutar nada en el ordenador.
  */
 const { spawn } = require('node:child_process')
@@ -87,7 +87,7 @@ module.exports = ({ folder, server, tell }) => {
 
     /** Manda un mensaje. `session`: la conversación que sigue; sin ella, empieza otra. */
     send({ text, session, prompt, model }) {
-      if (child) throw new Error('Claude todavía está contestando.')
+      if (child) throw new Error('Pedrito todavía está contestando.')
       const file = find()
       if (!file) throw new Error('Falta Claude Code.')
       fs.mkdirSync(folder, { recursive: true })

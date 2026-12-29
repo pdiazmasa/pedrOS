@@ -1,3 +1,4 @@
+import { STICKERS } from './stickers'
 import { useEffect, useRef, useState } from 'react'
 import { AlignCenter, AlignLeft, AlignRight, Blend, Bold, ChevronDown, Italic, Star } from 'lucide-react'
 import { Color, Group, Prop, Slider, Toggle } from './controls'
@@ -60,6 +61,22 @@ export function StyleSample({ style, label }) {
     return () => { alive = false }
   }, [style, label])
   return <canvas ref={ref} width={160} height={90} className="block aspect-video w-full bg-[#48484a]" />
+}
+
+/** Ajustes de una pegatina: qué dibujo es y cómo está puesta. */
+export function StickerPanel({ item, set, context }) {
+  return (
+    <div className="space-y-3">
+      <Group title="Transformar">
+        <Prop context={context} prop="size" label="Tamaño" min={0.02} max={0.9} step={0.005} digits={1} />
+        <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
+        <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
+      </Group>
+      <Group title="Cambiar por">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))]">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} aria-pressed={s === item.text} onClick={() => set({ text: s })} className={`aspect-square rounded text-xl leading-none hover:bg-surface-elevated ${s === item.text ? 'bg-foreground/[.16]' : ''}`}>{s}</button>)}</div>
+      </Group>
+    </div>
+  )
 }
 
 /** Ajustes de un texto. */

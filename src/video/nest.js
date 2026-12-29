@@ -2,7 +2,7 @@
  * Subproyectos: un montaje dentro de otro. En `media` son { kind: 'nest', name, duration, width, height, fps, project },
  * y `project` es un proyecto normal pero sin `media`: todos comparten los archivos del de fuera.
  */
-import { clamp, compact, durationOf, find, frameSize, layout, layoutOverlays, lengthOf, LISTS, placeCaptions, removeAll, settle, slice } from './model'
+import { clamp, compact, durationOf, emptyProject, find, FORMATS, frameSize, layout, layoutOverlays, lengthOf, LISTS, placeCaptions, removeAll, settle, slice } from './model'
 
 const round = (n) => Math.round(n * 1000) / 1000
 const MIN = 0.2
@@ -96,6 +96,33 @@ export function nest(project, ids, name = nameOf(project)) {
   return [settle(next, left), key]
 }
 
+/**
+ * Un vídeo con el sonido grabado aparte: la imagen del vídeo, callada, y los audios en su sitio exacto.
+ * `mics`: [{ item (archivo), offset, from, to }] (ver match.js). Donde no llega ningún audio se deja el de la cámara.
+ * Devuelve [proyecto, id del subproyecto]; dura lo mismo que el vídeo.
+ */
+export function pairNest(project, video, mics) {
+  const { id, ...media } = video
+  const total = media.duration
+  const covered = mics.map((m) => [Math.max(0, m.from), Math.min(total, m.to)]).sort((a, b) => a[0] - b[0])
+  const holes = []
+  let at = 0
+  for (const [a, b] of covered) { if (a - at > 1) holes.push([at, a]); at = Math.max(at, b) }
+  if (total - at > 1) holes.push([at, total])
+  const cuts = [...new Set([0, total, ...holes.flat()])].sort((a, b) => a - b)
+  const clips = cuts.slice(1).map((end, i) => ({ id: newId(), media: id, at: round(cuts[i]), in: round(cuts[i]), out: round(end), volume: holes.some(([a]) => a === cuts[i]) ? 1 : 0, zoom: 1, x: 0, y: 0 }))
+  const audio = mics.map((m, i) => ({ id: newId(), media: m.item.id, at: round(Math.max(0, m.from)), track: i, in: round(Math.max(0, m.from) + m.offset), out: round(Math.min(total, m.to) + m.offset), volume: 1 }))
+  const shape = media.width / media.height
+  const format = Object.keys(FORMATS).reduce((best, f) => (Math.abs(Math.log(FORMATS[f][0] / FORMATS[f][1] / shape)) < Math.abs(Math.log(FORMATS[best][0] / FORMATS[best][1] / shape)) ? f : best))
+  const short = Math.min(2160, media.width, media.height)
+  const { media: none, ...blank } = emptyProject(format) // eslint-disable-line no-unused-vars
+  const key = `nest-${newId()}`
+  const files = Object.fromEntries([[id, media], ...mics.map(({ item: { id: a, ...m } }) => [a, m])])
+  const name = media.name.replace(/\.[^.]+$/, '')
+  const entry = { kind: 'nest', name, duration: total, fps: media.fps, ...frameSize(format, short), project: { ...blank, fps: clamp(Math.round(media.fps) || 30, 24, 60), short, clips, audio } }
+  return [{ ...project, fps: project.fps ?? entry.project.fps, media: { ...files, ...project.media, [key]: entry } }, key]
+}
+
 /** Saca lo que hay dentro de un subproyecto y lo deja en el montaje. Devuelve [proyecto, ids]. */
 export function unnest(project, id) {
   const { item } = find(project, id) ?? {}
@@ -127,5 +154,5 @@ export function ownNest(project, id) {
   if (!isNest(project, item)) return project
   const key = `nest-${newId()}`
   const swap = (i) => (i.id === id ? { ...i, media: key } : i)
-  return { ...project, media: { ...project.media, [key]: { ...project.media[item.media], name: nameOf(project) } }, clips: project.clips.map(swap), overlays: project.overlays.map(swap) }
+  return { ...project, media: { ...project.media, [key]: { ...project.media[item.media] } }, clips: project.clips.map(swap), overlays: project.overlays.map(swap) }
 }

@@ -1,13 +1,14 @@
 import { memo, useEffect, useMemo, useState } from 'react'
+import { Captions, SlidersHorizontal, Smile, Sparkles, Type, WandSparkles } from 'lucide-react'
 import { effectLabel } from './effects'
 import { keyTimes } from './keys'
 import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
-import { captionText, clamp, lengthOf, markersOf, speedOf, toggleMarker } from './model'
+import { captionText, clamp, isSticker, lengthOf, markersOf, speedOf, toggleMarker } from './model'
 import { offsetOf } from './speed'
 import { minutes } from './useTime'
 
 const NAME = 15 // tira con el nombre
-const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', effects: 'bg-[#6a3f8f]', filter: 'bg-[#2f6f63]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', nest: 'bg-[#5b4bb5]', audio: 'bg-[#1f4470]' }
+const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', sticker: 'bg-[#9b3566]', adjust: 'bg-[#565b66]', effects: 'bg-[#6a3f8f]', filter: 'bg-[#2f6f63]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', nest: 'bg-[#5b4bb5]', audio: 'bg-[#1f4470]' }
 
 /** Miniaturas del trozo que se ve. */
 const Strip = memo(function Strip({ media, info, from, width, px, speed, height, reverse, seen0, seen1 }) {
@@ -77,13 +78,15 @@ export function Marker({ x, top = 0, label, onSeek, onRemove }) {
 
 const speedLabel = (item) => (item.reverse ? '⏪ ' : '') + (item.curve ? 'Curva' : speedOf(item) !== 1 ? `${String(speedOf(item)).replace('.', ',')}×` : '')
 const Name = ({ text, extra }) => <span className="absolute inset-x-0 top-0 flex gap-2 truncate px-1.5" style={{ height: NAME, lineHeight: `${NAME}px` }}><span className="truncate">{text}</span>{extra && <span className="opacity-75">{extra}</span>}</span>
-const Words = ({ children }) => <span className="block truncate px-1.5">{children}</span>
+const Words = ({ icon, children }) => { const Shape = icon; return <span className="flex items-center gap-1 px-1.5"><Shape aria-hidden="true" className="h-3 w-3 shrink-0 opacity-75" /><span className="truncate">{children}</span></span> }
 
 /** Lo que pone dentro y cómo se llama cada tipo de elemento. */
 function describe(item, list, info) {
-  if (list === 'captions') return [`Subtítulo: ${captionText(item)}`, TINT.captions, captionText(item)]
-  if (list === 'texts') return [`Texto: ${item.text}`, TINT.texts, item.text || 'Texto']
-  if (list === 'effects') return [`${item.type === 'filter' ? 'Filtro' : 'Efecto'}: ${effectLabel(item)}`, item.type === 'filter' ? TINT.filter : TINT.effects, effectLabel(item)]
+  if (list === 'captions') return [`Subtítulo: ${captionText(item)}`, TINT.captions, captionText(item), Captions]
+  if (list === 'texts' && isSticker(item)) return [`Pegatina: ${item.text}`, TINT.sticker, item.text, Smile]
+  if (list === 'texts') return [`Texto: ${item.text}`, TINT.texts, item.text || 'Texto', Type]
+  if (list === 'effects' && item.type === 'adjust') return ['Capa de ajuste', TINT.adjust, 'Ajuste', SlidersHorizontal]
+  if (list === 'effects') return [`${item.type === 'filter' ? 'Filtro' : 'Efecto'}: ${effectLabel(item)}`, item.type === 'filter' ? TINT.filter : TINT.effects, effectLabel(item), item.type === 'filter' ? WandSparkles : Sparkles]
   if (list === 'audio') return [`Audio: ${info.name}`, TINT.audio]
   if (info.kind === 'nest') return [`Subproyecto: ${info.name}`, TINT.nest]
   if (list === 'clips') return [`Clip: ${info.name}`, TINT.clips]
@@ -123,7 +126,7 @@ const Inside = memo(function Inside({ project, item, px, height }) {
 export default memo(function Block({ on, item, list, info, start, length, left, width, top, height, px, chosen, alone, cutting, locked, hidden, dx, dy, ...film }) {
   const lifted = dx !== null
   const handlers = (mode) => ({ onPointerDown: (e) => on.begin(e, item, list, mode), onPointerMove: on.move, onPointerUp: on.finish, onPointerCancel: on.finish })
-  const [label, tint, words] = describe(item, list, info)
+  const [label, tint, words, icon] = describe(item, list, info)
   return (
     <div data-block className={`absolute ${lifted ? 'z-20 opacity-80' : chosen ? 'z-10' : ''} ${locked ? 'pointer-events-none opacity-60' : ''} ${hidden ? 'opacity-35' : ''}`} style={{ left, width, top, height, transform: lifted ? `translate(${dx}px, ${dy}px)` : undefined }}>
       <button
@@ -136,7 +139,7 @@ export default memo(function Block({ on, item, list, info, start, length, left, 
         onKeyDown={(e) => { if (e.key === 'Enter') { if (chosen && info?.kind === 'nest') on.open(item.id); else on.select([item.id]) } }}
         className={`relative block h-full w-full overflow-hidden rounded text-left text-[11px] text-[#fff] ${tint} ${chosen ? 'touch-none' : 'touch-manipulation'} ${cutting ? 'cursor-crosshair' : ''}`}
       >
-        {words !== undefined ? <Words>{words}</Words> : <Film item={item} list={list} info={info} length={length} height={height} px={px} {...film} />}
+        {words !== undefined ? <Words icon={icon}>{words}</Words> : <Film item={item} list={list} info={info} length={length} height={height} px={px} {...film} />}
       </button>
       {chosen && (
         <>

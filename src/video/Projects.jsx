@@ -120,7 +120,7 @@ export default function Projects() {
       </div>
       {connecting && (
         <Sheet title="Conectar la app de Claude" onClose={() => setConnecting(false)}>
-          <p className="mb-3">Esto es para que la app de Claude pueda editar aquí. El chat de Editeitor no lo necesita: está dentro de cada proyecto, en el botón «Claude» de arriba a la derecha.</p>
+          <p className="mb-3">Esto es para que la app de Claude pueda editar aquí. El chat de Editeitor no lo necesita: está dentro de cada proyecto, en el botón «Pedrito» de arriba a la derecha.</p>
           <p className="mb-3">En la ventana de Claude que se abre, pulsa «Instalar».</p>
           <p className="text-muted-foreground">Si no se abre: en la app de Claude ve a Ajustes → Desktop app → Extensions → Advanced settings → Install Extension, y elige «Editeitor para Claude» en Descargas.</p>
         </Sheet>

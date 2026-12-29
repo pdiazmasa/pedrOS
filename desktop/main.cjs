@@ -20,6 +20,7 @@ const VIDEO = ['.mp4', '.mov', '.mkv', '.webm', '.m4v']
 const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac']
 const IMAGE = ['.png', '.jpg', '.jpeg', '.webp']
 const LUT = ['.cube']
+const PAPERS = ['.docx', '.txt', '.md']
 const kindOf = (file) => { const ext = path.extname(file).toLowerCase(); return VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE.includes(ext) ? 'image' : LUT.includes(ext) ? 'lut' : null }
 const MAX_READ = 64 * 1024 * 1024
 
@@ -314,6 +315,45 @@ const actions = {
     await fsp.writeFile(file, data)
     allow(file)
     return { path: file, name: path.basename(file), size: data.byteLength, kind: kindOf(name) }
+  },
+  /** Documentos de la carpeta del proyecto: el guion. */
+  async docs(_, folder) {
+    const found = []
+    const walk = async (at, depth) => {
+      for (const item of await fsp.readdir(at, { withFileTypes: true }).catch(() => [])) {
+        if (item.name.startsWith('.') || item.name.startsWith('~$') || found.length >= 100) continue
+        const file = path.join(at, item.name)
+        if (item.isDirectory()) { if (depth > 0) await walk(file, depth - 1) } else if (PAPERS.includes(path.extname(item.name).toLowerCase())) found.push({ path: file, name: item.name, size: (await fsp.stat(file)).size })
+      }
+    }
+    await walk(await check(folder), 3)
+    return found
+  },
+  /** Lo que hay en una carpeta, sin entrar en las de dentro. Sin `folder`, las carpetas con permiso. */
+  async browse(_, folder) {
+    if (folder === null) {
+      const roots = []
+      for (const root of permissions()) if ((await fsp.stat(root).catch(() => null))?.isDirectory()) roots.push(root)
+      return { carpetas: roots, nota: 'El usuario puede dar permiso a otras en el chat de Pedrito, con el botón de la carpeta.' }
+    }
+    const at = await check(folder)
+    const items = (await fsp.readdir(at, { withFileTypes: true })).filter((i) => !i.name.startsWith('.') && !i.name.startsWith('~$')).slice(0, 600)
+    const files = await Promise.all(items.filter((i) => !i.isDirectory()).map(async (i) => { const stat = await fsp.stat(path.join(at, i.name)).catch(() => null); return { ruta: path.join(at, i.name), tipo: kindOf(i.name) ?? (PAPERS.includes(path.extname(i.name).toLowerCase()) ? 'documento' : 'otro'), mb: stat ? Math.round(stat.size / 1e5) / 10 : null, cambiado: stat ? stat.mtime.toISOString().slice(0, 16) : null } }))
+    return { carpeta: at, carpetas: items.filter((i) => i.isDirectory()).map((i) => path.join(at, i.name)), archivos: files }
+  },
+  /** Abre archivos de una carpeta con permiso. */
+  async open(_, files) {
+    if (!Array.isArray(files)) throw new Error('Archivos no válidos.')
+    const known = await Promise.all(files.slice(0, 100).map((file) => check(file)))
+    for (const file of known) if (!kindOf(file)) throw new Error(`${path.basename(file)} no es un vídeo, una foto ni un sonido.`)
+    return picked(known)
+  },
+  /** Da permiso para una carpeta más, para que Pedrito busque en ella. */
+  async grant() {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: 'Carpeta en la que puede buscar Pedrito', buttonLabel: 'Dar permiso', defaultPath: drive() ?? app.getPath('videos'), properties: ['openDirectory'] })
+    if (canceled) return null
+    allow(filePaths[0])
+    return filePaths[0]
   },
   /** Copia el proyecto y todos sus archivos a una carpeta nueva, para llevarlo a otro sitio. `files`: rutas. */
   async exportProject(_, name, project, files) {

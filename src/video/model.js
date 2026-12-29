@@ -432,13 +432,8 @@ export function cutSilences(project, id, peaks, rate) {
   const kept = parts
     .map(([a, b]) => [Math.max(item.in, item.in + (a - margin) / rate), Math.min(item.out, item.in + (b + 1 + margin) / rate)])
     .filter(([a, b]) => b - a >= MIN * speedOf(item) && b - a > 0.3)
-  if (!kept.length || (kept.length === 1 && kept[0][1] - kept[0][0] > item.out - item.in - 0.3)) return project
-  const { transition, ...rest } = item
-  let { at } = item
-  const pieces = kept.map(([a, b], i) => { const piece = { ...rest, id: i ? newId() : item.id, in: round(a), out: round(b), at: round(at) }; at += lengthOf(piece); return piece })
-  if (transition) pieces[0].transition = transition
-  const index = project.clips.indexOf(item)
-  return { ...project, clips: [...project.clips.slice(0, index), ...pieces, ...shiftRun(project.clips, index, at - item.at - lengthOf(item)).slice(index + 1)] }
+  if (kept.length === 1 && kept[0][1] - kept[0][0] > item.out - item.in - 0.3) return project
+  return keepParts(project, id, kept)
 }
 
 export const updateClips = (project, values) => ({ ...project, clips: project.clips.map((c) => ({ ...c, ...values })) })
@@ -483,6 +478,10 @@ export const addText = (project, time, style = { color: '#ffffff', stroke: { col
   const text = { id: newId(), text: 'Texto', at: round(time), duration: 3, x: 0.5, y: 0.5, size: 0.09, ...style }
   return [{ ...project, texts: [...project.texts, text] }, text.id]
 }
+
+/** Una pegatina es un texto con un dibujo dentro; `sticker` la distingue. */
+export const STICKER = { size: 0.25, color: '#ffffff', sticker: true }
+export const isSticker = (item) => Boolean(item.sticker) || (item.text !== undefined && item.size >= 0.2 && !item.stroke && /^\p{Extended_Pictographic}/u.test(item.text) && [...new Intl.Segmenter().segment(item.text)].length === 1)
 
 /** Añade un efecto o una capa de ajuste en `time`. */
 export const addEffect = (project, type, time, values = {}) => {
@@ -529,6 +528,29 @@ export function swapMedia(project, id, { id: key, ...media }) {
 }
 
 /** Corta un clip en los segundos `cuts` del original. */
+/**
+ * Deja solo los trozos `kept` ([[inicio, fin]], segundos del original) de un clip, una capa o un audio, y los pega.
+ * `zoom`: acerca un poco uno de cada dos trozos, para que el salto se note menos.
+ */
+export function keepParts(project, id, kept, { zoom } = {}) {
+  const { list, item } = find(project, id)
+  if (!kept.length) return project
+  const { transition, markers, ...rest } = item
+  let { at } = item
+  const soft = 0.012 // s de fundido en cada corte, para que no haga clic
+  const pieces = kept.map(([a, b], i) => {
+    const piece = {
+      ...rest, id: i ? newId() : item.id, in: round(a), out: round(b), at: round(at), ...(markers && { markers: markers.filter((m) => m >= a && m <= b) }),
+      ...(i && { fadeIn: soft }), ...(i < kept.length - 1 && { fade: soft }), ...(i % 2 && zoom && list === 'clips' && { zoom: round((item.zoom ?? 1) * zoom) }),
+    }
+    at += lengthOf(piece)
+    return piece
+  })
+  if (list !== 'clips') return { ...project, [list]: project[list].flatMap((i) => (i.id === id ? pieces : [i])) }
+  if (transition) pieces[0].transition = transition
+  const index = project.clips.indexOf(item)
+  return { ...project, clips: [...project.clips.slice(0, index), ...pieces, ...shiftRun(project.clips, index, at - item.at - lengthOf(item)).slice(index + 1)] }
+}
 export function splitAt(project, id, cuts) {
   const place = placeOf(project, id)
   // Del último al primero: el trozo de delante conserva su id.

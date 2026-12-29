@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, LoaderCircle, Plus, Sparkles, Square, X } from 'lucide-react'
+import { ArrowUp, Check, FolderPlus, LoaderCircle, Plus, Sparkles, Square, X } from 'lucide-react'
 import { Icon, PRIMARY, SECONDARY } from './kit'
 
-const TOOLS = { ver_montaje: 'Mirando el montaje', ver_fotogramas: 'Viendo fotogramas', editar: 'Editando', crear_subtitulos: 'Creando subtítulos', abrir_proyecto: 'Abriendo un proyecto', Agent: 'Repartiendo el trabajo' }
+const TOOLS = { ver_montaje: 'Mirando el montaje', ver_fotogramas: 'Mirando la imagen', editar: 'Editando', crear_subtitulos: 'Creando subtítulos', abrir_proyecto: 'Abriendo un proyecto', Agent: 'Repartiendo el trabajo' }
 const IDEAS = [
-  ['Montar desde un guion', 'Quiero que montes este vídeo a partir de este guion, con los archivos de la carpeta:\n\n'],
+  ['Montar desde un guion', 'Monta el vídeo entero con el guion y los archivos de la carpeta. Que se parezca a este vídeo mío: '],
   ['Replicar un vídeo', 'Haz un vídeo lo más parecido posible a este archivo de la carpeta, con mis clips. El vídeo de referencia es: '],
+  ['Casar cada vídeo con su audio', 'Los audios están grabados aparte. Casa cada vídeo con el suyo, quita el sonido de la cámara y pon cada pareja en un subproyecto, por orden de grabación.'],
+  ['Quitar pausas y muletillas', 'Quita las pausas de más de medio segundo, las muletillas y lo que esté repetido. No toques el principio ni el final.'],
+  ['Montar al ritmo de una música', 'Monta mis tomas de recurso al ritmo de una música. Busca una que pegue.'],
   ['Animar la franja', 'Crea una animación para la franja que he marcado: '],
   ['Subtítulos', 'Pon subtítulos cortos y corrige lo que se haya oído mal.'],
 ]
@@ -29,7 +32,7 @@ function Setup({ state, onInstall, onSignIn, onCheck }) {
   }, [state, onCheck])
   return (
     <div className="space-y-3 p-3 text-sm">
-      <p>El chat usa <strong>Claude Code</strong> con tu propia cuenta de Claude. Gasta del límite de tu plan, igual que la app.</p>
+      <p>Pedrito funciona con <strong>Claude Code</strong>, con tu propia cuenta de Claude. Gasta del límite de tu plan, igual que la app.</p>
       <ol className="space-y-2">
         <li className="flex items-center gap-2">{state.installed ? <Check className="h-4 w-4 text-[#7ee2a8]" /> : <span className="w-4 text-center">1</span>}<span className="flex-1">Instalar Claude Code</span>{!state.installed && <button type="button" onClick={onInstall} className={PRIMARY}>Instalar</button>}</li>
         <li className="flex items-center gap-2"><span className="w-4 text-center">2</span><span className="flex-1">Entrar con tu cuenta</span>{state.installed && <button type="button" onClick={onSignIn} className={PRIMARY}>Entrar</button>}</li>
@@ -72,7 +75,7 @@ function Usage({ usage, onRefresh }) {
   )
 }
 
-/** Conversación con Claude al lado del montaje. `chat`: lo que devuelve useChat. */
+/** Conversación con Pedrito al lado del montaje. `chat`: lo que devuelve useChat. */
 export default function ChatPanel({ chat, range, chosen, onClose }) {
   const [text, setText] = useState('')
   const end = useRef(null)
@@ -86,19 +89,20 @@ export default function ChatPanel({ chat, range, chosen, onClose }) {
   }
   const ready = state?.installed && state.signedIn
   return (
-    <section aria-label="Claude" className="flex min-h-0 flex-col overflow-hidden rounded-md bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:w-[340px] lg:shrink-0">
+    <section aria-label="Pedrito" className="flex min-h-0 flex-col overflow-hidden rounded-md bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:w-[340px] lg:shrink-0">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1">
-        <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span className="flex-1 text-sm">Claude</span>
+        <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span className="flex-1 text-sm">Pedrito</span>
         <select aria-label="Modelo" value={model} onChange={(e) => chat.setModel(e.target.value)} className="h-6 rounded border border-border bg-surface px-1 text-[11px]"><option value="">Automático</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
+        {chat.grant && <Icon icon={FolderPlus} label="Dejar que Pedrito busque en otra carpeta" title="Dejar que Pedrito busque en otra carpeta: por ejemplo, la de tus vídeos anteriores" onClick={async () => { const path = await chat.grant(); if (path) { setText((t) => `${t}${t ? '\n' : ''}Puedes mirar en la carpeta ${path}`); input.current?.focus() } }} />}
         <Icon icon={Plus} label="Conversación nueva" disabled={busy} onClick={chat.clear} />
         <Icon icon={X} label="Cerrar el chat" onClick={onClose} />
       </div>
-      {!state ? <p className="p-3 text-sm text-muted-foreground">Buscando Claude…</p> : !ready ? <Setup state={state} onInstall={chat.install} onSignIn={chat.signIn} onCheck={chat.check} /> : (
+      {!state ? <p className="p-3 text-sm text-muted-foreground">Buscando a Pedrito…</p> : !ready ? <Setup state={state} onInstall={chat.install} onSignIn={chat.signIn} onCheck={chat.check} /> : (
         <>
           <div className="min-h-0 flex-1 select-text space-y-3 overflow-y-auto p-3 text-[13px] leading-snug">
             {!messages.length && (
               <div className="space-y-1.5">
-                <p className="pb-1 text-muted-foreground">Dime qué quieres y lo hago en el montaje. Lo ves al momento y se puede deshacer.</p>
+                <p className="pb-1 text-muted-foreground">Soy Pedrito. Dime qué quieres y lo hago en el montaje. Lo ves al momento y se puede deshacer.</p>
                 {IDEAS.map(([label, start]) => <button key={label} type="button" onClick={() => { setText(start); input.current.focus() }} className="block w-full rounded-md border border-border px-3 py-2 text-left hover:bg-surface-elevated">{label}</button>)}
               </div>
             )}
@@ -114,7 +118,7 @@ export default function ChatPanel({ chat, range, chosen, onClose }) {
           <div className="shrink-0 border-t border-border p-2">
             {(range || chosen > 0) && <p className="flex gap-1.5 pb-1.5 text-[11px] text-muted-foreground">{range && <span className="rounded bg-[#ffd60a]/20 px-1.5 py-0.5 text-[#ffd60a]">Franja marcada</span>}{chosen > 0 && <span className="rounded bg-surface-elevated px-1.5 py-0.5">{chosen === 1 ? '1 elegido' : `${chosen} elegidos`}</span>}</p>}
             <div className="flex items-end gap-1.5 rounded-lg border border-border bg-background p-1.5 focus-within:border-link">
-              <textarea ref={input} aria-label="Mensaje para Claude" rows={Math.min(8, Math.max(2, text.split('\n').length))} value={text} placeholder="Pídele algo a Claude…" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} className="min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] outline-none" />
+              <textarea ref={input} aria-label="Mensaje para Pedrito" rows={Math.min(8, Math.max(2, text.split('\n').length))} value={text} placeholder="Pídele algo a Pedrito…" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }} className="min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-[13px] outline-none" />
               {busy ? <Icon icon={Square} label="Parar" onClick={chat.stop} /> : <button type="button" aria-label="Enviar" disabled={!text.trim()} onClick={send} className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground disabled:opacity-35"><ArrowUp className="h-4 w-4" /></button>}
             </div>
           </div>
