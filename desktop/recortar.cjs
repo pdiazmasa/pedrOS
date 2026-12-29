@@ -293,8 +293,16 @@ async function mark({ file, time, points = [], box, prior, whole = true, width, 
       points: f32(Float32Array.from(spots.flatMap(([x, y, k]) => (k < 0 ? [0, 0] : [x * SIDE, y * SIDE]))), [1, spots.length, 2]),
       labels: new ort.Tensor('int64', BigInt64Array.from(spots, ([, , k]) => BigInt(k)), [1, spots.length]),
     })
-    // Un solo clic es ambiguo (¿la cara?, ¿la camiseta?, ¿la persona?): se coge el todo o la parte, según se pida.
-    logits = maskAt(masks, points.length === 1 && !box && !prior ? (whole ? 3 : ious.data[1] >= ious.data[2] ? 1 : 2) : 0)
+    // Un solo clic es ambiguo (¿la cara?, ¿la camiseta?, ¿la persona?). Sobre una persona se coge entera o la parte, según se pida;
+    // en un objeto, lo que el modelo ve más claro: «entero» podría ser todo el fondo.
+    let which = 0
+    if (points.length === 1 && !box && !prior) {
+      const [x, y] = points[0]
+      const human = edge.last.data[Math.min(h - 1, (y * h) | 0) * w + Math.min(w - 1, (x * w) | 0)] > 0.5
+      which = ious.data[1] >= ious.data[2] ? 1 : 2
+      if (whole && (human || ious.data[3] > ious.data[which])) which = 3
+    }
+    logits = maskAt(masks, which)
   }
   const alpha = logits ? await join(image, edge.last, logits, w, h) : edge.last.data
   return { mask: logits && pack(logits), alpha: bytes(alpha), width: w, height: h }

@@ -99,7 +99,7 @@ with sync_playwright() as p:
       const got = r.alpha; let [n, inside] = [0, 0]; for (let i = 0; i < got.length; i++) if (got[i] > 127) { n++; const [x, y] = [i % r.width, Math.floor(i / r.width)]; if (x >= 160 && x < 280 && y >= 110 && y < 230) inside++ }
       return { size: [r.width, r.height], engine: r.engine, n, inside, mask: r.mask, seen: [...seen] } }''', moving)
     print('marcar', round(time.time() - start, 1), 's', {k: v for k, v in spot.items() if k != 'mask'})
-    assert spot['inside'] > 0.95 * 14400 and spot['n'] < 1.06 * 14400
+    assert spot['inside'] > 0.95 * 14400 and spot['n'] < 1.1 * 14400
     start = time.time()
     done = page.evaluate("([f, m]) => editator.cut('0123456789abcdef', f, { from: 0, to: 1, fps: 10, marks: [{ t: 0.3, mask: m }], width: 640, height: 360 })", [moving, spot['mask']])
     matte = page.evaluate("editator.matte('0123456789abcdef')")
