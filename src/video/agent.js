@@ -5,7 +5,7 @@ import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { importFiles, original } from './library'
-import { addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, slice, update, usedMedia, ZONE } from './model'
+import { addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { textOf } from './papers'
 import { animationOf, placeAnimation } from './remote'
@@ -16,7 +16,7 @@ import { captionsOf, speak, VOICES } from './speak'
 import { createProject, renameProject } from './store'
 import { addLessons, guideFor, loadStyles, saveStyle, styleOfProject, STYLES } from './styles'
 import { styleOf, sync, wordsOf } from './tasks'
-import { followZone } from './zone'
+import { followMask, followZone } from './zone'
 
 const r2 = (n) => Math.round(n * 100) / 100
 const newer = () => { if ((disk?.version ?? 0) < 8) throw new Error('para esto hace falta la última versión de Editeitor: pide al usuario que lo cierre y lo vuelva a abrir') }
@@ -72,6 +72,13 @@ export const SOLO = {
     let lost = null
     if (seguir) [next, lost] = await followZone(next, key, tiempo ?? find(next, key).item.at, (p) => say(`Siguiendo la zona · ${Math.round(p * 100)} %`))
     return { id: key, ...(lost !== null && { perdida_en: r2(lost), nota: 'Desde ahí no la sigue: corta la zona en ese punto o pon otra.' }), ...done(before, live.current.edit(() => next)) }
+  },
+  async seguir_mascara({ id, tiempo }, { live, say, done }) {
+    const before = live.current.project
+    const place = placeOf(before, id)
+    if (!place?.clip.mask) throw new Error(`«${id}» no tiene máscara`)
+    const [next, lost] = await followMask(before, id, tiempo ?? place.start, (p) => say(`Siguiendo con la máscara · ${Math.round(p * 100)} %`))
+    return { ...(lost !== null && { perdida_en: r2(lost), nota: 'Desde ahí no la sigue: pon claves a mano.' }), ...done(before, live.current.edit(() => next)) }
   },
   async leer_en_voz_alta({ texto, voz = 'alba', velocidad = 1, idioma = 'es', tiempo = 0, subtitulos = false }, { live, say, done }) {
     if (typeof texto !== 'string' || !texto.trim()) throw new Error('falta «texto»')

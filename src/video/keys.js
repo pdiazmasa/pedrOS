@@ -5,7 +5,7 @@
  */
 import { sourceFrom } from './speed'
 
-const DEFAULTS = { zoom: 1, x: 0, y: 0, angle: 0, opacity: 1, volume: 1 }
+const DEFAULTS = { zoom: 1, x: 0, y: 0, angle: 0, opacity: 1, volume: 1, maskX: 0.5, maskY: 0.5, maskSize: 0.6, maskTall: 1, maskAngle: 0, maskSoft: 0 }
 const NEAR = 0.02
 const moves = (item) => item.in !== undefined && !item.hold && item.duration === undefined
 export const keyTime = ({ clip, start }, time) => (moves(clip) ? sourceFrom(clip, time - start) : time - start)

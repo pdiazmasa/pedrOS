@@ -4,7 +4,10 @@
  */
 import { framesAt } from './player'
 import { drawFrame } from './render'
-import { find, frameSize, layout, layoutOverlays, lengthOf, update } from './model'
+import { frameOf } from './frame'
+import { keyTime, resolve } from './keys'
+import { intoBox, noMask, outOfBox } from './mask'
+import { find, FORMATS, frameSize, layout, layoutOverlays, placeOf, update } from './model'
 
 /** Lleva las posiciones encontradas a claves, sin las que no hacen falta. `spots`: [[t, x, y, size], …]. */
 function keysFrom(spots) {
@@ -64,12 +67,8 @@ function search(picture, models, last, ratio, reach) {
   return best
 }
 
-/**
- * Hace que la zona siga lo que hay ahora debajo de ella, hacia delante y hacia atrás desde `time`.
- * Devuelve [proyecto, segundo en que se ha perdido, o null].
- */
-export async function followZone(project, id, time, onProgress) {
-  const { item } = find(project, id)
+/** Sigue lo que hay bajo `item` ({ x, y, size, tall, at, duration }) desde `time`, hacia delante y hacia atrás. Devuelve { spots: [[segundos, x, y, ancho]], lost }. */
+async function follow(project, item, time, onProgress) {
   const { width: W, height: H } = frameSize(project.format, 270)
   // Sin efectos ni letras: hay que ver lo que se va a tapar.
   const plain = { ...project, texts: [], captions: [], effects: [] }
@@ -89,7 +88,7 @@ export async function followZone(project, id, time, onProgress) {
   const start = { x: item.x * W, y: item.y * H, w: item.size * W }
   const first = patch(await pictureAt(begin), start.x, start.y, start.w, start.w * ratio)
   if (!first) throw new Error('Ahí no hay nada que seguir: es todo liso. Pon la zona encima de la cara o de la matrícula.')
-  const total = lengthOf(item)
+  const total = item.duration
   const spots = [[begin, start]]
   let lost = null
   let done = 0
@@ -114,9 +113,39 @@ export async function followZone(project, id, time, onProgress) {
       onProgress?.(Math.min(1, ++done / (total * RATE)))
     }
   }
-  if (spots.length < 2) return [project, lost]
-  const list = spots.map(([t, { x, y, w }]) => [t - item.at, x / W, y / H, (w / W) * 1.06]) // algo de margen: mejor tapar de más
+  const list = spots.map(([t, { x, y, w }]) => [t - item.at, x / W, y / H, w / W])
   // Media con los de al lado: sin temblores.
-  const smooth = list.map(([t], i) => { const near = list.slice(Math.max(0, i - 1), i + 2); return [t, ...[1, 2, 3].map((k) => near.reduce((n, s) => n + s[k], 0) / near.length)] })
-  return [update(project, id, { keys: { ...item.keys, ...keysFrom(smooth) } }), lost]
+  return { lost, spots: list.map(([t], i) => { const near = list.slice(Math.max(0, i - 1), i + 2); return [t, ...[1, 2, 3].map((k) => near.reduce((n, s) => n + s[k], 0) / near.length)] }) }
+}
+
+/**
+ * Hace que la zona siga lo que hay ahora debajo de ella.
+ * Devuelve [proyecto, segundo en que se ha perdido, o null].
+ */
+export async function followZone(project, id, time, onProgress) {
+  const { item } = find(project, id)
+  const { spots, lost } = await follow(project, item, time, onProgress)
+  if (spots.length < 2) return [project, lost]
+  // Algo de margen: mejor tapar de más.
+  return [update(project, id, { keys: { ...item.keys, ...keysFrom(spots.map(([t, x, y, w]) => [t, x, y, w * 1.06])) } }), lost]
+}
+
+/** Lo mismo con la máscara de un clip o una capa. */
+export async function followMask(project, id, time, onProgress) {
+  const place = placeOf(project, id)
+  const { clip } = place
+  const [a, b] = FORMATS[project.format]
+  const ratio = a / b
+  const at = Math.min(place.end - 0.05, Math.max(place.start, time))
+  // Solo se mira este elemento, entero y sin su máscara.
+  const { list } = find(project, id)
+  const alone = { ...project, clips: [], overlays: [], [list]: [{ ...noMask(clip), transition: undefined, enter: undefined, exit: undefined, loop: undefined, opacity: 1, blend: undefined }] }
+  const now = resolve(clip, keyTime(place, at))
+  const box = frameOf(alone, id, at)
+  const center = outOfBox({ x: now.maskX ?? 0.5, y: now.maskY ?? 0.5 }, box, ratio)
+  const { spots, lost } = await follow(alone, { ...center, size: now.maskSize * box.w, tall: now.maskTall ?? 1, at: place.start, duration: place.end - place.start }, at, onProgress)
+  if (spots.length < 2) return [project, lost]
+  const inside = spots.map(([t, x, y, w]) => { const when = place.start + t; const there = frameOf(alone, id, Math.min(place.end, when)) ?? box; const p = intoBox({ x, y }, there, ratio); return [keyTime(place, when), p.x, p.y, w / there.w] }).sort((p, q) => p[0] - q[0])
+  const { x, y, size } = keysFrom(inside)
+  return [update(project, id, { keys: { ...clip.keys, maskX: x, maskY: y, maskSize: size } }), lost]
 }

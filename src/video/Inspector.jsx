@@ -10,6 +10,7 @@ import { FontPicker } from './TextPanel'
 import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import ShapePanel from './ShapePanel'
+import MaskPanel from './MaskPanel'
 import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
 import { BANDS } from './sound'
@@ -277,10 +278,10 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
-  const [part, setPart] = useState('basic')
+  const [part, setPart] = useState(masking ? 'mask' : 'basic')
   const set = (values, key = null) => edit((p) => update(p, item.id, values), key && `${key}-${item.id}`)
 
   if (list === 'captions') {
@@ -333,10 +334,11 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
           <button type="button" title="Deja lo de dentro suelto en el montaje" onClick={() => onUnwrap(item.id)} className={`flex-1 ${SECONDARY}`}>Deshacer</button>
         </div>
       )}
-      {section === 'image' && media?.kind === 'video' && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, { id: 'cutout', label: 'Quitar fondo' }]} value={part} onChange={(next) => { setPart(next); onBrush(null) }} />}
+      {section === 'image' && media && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, ...(media.kind === 'video' ? [{ id: 'cutout', label: 'Quitar fondo' }] : []), { id: 'mask', label: 'Máscara' }]} value={part} onChange={(next) => { setPart(next); onBrush(null); onMasking(next === 'mask' ? item.id : null) }} />}
+      {section === 'image' && media && part === 'mask' && <MaskPanel item={item} set={set} endGroup={endGroup} context={context} />}
       {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout item={item} set={set} endGroup={endGroup} brush={brush} onBrush={onBrush} />}
 
-      {section === 'image' && list !== 'texts' && (media.kind !== 'video' || part === 'basic') && (
+      {section === 'image' && list !== 'texts' && part === 'basic' && (
         <>
           <Group title="Transformar">
             <Transform context={context} over={over} size={size} />

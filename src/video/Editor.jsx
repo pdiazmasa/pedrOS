@@ -34,6 +34,7 @@ import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
 import JobBar from './JobBar'
+import MaskHandles from './MaskHandles'
 import StylesSheet from './StylesSheet'
 import { newShape } from './shapes'
 import { useJobs } from './jobs'
@@ -118,6 +119,7 @@ export default function Editor() {
   const [tool, setTool] = useState('select') // 'select' (A) o 'cut' (B)
   const [magnet, setMagnet] = useState(true)
   const [wide, high] = FORMATS[root?.format] ?? [16, 9]
+  const [masking, setMasking] = useState(null) // elemento del que se está ajustando la máscara
   const workspace = useWorkspace(high > wide)
   const viewer = useRef(null)
   const [px, setPx] = useState(null)
@@ -810,6 +812,8 @@ export default function Editor() {
 
   const pairable = chosen.some((c) => c.list === 'audio') && chosen.some((c) => c.list !== 'audio' && project.media[c.item.media]?.kind === 'video' && !c.item.hold) && chosen.every((c) => c.list === 'audio' || project.media[c.item.media]?.kind === 'video')
 
+  const masked = Boolean(found?.item.mask) && masking === found.item.id
+
   const panels = project && {
     media: {
       title: 'Medios',
@@ -860,7 +864,8 @@ export default function Editor() {
               <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
-              {found && !brush && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
+              {masked && !brush && !playing && <MaskHandles key={`mask-${found.item.id}`} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} />}
+              {found && !masked && !brush && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
           </Stage>
           <div className="@container shrink-0 border-t border-border/60">
             <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
@@ -891,7 +896,7 @@ export default function Editor() {
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>

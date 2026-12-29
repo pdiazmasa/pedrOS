@@ -1,5 +1,6 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
 import { drawShape } from './shapes'
+import { maskPath, outside } from './mask'
 import { motion } from './animate'
 import { drawEffect, drawLayer } from './effects'
 import { stack } from './fonts'
@@ -62,12 +63,41 @@ function drawBlended(ctx, W, H, project, place, frames, time) {
   ctx.restore()
 }
 
+/** Con el borde de la máscara difuminado: se dibuja aparte y se recorta con la forma desenfocada. */
+let veil = null
+let stencil = null
+function drawSoft(ctx, W, H, project, place, frames, time, extra, clip) {
+  veil ??= new OffscreenCanvas(1, 1).getContext('2d')
+  stencil ??= new OffscreenCanvas(1, 1).getContext('2d')
+  // Con la escala de verdad del lienzo, para no perder detalle.
+  for (const c of [veil, stencil]) if (c.canvas.width !== W || c.canvas.height !== H) { c.canvas.width = W; c.canvas.height = H } else { c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H) }
+  const { mask, border, shade, ...plain } = place.clip // eslint-disable-line no-unused-vars
+  drawPicture(veil, W, H, project, { ...place, clip: plain }, frames, time, extra)
+  const frame = frames.get(place.clip.id)
+  const pose = motion(clip, time - place.start, lengthOf(place.clip))
+  const size = croppedSize(clip, frame)
+  const box = boxOf(clip, size.width, size.height, W, H)
+  stencil.save()
+  stencil.filter = `blur(${clip.maskSoft * 0.25 * Math.min(box.w, box.h)}px)`
+  if (extra !== 1) { stencil.translate(W / 2, H / 2); stencil.scale(extra, extra); stencil.translate(-W / 2, -H / 2) }
+  stencil.translate(box.x + pose.dx * W, box.y + pose.dy * H)
+  stencil.rotate((box.angle + pose.angle) * RAD)
+  stencil.scale(pose.scale, pose.scale)
+  stencil.fill(maskPath(clip, box))
+  stencil.restore()
+  veil.globalCompositeOperation = clip.maskInvert ? 'destination-out' : 'destination-in'
+  veil.drawImage(stencil.canvas, 0, 0)
+  veil.globalCompositeOperation = 'source-over'
+  ctx.drawImage(veil.canvas, 0, 0)
+}
+
 /** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
 function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   let frame = frames.get(place.clip.id)
   if (!frame) return
   if (place.clip.blend) { drawBlended(ctx, W, H, project, place, frames, time); return }
   const clip = resolve(place.clip, keyTime(place, time))
+  if (clip.mask && clip.maskSoft > 0.002) { drawSoft(ctx, W, H, project, place, frames, time, extra, clip); return }
   const pose = motion(clip, time - place.start, lengthOf(place.clip))
   const size = croppedSize(clip, frame)
   const box = boxOf(clip, size.width, size.height, W, H)
@@ -85,7 +115,7 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   ctx.translate(box.x + pose.dx * W, box.y + pose.dy * H)
   ctx.rotate((box.angle + pose.angle) * RAD)
   ctx.scale(pose.scale, pose.scale)
-  const shaped = clip.round || clip.border || clip.shade
+  const shaped = clip.round || clip.border || clip.shade || clip.mask
   if (shaped) shapeFor(ctx, clip, box, Math.min(W, H))
   if (look) ctx.filter = cssFilter(look)
   drawTurned(ctx, clip, graded, { x: -box.w / 2, y: -box.h / 2, w: box.w, h: box.h })
@@ -94,32 +124,37 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   if (look && !frame.image && !transparent(clip)) tint(ctx, look, -box.w / 2, -box.h / 2, box.w, box.h)
   if (shaped) {
     ctx.restore()
-    if (clip.border) { outline(ctx, clip, box); ctx.strokeStyle = clip.border.color; ctx.lineWidth = clip.border.width * Math.min(W, H); ctx.stroke() }
+    if (clip.border) { ctx.strokeStyle = clip.border.color; ctx.lineWidth = clip.border.width * Math.min(W, H); ctx.stroke(outline(clip, box)) }
   }
   ctx.restore()
 }
 
-const outline = (ctx, { round = 0 }, { w, h }) => { ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, round * Math.min(w, h)) }
+/** El contorno de un elemento: el de su máscara o el de sus esquinas. */
+function outline(clip, box) {
+  if (clip.mask) return maskPath(clip, box)
+  const path = new Path2D()
+  path.roundRect(-box.w / 2, -box.h / 2, box.w, box.h, (clip.round ?? 0) * Math.min(box.w, box.h))
+  return path
+}
 /** Sombra y esquinas: lo que se dibuje después queda dentro. Hay que cerrarlo con `restore`. */
 function shapeFor(ctx, clip, box, side) {
-  if (clip.shade) {
+  const path = outline(clip, box)
+  const turned = clip.mask && clip.maskInvert
+  if (clip.shade && !turned) {
     ctx.save()
-    outline(ctx, clip, box)
     ctx.shadowColor = `rgba(0,0,0,${clip.shade})`
     ctx.shadowBlur = side * 0.06
     ctx.shadowOffsetY = side * 0.012
     ctx.fillStyle = '#000'
     // Lo de dentro no se pinta: si no, taparía lo que se ve a través de un logo.
-    const hole = new Path2D()
-    hole.rect(-box.w * 5, -box.h * 5, box.w * 10, box.h * 10)
-    hole.roundRect(-box.w / 2, -box.h / 2, box.w, box.h, (clip.round ?? 0) * Math.min(box.w, box.h))
-    ctx.clip(hole, 'evenodd')
-    ctx.fill()
+    ctx.clip(outside(path, box), 'evenodd')
+    ctx.fill(path)
     ctx.restore()
   }
   ctx.save()
-  outline(ctx, clip, box)
-  ctx.clip()
+  if (turned) ctx.clip(outside(path, box), 'evenodd'); else ctx.clip(path)
+  // La máscara no saca nada de fuera de sus esquinas.
+  if (clip.mask && clip.round) { const corners = new Path2D(); corners.roundRect(-box.w / 2, -box.h / 2, box.w, box.h, clip.round * Math.min(box.w, box.h)); ctx.clip(corners) }
 }
 
 /** Dibuja el fotograma en `box`, con su giro y su espejo. */

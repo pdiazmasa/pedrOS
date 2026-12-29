@@ -8,6 +8,7 @@ import { ANIMATIONS } from './animate'
 import { findBeats } from './beats'
 import { phrases, progress, study } from './catalog'
 import { LOOPS } from './animate'
+import { MASK_KEYS, MASKS, newMask, noMask } from './mask'
 import { newShape, SHAPES } from './shapes'
 import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { loadCutout } from './cutout'
@@ -88,6 +89,7 @@ Operaciones para «editar» (en orden):
   · clips y capas: angle (grados), opacity 0-1, flip, turn 0|90|180|270, color, filter, lut, chroma {color "#rrggbb", range 0-0.5, soft 0-0.4}
   · clips y capas: round 0-0.5 (esquinas; 0.5 en un cuadrado es un círculo), border {color, width 0.001-0.1}, shade 0-1 (sombra), grade {wheels:{low|mid|high:[x, y, luz]}, curves:{m|r|g|b:[[entrada, salida], …] de 0 a 1}, hues:{red|orange|yellow|green|cyan|blue|purple|pink:[tono, saturación, luz]}} (de -1 a 1; ruedas: x 1 es rojo, 120° verde, 240° azul). También en adjust
   · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity, gradient "#rrggbb" (segundo color), bend -1..1 (en curva)
+  · clips y capas, máscara (solo se ve lo de dentro; va pegada al elemento y medida en su caja, 0-1): mask ${MASKS.map((m) => m.id).join('|')} (side: todo lo que hay a un lado de una línea; band: una franja), maskX, maskY (centro), maskSize (ancho), maskTall (alto partido por ancho), maskAngle, maskSoft 0-1 (borde difuminado), maskRound 0-0.5, maskInvert. Con «claves» se mueve o crece: para descubrir un plano sobre otro, ponlo encima con mask side, maskAngle -90 y claves de maskX de 1.02 a -0.02 en 0,36 s
   · clips, capas y textos: enter y exit {type, duration}, con type ${ANIMATIONS.map((a) => a.id).join('|')} («type» solo en textos)
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
   · con sonido (clips, capas de vídeo, audio): studio 0-1 (voz de estudio: más clara y pareja; 0.6 va bien), eq {low, mid, high} en dB de -12 a 12, volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
@@ -98,12 +100,14 @@ Operaciones para «editar» (en orden):
 - {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
-- {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity o volume. Sin puntos, los quita.
+- {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity, volume o los de máscara. Sin puntos, los quita.
 - {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Va sola, sin otras operaciones. Explicación completa: ver_montaje la da en «guia_animacion».
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
 Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», siguen solas):
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
+- {op:"seguir_mascara", id, tiempo}  La máscara de ese elemento sigue lo que tiene dentro en «tiempo».
+
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id, palabras?:true}  - {op:"estilo", archivo}
 - {op:"estilo_pedro", estilo?:"vlog"|"personal"|"profesional"}  Con «estilo», además lo deja elegido para el proyecto.   - {op:"repasar"}   - {op:"aprender", estilo, lecciones:[{texto, id?}]}  Apunta gustos suyos vistos en sus retoques; con «id», refuerza uno ya apuntado.
@@ -318,6 +322,7 @@ PLACE.grade = shape({
   curves: shape(Object.fromEntries(CHANNELS.map(([id]) => [id, (v) => Array.isArray(v) && v.length > 1 && v.length < 20 && v.every((p) => Array.isArray(p) && number(0, 1)(p[0]) && number(0, 1)(p[1]))]))),
   wheels: shape(Object.fromEntries(WHEELS.map(([id]) => [id, trio]))), hues: shape(Object.fromEntries(HUES.map(({ id }) => [id, trio]))),
 })
+Object.assign(PLACE, { mask: one(...MASKS.map((m) => m.id)), maskX: number(-1, 2), maskY: number(-1, 2), maskSize: number(0, 3), maskTall: number(0.02, 40), maskAngle: number(-360, 360), maskSoft: number(0, 1), maskRound: number(0, 0.5), maskInvert: bool })
 Object.assign(PLACE, { round: number(0, 0.5), shade: number(0, 1), border: shape({ color: hex, width: number(0.001, 0.1) }, ['color', 'width']) })
 const side = number(0, 0.9)
 PLACE.crop = (v) => shape({ l: side, t: side, r: side, b: side }, ['l', 't', 'r', 'b'])(v) && v.l + v.r < 0.96 && v.t + v.b < 0.96
@@ -335,6 +340,9 @@ const FIELDS = {
 }
 const CAPTION = { color: hex, accent: hex, back: hex, upper: bool, only: bool, style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: (v) => bool(v) || v === 'box', font: (v) => typeof v === 'string' && v.length < 80 }
 const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'], effects: ['type', 'at', 'duration'], captions: ['at', 'duration'] }
+
+/** Una máscara nueva, con lo que no se haya dicho de ella. */
+const withMask = (values, item, project) => { const { width = 1, height = 1 } = project.media[item.media] ?? {}; return values.mask && !item.mask ? { ...newMask(values.mask, height / width), ...values } : values }
 
 /** Repasa los valores antes de guardarlos. `null` quita el ajuste. */
 function clean(fields, values, required = []) {
@@ -395,7 +403,7 @@ const OPS = {
     }
     if (!valores) return next
     added = need(next, added.id)
-    return update(await withLut(next, valores, files), added.item.id, clean(FIELDS[added.list], valores, REQUIRED[added.list]))
+    return update(await withLut(next, valores, files), added.item.id, withMask(clean(FIELDS[added.list], valores, REQUIRED[added.list]), added.item, next))
   },
   texto(project, { valores, estilo }) {
     const [next, id] = addText(project, 0, TEXT_STYLES.find((t) => t.id === estilo)?.values)
@@ -409,12 +417,13 @@ const OPS = {
     if ('duration' in values && item.duration === undefined) throw new Error('un vídeo encima se acorta con in/out')
     if (values.fit === 'cover') values.fit = undefined
     const { transition, ...rest } = values
-    const next = update(await withLut(project, values, files), id, rest)
+    const next = update(await withLut(project, values, files), id, withMask(rest, item, project))
+    if ('mask' in values && !values.mask) return update(next, id, { ...Object.fromEntries(Object.keys(item).filter((k) => k.startsWith('mask')).map((k) => [k, undefined])), keys: noMask(item).keys })
     return 'transition' in values ? putTransition(settle(next, project), id, transition) : next
   },
   claves(project, { id, ajuste, puntos = [] }) {
     const { list, item } = need(project, id)
-    if (!Object.hasOwn(FIELDS[list], ajuste) || !['zoom', 'size', 'x', 'y', 'angle', 'opacity', 'volume'].includes(ajuste)) throw new Error('ese ajuste no admite claves aquí')
+    if (!Object.hasOwn(FIELDS[list], ajuste) || !['zoom', 'size', 'x', 'y', 'angle', 'opacity', 'volume', ...MASK_KEYS].includes(ajuste)) throw new Error('ese ajuste no admite claves aquí')
     if (!Array.isArray(puntos) || puntos.length > 200 || puntos.some((p) => !Array.isArray(p) || !time(p[0]) || !FIELDS[list][ajuste](p[1]))) throw new Error('puntos no válidos')
     const { [ajuste]: gone, ...keys } = item.keys ?? {} // eslint-disable-line no-unused-vars
     const place = placeOf(project, id)
