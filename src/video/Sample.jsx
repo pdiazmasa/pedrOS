@@ -30,7 +30,7 @@ const both = () => (scenes ??= [
 
 const LENGTH = 1.1 // s que dura la muestra
 /** `enter` o `exit`: animación de entrada o de salida. */
-export default function Sample({ transition, filter, enter, exit, loop, effect }) {
+export default function Sample({ transition, filter, color, grade, enter, exit, loop, effect }) {
   const ref = useRef(null)
   const frame = useRef(0)
   const paint = (p) => {
@@ -38,7 +38,7 @@ export default function Sample({ transition, filter, enter, exit, loop, effect }
     const look = { zoom: 1, x: 0, y: 0, speed: 1 }
     const clips = transition
       ? [{ id: 'a', at: 0, in: 0, out: 2, ...look }, { id: 'b', at: 1, in: 0, out: 2, ...look, transition: { type: transition, duration: 1 } }]
-      : [{ id: 'a', at: 0, in: 0, out: 1, ...look, filter, enter: enter && { type: enter, duration: 1 }, exit: exit && { type: exit, duration: 1 }, loop: loop && { type: loop, speed: 1 } }]
+      : [{ id: 'a', at: 0, in: 0, out: 1, ...look, filter, color, grade, enter: enter && { type: enter, duration: 1 }, exit: exit && { type: exit, duration: 1 }, loop: loop && { type: loop, speed: 1 } }]
     const project = { format: '16:9', media: {}, clips, audio: [], texts: [], overlays: [], captions: [], captionStyle: {}, effects: effect ? [{ id: 'e', type: effect, at: 0, duration: 9, amount: 1 }] : [] }
     drawFrame(ref.current.getContext('2d', { alpha: false }), W, H, project, transition ? 1 + p : enter || exit || loop || effect ? p : 0, new Map([['a', a], ['b', b]]))
   }

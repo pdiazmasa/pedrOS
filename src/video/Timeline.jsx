@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AudioLines, Blend, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Sparkles, Type, Volume2, VolumeX } from 'lucide-react'
 import { TYPE, useCarried } from './carry'
 import {
-  clamp, compact, jointsOf, durationOf, find, layout, lengthOf, markersOf, placeOf, setTrack, settle, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update, withGroups,
+  clamp, compact, jointsOf, durationOf, find, layout, lengthOf, markersOf, placeOf, setTrack, slip, settle, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update, withGroups,
 } from './model'
 import { MenuList } from './kit'
 import Pointers from './Pointers'
@@ -51,15 +51,21 @@ function TrackHead({ row, state, onChange }) {
     const Icon = state[key] ? On : Off
     return <button type="button" aria-label={`${state[key] ? on : off} ${name}`} title={state[key] ? on : off} aria-pressed={Boolean(state[key])} onClick={() => onChange({ [key]: state[key] ? undefined : true })} className={`rounded p-1 hover:bg-surface-elevated ${state[key] ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}><Icon className="h-3.5 w-3.5" strokeWidth={1.75} /></button>
   }
+  const heard = ['clips', 'overlays', 'audio'].includes(row.list) && row.height > EMPTY
+  const volume = state.volume ?? 1
   return (
-    <div className="absolute inset-x-0 flex items-center border-b border-border/60 pl-2" style={{ top: row.top, height: row.height }}>
+    <div className={`absolute inset-x-0 flex items-center border-b border-border/60 pl-2 ${heard ? 'pb-3' : ''}`} style={{ top: row.top, height: row.height }}>
       <Shape className="mr-auto h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.75} aria-label={name} />
       {toggle('locked', Lock, LockOpen, 'Desbloquear', 'Bloquear')}
       {row.list !== 'audio' && toggle('hidden', EyeOff, Eye, 'Mostrar', 'Ocultar')}
       {['clips', 'overlays', 'audio'].includes(row.list) && toggle('muted', VolumeX, Volume2, 'Activar sonido', 'Silenciar')}
+      {heard && <input type="range" aria-label={`Volumen de ${name}`} title={`Volumen de la pista: ${Math.round(volume * 100)} %. Doble clic: 100 %.`} min="0" max="2" step="0.05" value={volume} onChange={(e) => onChange({ volume: Math.abs(e.target.value - 1) < 0.04 ? undefined : Number(e.target.value) }, 'volumen')} onDoubleClick={() => onChange({ volume: undefined })} className={`absolute bottom-1.5 left-2 right-1.5 h-1 cursor-pointer ${volume === 1 ? 'opacity-40 hover:opacity-100' : ''} accent-[#0a84ff]`} />}
     </div>
   )
 }
+
+/** Al deslizar un clip se mira lo que hay en el cabezal o, si está en otro sitio, su principio. */
+const player = ({ project, item }, clock) => { const { start, end } = placeOf(project, item.id); const now = clock.get(); return now >= start && now < end ? now : start }
 
 export default memo(function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onOpen, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
   const scroller = useRef(null)
@@ -196,7 +202,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     }
     const chosen = selected.includes(item.id)
     const more = event.ctrlKey || event.metaKey || event.shiftKey
-    drag.current = { ...point(event), item, list, mode, project, moved: false, chosen, more, ids: withGroups(project, chosen && !more ? selected : [item.id]) }
+    drag.current = { ...point(event), item, list, mode: mode === 'move' && event.altKey && item.in !== undefined && !item.hold ? 'slip' : mode, project, moved: false, chosen, more, ids: withGroups(project, chosen && !more ? selected : [item.id]) }
     // En el móvil, lo que no está elegido deja desplazar la línea de tiempo.
     if (chosen || event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -215,6 +221,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     d.moved = true
     if (!d.chosen) onSelect([d.item.id])
     const key = `${d.mode}-${d.item.id}-${d.x}`
+    if (d.mode === 'slip') { edit(() => slip(d.project, d.item.id, -dx / px), key); onSeek(player(d, clock), true); return }
     if (d.mode !== 'move') {
       const own = placeOf(d.project, d.item.id)
       const edge = d.mode === 'in' ? own.start : own.end
@@ -352,7 +359,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     <div className="flex min-h-0 lg:flex-1">
       <div className="relative w-24 shrink-0 overflow-hidden border-r border-border max-lg:hidden">
         <div ref={heads} className="absolute inset-x-0 top-0">
-          {rows.map((row) => <TrackHead key={`${row.list}-${row.track}`} row={row} state={stateOf(row)} onChange={(values) => edit((p) => setTrack(p, row.list, row.track, values))} />)}
+          {rows.map((row) => <TrackHead key={`${row.list}-${row.track}`} row={row} state={stateOf(row)} onChange={(values, key) => edit((p) => setTrack(p, row.list, row.track, values), key && `${key}-${row.list}-${row.track}`)} />)}
         </div>
         <div className="absolute inset-x-0 top-0 bg-surface" style={{ height: RULER }} />
       </div>

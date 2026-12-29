@@ -5,6 +5,7 @@ import { preview } from './library'
 import { croppedSize, FORMATS, layout, layoutOverlays, clamp, placeOf } from './model'
 import { drawable, framesAt } from './player'
 import { boxOf, drawFrame } from './render'
+import { matchCurves, tidyGrade } from './grade'
 
 const r3 = (n) => Math.round(n * 1000) / 1000
 async function videoOf(id) {
@@ -74,30 +75,51 @@ export async function findScenes(id, from, to) {
   return cuts
 }
 
-/** Ajustes de color para que el clip se vea bien expuesto. */
-export async function autoColor(project, id) {
+/** Colores de un elemento, solo y a pantalla completa: llama a `each` con los píxeles de varios momentos. `change`: ajustes que se le quitan o cambian. */
+async function look(project, id, change, each) {
   const place = placeOf(project, id)
   // Solo ese elemento, a pantalla completa y con su LUT, sin los ajustes que ya tenga.
-  const alone = { ...place.clip, color: undefined, filter: undefined, keys: undefined, enter: undefined, exit: undefined, transition: undefined, blend: undefined, cutout: undefined, chroma: undefined, brush: undefined, opacity: 1, fit: undefined, zoom: 1, x: 0, y: 0, size: undefined, angle: 0, ...(place.clip.duration !== undefined && { hold: place.clip.duration, duration: undefined, in: 0, out: 0 }) }
+  const alone = { ...place.clip, ...change, keys: undefined, enter: undefined, exit: undefined, transition: undefined, blend: undefined, cutout: undefined, chroma: undefined, brush: undefined, opacity: 1, fit: undefined, zoom: 1, x: 0, y: 0, size: undefined, angle: 0, ...(place.clip.duration !== undefined && { hold: place.clip.duration, duration: undefined, in: 0, out: 0 }) }
   const only = { ...project, clips: [alone], overlays: [], texts: [], effects: [], captions: [], tracks: {} }
   const places = layout(only)
   const [w, h] = [96, 96]
   const context = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })
-  const lights = []
-  let [red, blue, color] = [0, 0, 0]
   for (const part of [0.1, 0.3, 0.5, 0.7, 0.9]) {
     const time = place.start + (place.end - place.start) * part
     const frames = await framesAt(only, [...places, ...layoutOverlays(only)], time)
     if (!frames.size) continue
     drawFrame(context, w, h, only, time, frames, places, [])
-    const { data } = context.getImageData(0, 0, w, h)
-    for (let i = 0; i < data.length; i += 4) { const [r, g, b] = [data[i], data[i + 1], data[i + 2]]; lights.push((r * 0.299 + g * 0.587 + b * 0.114) / 255); red += r; blue += b; color += (Math.max(r, g, b) - Math.min(r, g, b)) / 255 }
+    each(context.getImageData(0, 0, w, h).data)
   }
+}
+
+/** Ajustes de color para que el clip se vea bien expuesto. */
+export async function autoColor(project, id) {
+  const { clip } = placeOf(project, id)
+  const lights = []
+  let [red, blue, color] = [0, 0, 0]
+  await look(project, id, { color: undefined, filter: undefined }, (data) => {
+    for (let i = 0; i < data.length; i += 4) { const [r, g, b] = [data[i], data[i + 1], data[i + 2]]; lights.push((r * 0.299 + g * 0.587 + b * 0.114) / 255); red += r; blue += b; color += (Math.max(r, g, b) - Math.min(r, g, b)) / 255 }
+  })
   if (!lights.length) throw new Error('No se ha podido leer la imagen.')
   const n = lights.length
   const middle = lights.reduce((a, b) => a + b, 0) / n
   lights.sort((a, b) => a - b)
   const range = lights[Math.floor(n * 0.98)] - lights[Math.floor(n * 0.02)]
   const near = (v, min, max) => Math.round(clamp(v, min, max) * 100) / 100
-  return { ...place.clip.color, brightness: near((0.46 - middle) * 1.1, -0.3, 0.4), contrast: near((0.82 - range) * 0.9, 0, 0.35), saturation: near((0.22 - color / n) * 1.2, 0, 0.3), warmth: near(((blue - red) / n / 255) * 1.4, -0.3, 0.3), shadows: near((0.3 - lights[n >> 2]) * 0.8, 0, 0.25) }
+  return { ...clip.color, brightness: near((0.46 - middle) * 1.1, -0.3, 0.4), contrast: near((0.82 - range) * 0.9, 0, 0.35), saturation: near((0.22 - color / n) * 1.2, 0, 0.3), warmth: near(((blue - red) / n / 255) * 1.4, -0.3, 0.3), shadows: near((0.3 - lights[n >> 2]) * 0.8, 0, 0.25) }
+}
+
+/** Curvas para que un clip se parezca en color a otro. Mantiene las ruedas y los colores sueltos que ya tuviera. */
+export async function matchColor(project, id, other) {
+  const channels = async (key, change) => {
+    const all = [[], [], []]
+    await look(project, key, change, (data) => { for (let i = 0; i < data.length; i += 12) for (let c = 0; c < 3; c++) all[c].push(data[i + c] / 255) })
+    if (!all[0].length) throw new Error('No se ha podido leer la imagen.')
+    return all.map((list) => list.sort((a, b) => a - b))
+  }
+  const { clip } = placeOf(project, id)
+  const { m, ...own } = clip.grade?.curves ?? {} // eslint-disable-line no-unused-vars
+  const from = await channels(id, { grade: { ...clip.grade, curves: m && { m } } })
+  return tidyGrade({ ...clip.grade, curves: { ...(m && { m }), ...matchCurves(from, await channels(other, {})) } })
 }

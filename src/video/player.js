@@ -9,6 +9,7 @@ import { fontsOf, loadFonts } from './fonts'
 import { loadCutout } from './cutout'
 import { gather, innerOf, planOf } from './nest'
 import { drawFrame, paintInner, widthOf } from './render'
+import { meterOn } from './meter'
 import { scheduleSound } from './sound'
 import { loadPaths } from './steady'
 import { viewSize } from './view'
@@ -209,7 +210,7 @@ export class Player {
     this.duration = durationOf(project)
     const { width, height } = frameSize(project.format, this.short)
     if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height })
-    if (this.playing) this.play(this.time)
+    if (this.playing) this.play(this.time, this.silent, this.rate)
     else this.seek(Math.min(this.time, this.duration))
   }
 
@@ -229,7 +230,7 @@ export class Player {
   /** Instante quieto. Si se piden muchos seguidos, solo se dibuja el último. `rough`: mientras se arrastra; al parar se afina. */
   async seek(time, rough = false) {
     touch()
-    if (this.playing) { this.play(time); return }
+    if (this.playing) { this.play(time, this.silent, this.rate); return }
     clearTimeout(this.settle)
     this.rough = rough
     if (rough) this.settle = setTimeout(() => this.seek(this.time), 160)
@@ -257,8 +258,9 @@ export class Player {
   }
 
   /** `silent`: sin sonido, para grabar la voz por encima. */
-  async play(from = this.time, silent = this.silent) {
+  async play(from = this.time, silent = this.silent, rate = 1) {
     this.silent = silent
+    this.rate = rate
     this.halt()
     if (!this.duration) return
     const start = from >= this.duration - 0.05 ? 0 : Math.max(0, from)
@@ -266,7 +268,10 @@ export class Player {
     this.playing = true
     this.release ??= hold()
     this.onState(true)
-    this.audio ??= new AudioContext({ latencyHint: 'playback' })
+    if (!this.audio) {
+      this.audio = new AudioContext({ latencyHint: 'playback' })
+      this.out = meterOn(this.audio)
+    }
     const run = (this.run = { stopped: false, nodes: new Set() })
     if (this.audio.state !== 'running') await this.audio.resume()
     this.open(start)
@@ -275,11 +280,11 @@ export class Player {
     while (!run.stopped && performance.now() < limit && !allReady(this.readers, this.places, start)) await wait(10)
     if (run.stopped) return
     const origin = this.audio.currentTime + 0.08 - start
-    for (const sound of silent ? [] : soundtrack(this.project)) {
+    for (const sound of silent || rate !== 1 ? [] : soundtrack(this.project)) {
       const kind = this.project.media[sound.media]?.kind
       const lead = async () => {
         while (!run.stopped && sound.at > this.time + 3) await wait(Math.min(4000, (sound.at - this.time - 2.8) * 1000))
-        if (!run.stopped) await scheduleSound(this.audio, this.audio.destination, await preview(sound.media, kind), sound, origin, Math.max(start, 0), run)
+        if (!run.stopped) await scheduleSound(this.audio, this.out, await preview(sound.media, kind), sound, origin, Math.max(start, 0), run)
       }
       lead().catch((e) => { if (!run.stopped) console.error('Sonido:', e) })
     }
@@ -293,7 +298,7 @@ export class Player {
         if (this.auto && fps < Math.min(this.project.fps ?? 30, 60) * 0.7 && this.short > 360) this.resize(this.short > 540 ? 540 : 360)
         ;[count, since] = [0, now]
       }
-      const time = Math.max(start, this.audio.currentTime - origin)
+      const time = Math.max(start, start + (this.audio.currentTime - origin - start) * rate)
       if (time >= this.duration) {
         this.pause()
         this.seek(this.duration)

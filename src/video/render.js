@@ -84,12 +84,41 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   ctx.translate(box.x + pose.dx * W, box.y + pose.dy * H)
   ctx.rotate((box.angle + pose.angle) * RAD)
   ctx.scale(pose.scale, pose.scale)
+  const shaped = clip.round || clip.border || clip.shade
+  if (shaped) shapeFor(ctx, clip, box, Math.min(W, H))
   if (look) ctx.filter = cssFilter(look)
   drawTurned(ctx, clip, graded, { x: -box.w / 2, y: -box.h / 2, w: box.w, h: box.h })
   ctx.filter = 'none'
   // La capa de color taparía lo transparente de un logo o de un croma.
   if (look && !frame.image && !transparent(clip)) tint(ctx, look, -box.w / 2, -box.h / 2, box.w, box.h)
+  if (shaped) {
+    ctx.restore()
+    if (clip.border) { outline(ctx, clip, box); ctx.strokeStyle = clip.border.color; ctx.lineWidth = clip.border.width * Math.min(W, H); ctx.stroke() }
+  }
   ctx.restore()
+}
+
+const outline = (ctx, { round = 0 }, { w, h }) => { ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, round * Math.min(w, h)) }
+/** Sombra y esquinas: lo que se dibuje después queda dentro. Hay que cerrarlo con `restore`. */
+function shapeFor(ctx, clip, box, side) {
+  if (clip.shade) {
+    ctx.save()
+    outline(ctx, clip, box)
+    ctx.shadowColor = `rgba(0,0,0,${clip.shade})`
+    ctx.shadowBlur = side * 0.06
+    ctx.shadowOffsetY = side * 0.012
+    ctx.fillStyle = '#000'
+    // Lo de dentro no se pinta: si no, taparía lo que se ve a través de un logo.
+    const hole = new Path2D()
+    hole.rect(-box.w * 5, -box.h * 5, box.w * 10, box.h * 10)
+    hole.roundRect(-box.w / 2, -box.h / 2, box.w, box.h, (clip.round ?? 0) * Math.min(box.w, box.h))
+    ctx.clip(hole, 'evenodd')
+    ctx.fill()
+    ctx.restore()
+  }
+  ctx.save()
+  outline(ctx, clip, box)
+  ctx.clip()
 }
 
 /** Dibuja el fotograma en `box`, con su giro y su espejo. */

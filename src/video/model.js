@@ -291,6 +291,14 @@ export function moveClip(project, id, index) {
 const shiftWords = (item, by) => (item.words ? { ...item, words: item.words.map((w) => ({ ...w, in: round(w.in + by), out: round(w.out + by) })) } : item)
 
 /** Cambia el inicio (`edge` = 'in') o el final de un elemento `delta` segundos. */
+/** Cambia qué trozo del original se ve, sin mover el elemento ni su duración. `delta`: segundos del montaje. */
+export function slip(project, id, delta) {
+  const { item } = find(project, id) ?? {}
+  if (!item || item.in === undefined || item.hold || item.curve || item.duration !== undefined) return project
+  const total = project.media[item.media]?.duration ?? item.out
+  const move = clamp(delta * speedOf(item) * (item.reverse ? -1 : 1), -item.in, total - item.out)
+  return update(project, id, { in: round(item.in + move), out: round(item.out + move) })
+}
 export function trim(project, id, edge, delta) {
   const found = find(project, id)
   if (!found) return project
@@ -503,11 +511,13 @@ export function setGroup(project, ids, on) {
 
 /* ── Copiar el aspecto de un elemento a otros ── */
 const LOOK = {
-  picture: ['color', 'filter', 'lut', 'opacity', 'enter', 'exit', 'loop', 'flip', 'chroma', 'cutout', 'stable', 'smooth'],
-  sound: ['volume', 'gain', 'denoise', 'fadeIn', 'fade'],
+  picture: ['color', 'filter', 'lut', 'grade', 'opacity', 'enter', 'exit', 'loop', 'flip', 'chroma', 'cutout', 'stable', 'smooth', 'round', 'border', 'shade'],
+  sound: ['volume', 'gain', 'denoise', 'fadeIn', 'fade', 'studio', 'eq'],
   texts: ['size', 'color', 'font', 'bold', 'italic', 'stroke', 'box', 'shadow', 'align', 'spacing', 'line', 'opacity', 'enter', 'exit', 'loop', 'behind'],
 }
-const looks = (list) => (list === 'texts' ? LOOK.texts : list === 'audio' ? LOOK.sound : list === 'effects' ? ['color', 'filter', 'lut', 'amount'] : [...LOOK.picture, ...LOOK.sound])
+const looks = (list) => (list === 'texts' ? LOOK.texts : list === 'audio' ? LOOK.sound : list === 'effects' ? ['color', 'filter', 'lut', 'grade', 'amount'] : [...LOOK.picture, ...LOOK.sound])
+/** Solo el aspecto de un elemento, para guardarlo. */
+export const lookOfItem = ({ list, item }) => Object.fromEntries([...looks(list), ...(list === 'texts' ? ['gradient', 'bend', 'text'] : [])].filter((k) => item[k] !== undefined).map((k) => [k, item[k]]))
 /** `source`: { list, item }. A cada uno solo le llega lo que admite. */
 export function pasteLook(project, source, ids) {
   return ids.reduce((next, id) => {
@@ -669,16 +679,18 @@ export function soundtrack(project) {
     else dips.push({ at, end: until })
   }
   /** Con lo que hace falta para que suene: lo del elemento, más dónde empieza y los fundidos. */
-  const sound = ({ media, in: from, out, volume = 1, speed, curve, pitch, gain, denoise, keys, reverse, fadeIn = 0, fade = 0 }, at, extra) => {
-    const base = { media, at, in: from, out, volume, speed, curve, pitch, gain, denoise, reverse, keys: keys?.volume && { volume: keys.volume } }
+  const sound = ({ media, in: from, out, volume = 1, speed, curve, pitch, gain, denoise, studio, eq, keys, reverse, fadeIn = 0, fade = 0 }, at, extra) => {
+    const base = { media, at, in: from, out, volume, studio, eq, speed, curve, pitch, gain, denoise, reverse, keys: keys?.volume && { volume: keys.volume } }
     if (at + lengthOf(base) > end) base[reverse ? 'in' : 'out'] = sourceFrom({ ...base }, end - at)
     const half = lengthOf({ ...base }) / 2
     return { ...base, fadeIn: Math.min(fadeIn, half), fadeOut: Math.min(fade, half), ...extra }
   }
-  const clips = places.flatMap(({ clip, start, overlap }, i) => (clip.hold ? [] : [sound(clip, start, { fadeIn: Math.max(overlap, clip.fadeIn ?? 0), fadeOut: Math.max(places[i + 1]?.overlap ?? 0, clip.fade ?? 0) })]))
-  const audio = project.audio.filter((a) => a.at < end && !trackState(project, 'audio', a.track).muted).map((a) => sound(a, a.at, { dips: a.duck ? dips : null }))
-  const over = project.overlays.filter((o) => o.duration === undefined && o.at < end && !trackState(project, 'overlays', o.track).muted).map((o) => sound(o, o.at))
-  const all = [...(trackState(project, 'clips').muted ? [] : clips), ...audio, ...over].filter((s) => (s.volume > 0 || s.keys) && s.out > s.in)
+  /** El volumen de su pista. */
+  const tuned = (list, track) => { const level = trackState(project, list, track).volume ?? 1; return level === 1 ? {} : { level } }
+  const clips = places.flatMap(({ clip, start, overlap }, i) => (clip.hold ? [] : [sound(clip, start, { fadeIn: Math.max(overlap, clip.fadeIn ?? 0), fadeOut: Math.max(places[i + 1]?.overlap ?? 0, clip.fade ?? 0), ...tuned('clips') })]))
+  const audio = project.audio.filter((a) => a.at < end && !trackState(project, 'audio', a.track).muted).map((a) => sound(a, a.at, { dips: a.duck ? dips : null, ...tuned('audio', a.track) }))
+  const over = project.overlays.filter((o) => o.duration === undefined && o.at < end && !trackState(project, 'overlays', o.track).muted).map((o) => sound(o, o.at, tuned('overlays', o.track)))
+  const all = [...(trackState(project, 'clips').muted ? [] : clips), ...audio, ...over].filter((s) => (s.volume > 0 || s.keys) && s.level !== 0 && s.out > s.in)
   return all.flatMap((s) => (project.media[s.media]?.kind === 'nest' ? soundsInside(project, s) : [s]))
 }
 /** Lo que suena dentro de un subproyecto, ya colocado en el montaje de fuera. */
@@ -691,7 +703,7 @@ function soundsInside(project, nest) {
     if (b - a < 0.02) return []
     const [from, to] = [sourceFrom(s, a - start), sourceFrom(s, b - start)]
     return [{
-      ...s, at: outside(a), in: Math.min(from, to), out: Math.max(from, to), volume: s.volume * nest.volume * (nest.gain ?? 1),
+      ...s, at: outside(a), in: Math.min(from, to), out: Math.max(from, to), volume: s.volume * nest.volume * (nest.gain ?? 1), level: (s.level ?? 1) * (nest.level ?? 1), denoise: s.denoise || nest.denoise, studio: s.studio ?? nest.studio, eq: s.eq ?? nest.eq,
       ...(rate !== 1 && { speed: s.curve ? undefined : (s.speed ?? 1) * rate, curve: s.curve?.map(([t, v]) => [t, v * rate]), pitch: s.pitch || nest.pitch }),
       fadeIn: Math.max(a === start ? s.fadeIn / rate : 0, a - nest.in < 0.02 ? nest.fadeIn : 0), fadeOut: Math.max(b === end ? s.fadeOut / rate : 0, nest.out - b < 0.02 ? nest.fadeOut : 0),
       dips: s.dips?.map((d) => ({ at: outside(d.at), end: outside(d.end) })) ?? null,

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Ban, BetweenHorizontalStart, Clapperboard, FlipHorizontal2, FolderOpen, Layers, Pipette, Replace, Rewind, RotateCcw, RotateCw, ScanFace, Type } from 'lucide-react'
 import { ANIMATIONS, LOOPS } from './animate'
-import { autoColor, findScenes, followPeople } from './assist'
+import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { CaptionStyle } from './CaptionsPanel'
 import { ColorLook } from './ColorLook'
 import EffectPanel from './EffectPanel'
@@ -11,8 +11,11 @@ import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
-import { normalizeGain } from './sound'
+import { BANDS } from './sound'
 import SpeedPanel from './SpeedPanel'
+import GradePanel from './GradePanel'
+import { gainOf } from './tasks'
+import { minutes } from './useTime'
 import TextPanel, { StickerPanel } from './TextPanel'
 import Sample from './Sample'
 import { LEVELS, useSteadyState } from './steady'
@@ -131,7 +134,7 @@ function Sound({ item, media, set, context, endGroup, children }) {
     if (!on) { set({ gain: undefined }); return }
     setState('Midiendo…')
     try {
-      set({ gain: await normalizeGain(await preview(item.media, media.kind), item.in, item.out) })
+      set({ gain: await gainOf(context.project, item) })
       setState('')
     } catch (e) {
       console.error('Normalizar:', e)
@@ -141,15 +144,32 @@ function Sound({ item, media, set, context, endGroup, children }) {
   return (
     <div className="space-y-2">
       <Prop context={context} prop="volume" label="Volumen" max={2} rest={1} />
+      <Group title="Voz">
+        <Toggle label="Voz de estudio" checked={Boolean(item.studio)} onChange={(on) => set({ studio: on ? 0.6 : undefined })} />
+        {item.studio > 0 && <Slider label="Cuánto" value={item.studio} min={0.1} onChange={(studio) => set({ studio }, 'studio')} onEnd={endGroup} />}
+        <Toggle label="Reducir ruido" checked={Boolean(item.denoise)} onChange={(on) => set({ denoise: on || undefined })} />
+        <Toggle label="Normalizar intensidad" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
+      </Group>
+      <Group title="Ecualizador">{BANDS.map(([id, label]) => <Slider key={id} label={label} min={-12} max={12} step={0.5} scale={1} digits={1} rest={0} suffix="dB" value={item.eq?.[id] ?? 0} onChange={(v) => { const eq = { ...item.eq, [id]: v || undefined }; set({ eq: Object.values(eq).some(Boolean) ? eq : undefined }, `eq-${id}`) }} onEnd={endGroup} />)}</Group>
       <Slider label="Aparición" rest={0} value={item.fadeIn ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fadeIn: v || undefined }, 'fadeIn')} onEnd={endGroup} />
       <Slider label="Desaparición" rest={0} value={item.fade ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fade: v || undefined }, 'fade')} onEnd={endGroup} />
-      {media.kind !== 'nest' && <div className="border-t border-border pt-1">
-        <Toggle label="Normalizar intensidad" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
-        <Toggle label="Reducir ruido" checked={Boolean(item.denoise)} onChange={(on) => set({ denoise: on || undefined })} />
-      </div>}
       {media.kind !== 'nest' && <Beats item={item} media={media} set={set} />}
       {children}
     </div>
+  )
+}
+
+/** Igualar el color al de otro clip del montaje. */
+function Match({ project, item, set }) {
+  const [other, setOther] = useState('')
+  const rest = [...layout(project).map((p) => p.clip), ...project.overlays].filter((c) => c.id !== item.id && project.media[c.media]?.kind === 'video')
+  if (!rest.length) return null
+  const chosen = rest.some((c) => c.id === other) ? other : rest[0].id
+  return (
+    <Group title="Igualar el color">
+      <select aria-label="Clip de referencia" value={chosen} onChange={(e) => setOther(e.target.value)} className={FIELD}>{rest.map((c) => <option key={c.id} value={c.id}>{`${minutes(c.at)} · ${project.media[c.media].name}`}</option>)}</select>
+      <Task label="Copiar su color" busy="Comparando…" run={async () => { set({ grade: await matchColor(project, item.id, chosen) }) }} />
+    </Group>
   )
 }
 
@@ -162,6 +182,18 @@ function Task({ label, busy, run }) {
     try { setState((await run()) ?? '') } catch (e) { console.error(`${label}:`, e); setState(e.message) }
   }
   return <div className="mt-2"><button type="button" disabled={working} onClick={start} className={`w-full ${SECONDARY}`}>{working ? busy : label}</button>{state && !working && <p role="status" className="mt-1 text-xs text-muted-foreground">{state}</p>}</div>
+}
+
+/** Esquinas, borde y sombra. */
+function Edges({ item, set, endGroup }) {
+  return (
+    <Group title="Marco">
+      <Slider label="Esquinas redondas" value={item.round ?? 0} max={0.5} scale={200} rest={0} onChange={(v) => set({ round: v || undefined }, 'round')} onEnd={endGroup} />
+      <Slider label="Sombra" value={item.shade ?? 0} rest={0} onChange={(v) => set({ shade: v || undefined }, 'shade')} onEnd={endGroup} />
+      <Toggle label="Borde" checked={Boolean(item.border)} onChange={(on) => set({ border: on ? { color: '#ffffff', width: 0.012 } : undefined })} />
+      {item.border && <div className="flex items-center gap-2"><Color label="Color del borde" value={item.border.color} onChange={(color) => set({ border: { ...item.border, color } }, 'border')} onEnd={endGroup} /><span className="min-w-0 flex-1"><Slider label="Grosor" value={item.border.width} min={0.002} max={0.06} step={0.001} scale={1000} suffix="" onChange={(width) => set({ border: { ...item.border, width } }, 'border')} onEnd={endGroup} /></span></div>}
+    </Group>
+  )
 }
 
 const SIDES = [['l', 'Izquierda'], ['r', 'Derecha'], ['t', 'Arriba'], ['b', 'Abajo']]
@@ -320,6 +352,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
             />
           </Group>
           <Crop item={item} media={media} set={set} endGroup={endGroup} />
+          <Edges item={item} set={set} endGroup={endGroup} />
           {media.kind === 'video' && !item.hold && <Steady item={item} set={set} />}
           {item.hold && !over && <Slider label="Duración" value={item.hold} min={0.2} max={30} step={0.1} scale={1} digits={1} suffix="s" onChange={(hold) => set({ hold }, 'hold')} onEnd={endGroup} />}
           {!over && (item.transition || joined(layout(project), index)) && (
@@ -349,7 +382,9 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       {section === 'color' && (
         <>
           <ColorLook item={item} set={set} endGroup={endGroup} lut={media.kind === 'video' || nested} luts={luts} onLut={onLut} action={!nested && <Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); set({ color }) }} />} />
-          {!over && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
+          <GradePanel item={item} set={set} endGroup={endGroup} />
+          <Match project={project} item={item} set={set} />
+          {!over && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut, grade: item.grade }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
         </>
       )}
     </div>

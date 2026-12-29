@@ -6,7 +6,7 @@ import { canSaveDirect, disk, diskExport } from './disk'
 import { FIELD, PRIMARY, QUIET, SECONDARY } from './kit'
 import { canPickFile, chosenFile, temporaryFile } from './media'
 import { original } from './library'
-import { bitrateFor, exportVideo } from './exporter'
+import { bitrateFor, exportGif, exportSound, exportVideo } from './exporter'
 import { durationOf, frameSize, slice, usedMedia } from './model'
 
 const clock = (s) => (s >= 60 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`)
@@ -27,8 +27,9 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
   const [title, setTitle] = useState(name)
   const [folder, setFolder] = useState(own)
   const [options, setOptions] = useState(() => ({ quality: 1, codec: 'hevc', format: 'mp4', flow: false, ...saved(), short: project.short ?? 1080, fps: project.fps ?? 30 }))
-  const choose = (values) => setOptions((now) => { const next = { ...now, ...values }; try { localStorage.setItem(KEY, JSON.stringify({ quality: next.quality, codec: next.codec, format: next.format, flow: next.flow })) } catch { /* sin espacio */ } return next })
-  const format = disk && !canSaveDirect ? 'mp4' : options.format
+  const choose = (values) => setOptions((now) => { const next = { ...now, ...values }; try { localStorage.setItem(KEY, JSON.stringify({ quality: next.quality, codec: next.codec, format: ['mp4', 'mov'].includes(next.format) ? next.format : now.format, flow: next.flow })) } catch { /* sin espacio */ } return next })
+  const format = disk && !canSaveDirect && options.format === 'mov' ? 'mp4' : options.format
+  const film = format === 'mp4' || format === 'mov'
   const control = useRef(null)
   const [progress, setProgress] = useState(null) // { done, left }
   const [result, setResult] = useState(null) // archivo listo (móvil), ruta (programa) o true
@@ -54,6 +55,18 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
       const missing = []
       for (const [id, { kind }] of Object.entries(usedMedia(project))) if (!(await original(id, kind, true))) missing.push(id)
       if (missing.length) { onMissing(missing); return }
+      if (!film) {
+        control.current = new AbortController()
+        setProgress({ done: 0, left: null })
+        const { signal } = control.current
+        const data = format === 'gif' ? await exportGif(project, { short: Math.min(480, options.short), signal, onProgress: (done) => setProgress({ done, left: null }) }) : await exportSound(project, { format, signal })
+        if (disk && format !== 'gif') { setResult((await disk.saveFile(folder, file, data)).path); return }
+        const url = URL.createObjectURL(new Blob([data], { type: format === 'gif' ? 'image/gif' : 'audio/mp4' }))
+        Object.assign(document.createElement('a'), { href: url, download: file }).click()
+        setTimeout(() => URL.revokeObjectURL(url), 60000)
+        setResult(true)
+        return
+      }
       if (disk) {
         saving = await diskExport(title.trim() || 'Vídeo', folder, format)
         if (!saving) return
@@ -107,14 +120,14 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
         <div className="space-y-2">
           <Row label="Nombre"><input aria-label="Nombre del archivo" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} className={FIELD} /></Row>
           {disk && <Row label="Carpeta"><button type="button" title={folder ?? undefined} onClick={async () => { const path = await disk.pickFolder(folder); if (path) setFolder(path) }} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir'}</button></Row>}
-          <Row label="Resolución"><select aria-label="Resolución" value={options.short} onChange={(e) => choose({ short: Number(e.target.value) })} className={FIELD}>{SIZES.map(([short, label]) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${label} · ${width} × ${height}`}</option> })}</select></Row>
+          <Row label="Formato"><select aria-label="Formato del archivo" value={format} onChange={(e) => choose({ format: e.target.value })} className={FIELD}><option value="mp4">Vídeo MP4</option><option value="mov" disabled={Boolean(disk) && !canSaveDirect}>Vídeo MOV</option><option value="m4a">Solo el sonido, M4A</option><option value="wav">Solo el sonido, WAV</option><option value="gif">GIF, sin sonido</option></select></Row>
+          {film && <><Row label="Resolución"><select aria-label="Resolución" value={options.short} onChange={(e) => choose({ short: Number(e.target.value) })} className={FIELD}>{SIZES.map(([short, label]) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${label} · ${width} × ${height}`}</option> })}</select></Row>
           <Row label="Tasa de bits"><select aria-label="Tasa de bits" value={options.quality} onChange={(e) => choose({ quality: Number(e.target.value) })} className={FIELD}>{QUALITIES.map(([quality, label]) => <option key={quality} value={quality}>{`${label} · ${Math.round(bitrateFor(project, { ...options, quality }) / 1e6)} Mbps`}</option>)}</select></Row>
           <Row label="Codificación"><select aria-label="Codificación" value={options.codec} onChange={(e) => choose({ codec: e.target.value })} className={FIELD}><option value="hevc">HEVC</option><option value="avc">H.264</option></select></Row>
-          <Row label="Formato"><select aria-label="Formato del archivo" value={format} disabled={Boolean(disk) && !canSaveDirect} onChange={(e) => choose({ format: e.target.value })} className={FIELD}><option value="mp4">MP4</option><option value="mov">MOV</option></select></Row>
-          <Row label="Imágenes/s"><select aria-label="Imágenes por segundo al exportar" value={options.fps} onChange={(e) => choose({ fps: Number(e.target.value) })} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, options.fps])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select></Row>
+          <Row label="Imágenes/s"><select aria-label="Imágenes por segundo al exportar" value={options.fps} onChange={(e) => choose({ fps: Number(e.target.value) })} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, options.fps])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select></Row></>}
           {range && <Toggle label="Solo la franja marcada" checked={part} onChange={setPart} />}
-          <Toggle label="Flujo óptico en todo el vídeo" checked={options.flow} onChange={(flow) => choose({ flow })}><span className="ml-1 text-muted-foreground">(tarda más)</span></Toggle>
-          <p className="pt-1 text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))} · unos {Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB</p>
+          {film && <Toggle label="Flujo óptico en todo el vídeo" checked={options.flow} onChange={(flow) => choose({ flow })}><span className="ml-1 text-muted-foreground">(tarda más)</span></Toggle>}
+          <p className="pt-1 text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))}{film && ` · unos ${Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB`}{format === 'gif' && ' · 12 imágenes por segundo. Mejor corto: los GIF pesan mucho.'}</p>
           <button type="button" onClick={start} className={`w-full ${PRIMARY}`}>Exportar</button>
         </div>
       )}

@@ -99,7 +99,7 @@ export function drawLayer(ctx, W, H, item, time) {
   const amount = item.amount ?? 1
   if (item.type !== 'adjust' && item.type !== 'filter') { drawEffect(ctx, W, H, item.type, amount, time * (item.speed ?? 1)); return }
   const look = lookOf(item)
-  if ((!look && !item.lut) || !amount) return
+  if ((!look && !item.lut && !item.grade) || !amount) return
   const graded = applyLut({ width: W, height: H, draw: (target, ...box) => target.drawImage(ctx.canvas, ...box) }, item, W, H, look)
   ctx.save()
   ctx.globalAlpha = amount

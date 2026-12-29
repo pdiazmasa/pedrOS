@@ -1,5 +1,5 @@
 /** Exporta el montaje desde los originales, fotograma a fotograma. */
-import { AudioBufferSource, CanvasSink, CanvasSource, MovOutputFormat, Mp4OutputFormat, Output, VideoSampleSink } from 'mediabunny'
+import { AudioBufferSource, BufferTarget, CanvasSink, CanvasSource, MovOutputFormat, Mp4OutputFormat, Output, VideoSampleSink, WavOutputFormat } from 'mediabunny'
 import { full, picture } from './library'
 import { framesBackwards } from './backwards'
 import { requireCutout } from './cutout'
@@ -157,21 +157,12 @@ function follow({ project, layers }, { short, total, clock, sources }) {
   }
 }
 
-/** `quality`: 1 es la tasa de bits recomendada. `format`: 'mp4' o 'mov'. */
-export async function exportVideo(project, { short, fps = project.fps ?? 30, quality = 1, codec: wanted = 'hevc', format = 'mp4', flow = false, target, onProgress, signal }) {
-  project = { ...(flow ? smoothAll(project) : project), fps }
-  const { width, height } = frameSize(project.format, short)
-  const duration = durationOf(project)
-  const total = Math.max(1, Math.round(duration * fps))
-  const places = layout(project)
-  const captions = placeCaptions(project)
-  const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
-
-  const everything = gather(project)
+/** Abre los originales del proyecto. `kinds`: solo esos tipos. */
+async function openAll(project, kinds = null) {
   const opened = new Map()
   const images = new Map()
   for (const [id, { kind, name }] of Object.entries(usedMedia(project))) {
-    if (kind === 'lut') continue
+    if (kind === 'lut' || (kinds && !kinds.includes(kind))) continue
     if (kind === 'image') {
       const image = await picture(id)
       if (!image) throw new Error(`Falta el archivo ${name}.`)
@@ -182,22 +173,90 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.set(id, source)
   }
+  return { opened, images }
+}
+async function prepareLook(everything, signal) {
   await loadFonts(everything)
   await requireLuts(everything)
   await requireCutout(everything)
   requireSmooth(everything)
   requireEffects(everything)
   await loadPaths(everything, signal)
-  await ensureAac()
-
-  // El sonido se mezcla entero antes: ocupa poco y así no puede desajustarse.
+}
+const stopper = (signal) => () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
+/** Todo el sonido junto, o null si no hay: ocupa poco y así no puede desajustarse. */
+async function mix(project, opened, stop) {
   const sounds = soundtrack(project)
-  let mixed = null
-  if (sounds.length) {
-    const context = new OfflineAudioContext(2, Math.ceil(duration * RATE), RATE)
-    for (const sound of sounds) { stop(); await scheduleSound(context, context.destination, opened.get(sound.media), sound, 0) }
-    mixed = await context.startRendering()
+  if (!sounds.length) return null
+  const context = new OfflineAudioContext(2, Math.ceil(durationOf(project) * RATE), RATE)
+  for (const sound of sounds) { stop(); await scheduleSound(context, context.destination, opened.get(sound.media), sound, 0) }
+  return context.startRendering()
+}
+
+/** Solo el sonido, en 'm4a' o 'wav'. Devuelve los bytes. */
+export async function exportSound(project, { format, signal }) {
+  const { opened } = await openAll(project, ['video', 'audio'])
+  try {
+    const mixed = await mix(project, opened, stopper(signal))
+    if (!mixed) throw new Error('El montaje no tiene sonido.')
+    if (format === 'm4a') await ensureAac()
+    const output = new Output({ format: format === 'wav' ? new WavOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() })
+    const audio = new AudioBufferSource(format === 'wav' ? { codec: 'pcm-s16' } : AAC)
+    output.addAudioTrack(audio)
+    await output.start()
+    await audio.add(mixed)
+    audio.close()
+    await output.finalize()
+    return new Uint8Array(output.target.buffer)
+  } finally {
+    for (const { input } of opened.values()) input.dispose()
   }
+}
+
+/** GIF que se repite, sin sonido. Devuelve los bytes. */
+export async function exportGif(project, { short = 360, fps = 12, onProgress, signal }) {
+  const { GIFEncoder, quantize, applyPalette } = await import('gifenc')
+  const stop = stopper(signal)
+  const { width, height } = frameSize(project.format, short)
+  const total = Math.max(1, Math.round(durationOf(project) * fps))
+  if (total > 1200) throw new Error('Es demasiado largo para un GIF. Marca una franja más corta.')
+  const places = layout(project)
+  const captions = placeCaptions(project)
+  await prepareLook(gather(project), signal)
+  const { opened, images } = await openAll(project)
+  const reader = follow({ project, layers: [...places, ...layoutOverlays(project)] }, { short, total, clock: (n) => n / fps, sources: { opened, images } })
+  const context = new OffscreenCanvas(width, height).getContext('2d', { alpha: false, willReadFrequently: true })
+  const gif = GIFEncoder()
+  try {
+    for (let i = 0; i < total; i++) {
+      stop()
+      drawFrame(context, width, height, project, i / fps, await reader.take(i), places, captions)
+      const { data } = context.getImageData(0, 0, width, height)
+      const palette = quantize(data, 256)
+      gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: 1000 / fps })
+      if (i % 5 === 0) onProgress(i / total)
+    }
+    gif.finish()
+    return gif.bytes()
+  } finally {
+    await reader.close()
+    for (const { input } of opened.values()) input.dispose()
+  }
+}
+
+/** `quality`: 1 es la tasa de bits recomendada. `format`: 'mp4' o 'mov'. */
+export async function exportVideo(project, { short, fps = project.fps ?? 30, quality = 1, codec: wanted = 'hevc', format = 'mp4', flow = false, target, onProgress, signal }) {
+  project = { ...(flow ? smoothAll(project) : project), fps }
+  const { width, height } = frameSize(project.format, short)
+  const duration = durationOf(project)
+  const total = Math.max(1, Math.round(duration * fps))
+  const places = layout(project)
+  const captions = placeCaptions(project)
+  const stop = stopper(signal)
+  await prepareLook(gather(project), signal)
+  const { opened, images } = await openAll(project)
+  await ensureAac()
+  const mixed = await mix(project, opened, stop)
   stop()
 
   const { codec } = await pickEncoder({ width, height, bitrate: bitrateFor(project, { short, fps, quality, codec: wanted }), frameRate: fps }, wanted)

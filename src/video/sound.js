@@ -157,12 +157,29 @@ async function* gather(chunks) {
   if (list.length) yield join()
 }
 
+/* ── Tratar la voz ── */
+export const BANDS = [['low', 'Graves', 160, 'lowshelf'], ['mid', 'Medios', 1200, 'peaking'], ['high', 'Agudos', 6000, 'highshelf']]
+const filter = (context, type, frequency, gain = 0, Q = 0.7) => { const node = context.createBiquadFilter(); node.type = type; node.frequency.value = frequency; node.gain.value = gain; node.Q.value = Q; return node }
+/** Ecualizador y «voz de estudio» (`studio`, de 0 a 1): quita retumbes y tono de caja, da claridad y junta lo fuerte y lo flojo. */
+function treat(context, { studio, eq }, output) {
+  const chain = []
+  if (studio) {
+    chain.push(filter(context, 'highpass', 85), filter(context, 'peaking', 280, -4 * studio, 1), filter(context, 'peaking', 3400, 4 * studio, 0.9), filter(context, 'highshelf', 9500, 3 * studio))
+    const press = context.createDynamicsCompressor()
+    Object.entries({ threshold: -26, knee: 12, ratio: 1 + 3.5 * studio, attack: 0.006, release: 0.16 }).forEach(([key, value]) => { press[key].value = value })
+    chain.push(press)
+  }
+  if (eq) for (const [id,, frequency, type] of BANDS) if (eq[id]) chain.push(filter(context, type, frequency, eq[id]))
+  chain.reduceRight((next, node) => { node.connect(next); return node }, output)
+  return chain[0] ?? output
+}
+
 /** Volumen a lo largo del tiempo. */
 function shape(gain, sound, origin, first, end) {
   const when = (t) => Math.max(0, origin + t)
   const level = (t) => {
     const volume = sound.keys?.volume ? valueAt(sound, 'volume', sourceFrom(sound, t - sound.at)) : sound.volume
-    return volume * (sound.gain ?? 1) * Math.min(1, sound.fadeIn ? Math.max(0, (t - sound.at) / sound.fadeIn) : 1, sound.fadeOut ? Math.max(0, (end - t) / sound.fadeOut) : 1)
+    return volume * (sound.gain ?? 1) * (sound.level ?? 1) * Math.min(1, sound.fadeIn ? Math.max(0, (t - sound.at) / sound.fadeIn) : 1, sound.fadeOut ? Math.max(0, (end - t) / sound.fadeOut) : 1)
   }
   const points = [sound.at + (sound.fadeIn ?? 0), end - (sound.fadeOut ?? 0), end]
   if (sound.keys?.volume) for (const [t] of sound.keys.volume) { const at = sound.at + offsetOf(sound, t); points.push(at); for (let i = 1; i < 10; i++) points.push(at + i * 0.1, at - i * 0.1) }
@@ -189,6 +206,7 @@ export async function scheduleSound(context, output, media, sound, origin, from 
     dip.connect(output)
   } else gain.connect(output)
   shape(gain, sound, origin, first, end)
+  const input = treat(context, sound, gain)
 
   /** Suena `data` en el segundo `at` del montaje, a `rate` veces su velocidad. */
   function play({ data, rate }, at, skip, length, speed) {
@@ -202,7 +220,7 @@ export async function scheduleSound(context, output, media, sound, origin, from 
     const node = context.createBufferSource()
     node.buffer = buffer
     node.playbackRate.value = speed
-    node.connect(gain)
+    node.connect(input)
     node.start(Math.max(0, start), offset, length - (offset - skip))
     if (live) { live.nodes.add(node); node.onended = () => live.nodes.delete(node) }
   }

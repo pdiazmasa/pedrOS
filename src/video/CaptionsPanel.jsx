@@ -58,7 +58,7 @@ export function CaptionStyle({ style: captions, edit, endGroup }) {
 }
 
 /** `maker`: lo que devuelve useCaptions. */
-export default function CaptionsPanel({ project, maker, clock, edit, endGroup, onSeek, onAdd }) {
+export default function CaptionsPanel({ project, maker, clock, edit, endGroup, onSeek, onAdd, onImport, onExport }) {
   const [language, setLanguage] = useState('es')
   const { job, error } = maker
   const { captions } = project
@@ -83,7 +83,13 @@ export default function CaptionsPanel({ project, maker, clock, edit, endGroup, o
         </>
       ) : !any && <p className="text-sm text-muted-foreground">Instala la última versión de Editeitor para crear subtítulos.</p>}
 
-      {!job && <button type="button" onClick={onAdd} className={`w-full ${SECONDARY}`}>Escribir uno a mano</button>}
+      {!job && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" onClick={onAdd} className={`col-span-2 ${SECONDARY}`}>Escribir uno a mano</button>
+          <label title="Sustituye a los que haya" className={`flex cursor-pointer items-center justify-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-link ${SECONDARY}`}>Abrir .srt<input type="file" accept=".srt,.vtt" onChange={(e) => { const [file] = e.target.files; e.target.value = ''; if (file) onImport(file) }} className="sr-only" /></label>
+          <button type="button" disabled={!any} onClick={onExport} className={SECONDARY}>Guardar .srt</button>
+        </div>
+      )}
       {any && !job && (
         <>
           <CaptionStyle style={project.captionStyle} edit={edit} endGroup={endGroup} />

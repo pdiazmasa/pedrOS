@@ -2,6 +2,7 @@ import { Slider } from './controls'
 import { EFFECTS } from './effects'
 import { FIELD } from './kit'
 import { FILTERS } from './look'
+import GradePanel from './GradePanel'
 import Sample from './Sample'
 import { ColorLook } from './ColorLook'
 
@@ -13,6 +14,7 @@ export default function EffectPanel({ item, set, endGroup, ...rest }) {
         <p className="text-xs text-muted-foreground">Cambia el color de todo lo que tiene debajo.</p>
         <Slider label="Intensidad" value={item.amount ?? 1} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />
         <ColorLook item={item} set={set} endGroup={endGroup} lut {...rest} />
+        <GradePanel item={item} set={set} endGroup={endGroup} />
       </div>
     )
   }

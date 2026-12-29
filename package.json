@@ -120,6 +120,7 @@
     "@shiguredo/rnnoise-wasm": "^2025.1.5",
     "@supabase/supabase-js": "^2.99.1",
     "chess.js": "^1.4.0",
+    "gifenc": "^1.0.3",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.96.0",
     "mediabunny": "^1.66.8",

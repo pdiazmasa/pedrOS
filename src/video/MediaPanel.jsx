@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, Type, WandSparkles } from 'lucide-react'
+import { AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
@@ -9,6 +9,7 @@ import { TRANSITIONS } from './model'
 import { TEXT_STYLES } from './fonts'
 import { FolderCard, Trail } from './Folders'
 import Sample from './Sample'
+import { dropPreset, usePresets } from './presets'
 import { addFolder, lookIn, putIn } from './shelf'
 import SoundGallery from './SoundGallery'
 import { STICKERS } from './stickers'
@@ -16,7 +17,7 @@ import { StyleSample } from './TextPanel'
 
 const TABS = [
   { id: 'video', label: 'Medios', icon: SquarePlay }, { id: 'audio', label: 'Audio', icon: AudioLines }, { id: 'text', label: 'Texto', icon: Type },
-  { id: 'sticker', label: 'Pegatinas', icon: Smile }, { id: 'effect', label: 'Efectos', icon: Sparkles }, { id: 'transition', label: 'Transiciones', icon: Blend }, { id: 'captions', label: 'Subtítulos', icon: Captions }, { id: 'filter', label: 'Filtros', icon: WandSparkles },
+  { id: 'talk', label: 'Voz', icon: TextSelect }, { id: 'sticker', label: 'Pegatinas', icon: Smile }, { id: 'effect', label: 'Efectos', icon: Sparkles }, { id: 'transition', label: 'Transiciones', icon: Blend }, { id: 'captions', label: 'Subtítulos', icon: Captions }, { id: 'filter', label: 'Filtros', icon: WandSparkles },
 ]
 const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-2 gap-y-2.5'
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -67,8 +68,27 @@ function Card({ item, used, proxy, common, disabled, chosen, carried, onChoose, 
   )
 }
 
+/** Los que has guardado tú, según la pestaña. */
+function Presets({ list, onUse }) {
+  const mine = usePresets().filter((p) => p.list === list)
+  if (!mine.length) return null
+  return (
+    <section className="mb-3">
+      <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">Tus preajustes</h3>
+      <div className={GRID}>
+        {mine.map((p) => (
+          <span key={p.id} className="group relative block">
+            <button type="button" aria-label={`Preajuste ${p.name}`} title={list === 'texts' ? 'Poner este texto' : 'Ponérselo a lo elegido'} onClick={() => onUse(p.id)} className="w-full text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary">{list === 'texts' ? <StyleSample style={p.item} label={(p.item.text ?? p.name).slice(0, 12)} /> : list === 'clips' ? <Sample filter={p.item.filter} color={p.item.color} grade={p.item.grade} /> : <span className="flex aspect-video items-center justify-center bg-surface-elevated"><Star className="h-5 w-5 text-link" /></span>}</span><span className="block truncate">{p.name}</span></button>
+            <button type="button" aria-label={`Borrar el preajuste ${p.name}`} title="Borrar" onClick={() => dropPreset(p.id)} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-[#fff] opacity-0 focus:opacity-100 group-hover:opacity-100"><Trash2 className="h-3 w-3" /></button>
+          </span>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, tab, children }) {
+export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, onPreset, talk, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -111,6 +131,8 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
         )}
         {sorted?.trail.length > 0 && !sorted.files.length && !sorted.folders.length && <p className="p-3 text-center text-xs text-muted-foreground">Carpeta vacía. Arrastra archivos hasta aquí desde «Medios».</p>}
         {isMedia && !sounds && <ul className={GRID}>{sorted?.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}{visible.map((item) => <Card key={item.id} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
+        {tab === 'talk' && talk}
+        <Presets list={{ text: 'texts', filter: 'clips', audio: 'audio', effect: 'effects' }[tab]} onUse={onPreset} />
         {tab === 'text' && (
           <div className={GRID}>
             {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}

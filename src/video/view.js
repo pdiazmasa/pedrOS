@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 
 const KEY = 'editator-vista'
 export const QUALITIES = [['auto', 'Automática'], ['1080', 'Máxima'], ['720', 'Buena'], ['540', 'Media'], ['360', 'Rápida']]
-const START = { proxy: true, quality: 'auto' }
+const START = { proxy: true, quality: 'auto', guides: '' }
 const load = () => { try { return { ...START, ...JSON.parse(localStorage.getItem(KEY)) } } catch { return START } }
 
 let view = load()
@@ -18,3 +18,5 @@ export function setView(values) {
 export const useView = () => useSyncExternalStore(onView, viewNow)
 /** Lado corto de la vista previa. */
 export const viewSize = () => (view.quality === 'auto' ? 720 : Number(view.quality))
+/** Guías del visor (Guides.jsx). */
+export const GUIDES = [['', 'Sin guías'], ['tiktok', 'TikTok'], ['reels', 'Reels'], ['shorts', 'Shorts'], ['thirds', 'Tercios'], ['title', 'Márgenes']]

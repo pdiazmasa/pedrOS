@@ -1,25 +1,26 @@
 /** Lo que Claude puede hacer en Editeitor. Las peticiones llegan del complemento (desktop/claude) a través del programa. */
+import { CHANNELS, HUES, WHEELS } from './grade'
+import { BANDS } from './sound'
 import { CanvasSink } from 'mediabunny'
 import { ANIMATIONS } from './animate'
 import { findBeats } from './beats'
 import { phrases, progress, study } from './catalog'
 import { LOOPS } from './animate'
-import { autoColor, findScenes, followPeople } from './assist'
+import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { loadCutout } from './cutout'
 import { disk, isMade } from './disk'
 import { EFFECTS } from './effects'
 import { LEVELS } from './steady'
 import { viewNow } from './view'
 import { keyTime } from './keys'
-import { normalizeGain } from './sound'
 import { full, importFiles, notesOf, PEAKS, picture, preview, statusOf, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
-  BLENDS, FORMATS, TIMED, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
+  BLENDS, FORMATS, TIMED, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
 } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
-import { cleanTalk, dropParts, placePairs, sortClips, sortFiles, toTheBeat } from './tasks'
+import { cleanTalk, dropParts, gainOf, placePairs, sortClips, sortFiles, toTheBeat } from './tasks'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
 import { drawFrame } from './render'
@@ -77,10 +78,11 @@ Operaciones para «editar» (en orden):
   · clips: at, in, out, hold (solo congelados y fotos: segundos), zoom 0.02-10, x e y (cuánto se aparta del centro, en partes del fotograma), fit "cover"|"contain"|"blur", transition {type, duration} (solo si va pegado al anterior)
   · capas: at, duration (imagen) o in/out (vídeo), x e y 0..1 (centro), size 0.02-16 (ancho respecto al fotograma), track (0 = la de abajo)
   · clips y capas: angle (grados), opacity 0-1, flip, turn 0|90|180|270, color, filter, lut, chroma {color "#rrggbb", range 0-0.5, soft 0-0.4}
+  · clips y capas: round 0-0.5 (esquinas; 0.5 en un cuadrado es un círculo), border {color, width 0.001-0.1}, shade 0-1 (sombra), grade {wheels:{low|mid|high:[x, y, luz]}, curves:{m|r|g|b:[[entrada, salida], …] de 0 a 1}, hues:{red|orange|yellow|green|cyan|blue|purple|pink:[tono, saturación, luz]}} (de -1 a 1; ruedas: x 1 es rojo, 120° verde, 240° azul). También en adjust
   · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity, gradient "#rrggbb" (segundo color), bend -1..1 (en curva)
   · clips, capas y textos: enter y exit {type, duration}, con type ${ANIMATIONS.map((a) => a.id).join('|')} («type» solo en textos)
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
-  · con sonido (clips, capas de vídeo, audio): volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
+  · con sonido (clips, capas de vídeo, audio): studio 0-1 (voz de estudio: más clara y pareja; 0.6 va bien), eq {low, mid, high} en dB de -12 a 12, volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
   · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
   · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua), ease true (claves suaves). Textos: behind true (detrás de las personas del clip)
   · efectos: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
@@ -105,7 +107,8 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"montar_ritmo", musica:idDelAudio, archivos:[ids o {archivo, tramos:[[inicio, fin]]}], cada?:2, desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Con capa:true van por encima, como recursos.
 - {op:"transiciones", tipo, duracion?, ids?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}   - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
-- {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?}
+- {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?, volumen?:0-2}
+- {op:"igualar_color", de:id, a:[ids]}  Copia el color de un clip a otros, para que casen planos de cámaras o luces distintas.   - {op:"deslizar", id, segundos}  Cambia qué trozo del original se ve, sin mover el clip ni su duración.
 - {op:"subproyecto", ids:[…], nombre?}  Mete esos elementos en un subproyecto: un solo elemento que se puede mover, animar, acelerar y recortar entero.   - {op:"deshacer_subproyecto", id}  Los deja sueltos otra vez.
 - {op:"borrar", id}  Deja el hueco.   - {op:"cerrar_huecos"}  Junta los clips.
 - {op:"cortar", tiempo, id?}  Sin id corta el clip que hay ahí.
@@ -293,6 +296,14 @@ POSE.ease = bool
 const SOUND = { volume: number(0, 2), speed: number(0.1, 10), pitch: bool, denoise: bool, fadeIn: number(0, 30), fade: number(0, 30), curve: (v) => Array.isArray(v) && v.length > 1 && v.length < 50 && v.every((c) => Array.isArray(c) && time(c[0]) && number(0.1, 10)(c[1])) }
 const PLACE = { ...POSE, flip: bool, turn: one(0, 90, 180, 270), color: COLOR, filter: FILTER, lut: shape({ id: (v) => typeof v === 'string', amount: number(0, 1) }, ['id']), chroma: shape({ color: hex, range: number(0.01, 0.5), soft: number(0.01, 0.4) }, ['color', 'range', 'soft']) }
 SOUND.reverse = bool
+SOUND.studio = number(0, 1)
+SOUND.eq = shape(Object.fromEntries(BANDS.map(([id]) => [id, number(-12, 12)])))
+const trio = (v) => Array.isArray(v) && v.length === 3 && v.every(number(-1, 1))
+PLACE.grade = shape({
+  curves: shape(Object.fromEntries(CHANNELS.map(([id]) => [id, (v) => Array.isArray(v) && v.length > 1 && v.length < 20 && v.every((p) => Array.isArray(p) && number(0, 1)(p[0]) && number(0, 1)(p[1]))]))),
+  wheels: shape(Object.fromEntries(WHEELS.map(([id]) => [id, trio]))), hues: shape(Object.fromEntries(HUES.map(({ id }) => [id, trio]))),
+})
+Object.assign(PLACE, { round: number(0, 0.5), shade: number(0, 1), border: shape({ color: hex, width: number(0.001, 0.1) }, ['color', 'width']) })
 const side = number(0, 0.9)
 PLACE.crop = (v) => shape({ l: side, t: side, r: side, b: side }, ['l', 't', 'r', 'b'])(v) && v.l + v.r < 0.96 && v.t + v.b < 0.96
 const VIDEO = { stable: one(...LEVELS.map((l) => l.id)), smooth: one('mix', 'flow'), cutout: bool }
@@ -300,7 +311,7 @@ const FIELDS = {
   clips: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, hold: number(0.1, 600), zoom: number(0.02, 10), x: number(-5, 5), y: number(-5, 5), fit: one('cover', 'contain', 'blur'), transition: shape({ type: one(...TRANSITIONS.slice(1).map((t) => t.id)), duration: number(0.1, 5) }, ['type', 'duration']) },
   audio: { ...SOUND, at: time, in: time, out: time, duck: bool, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
-  effects: { type: one('adjust', 'filter', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  effects: { type: one('adjust', 'filter', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
     ...POSE, behind: bool, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
@@ -397,9 +408,8 @@ const OPS = {
   },
   async normalizar(project, { id }) {
     const { item } = need(project, id)
-    const { kind } = project.media[item.media] ?? {}
-    if (kind !== 'video' && kind !== 'audio') throw new Error('no tiene sonido')
-    return update(project, id, { gain: await normalizeGain(await preview(item.media, kind), item.in, item.out) })
+    if (!['video', 'audio', 'nest'].includes(project.media[item.media]?.kind)) throw new Error('no tiene sonido')
+    return update(project, id, { gain: await gainOf(project, item) })
   },
   async ritmo(project, { id, cada = 1 }) {
     const { item } = need(project, id)
@@ -492,9 +502,18 @@ const OPS = {
     const [next, id] = addText(project, when(valores.at, 0), { text: emoji, size: 0.25, color: '#ffffff', sticker: true })
     return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
   },
-  pista(project, { lista, numero = 0, oculta, muda, bloqueada }) {
+  async igualar_color(project, { de, a }) {
+    need(project, de)
+    if (!Array.isArray(a) || !a.length) throw new Error('falta «a»: [ids]')
+    let next = project
+    for (const id of a) { need(next, id); next = update(next, id, { grade: await matchColor(next, id, de) }) }
+    return next
+  },
+  deslizar(project, { id, segundos }) { need(project, id); if (!Number.isFinite(segundos)) throw new Error('falta «segundos»'); return slip(project, id, segundos) },
+  pista(project, { lista, numero = 0, oculta, muda, bloqueada, volumen }) {
+    if (volumen !== undefined && !number(0, 2)(volumen)) throw new Error('«volumen» va de 0 a 2')
     if (!['clips', ...TIMED].includes(lista)) throw new Error(`«lista» es una de: clips, ${TIMED.join(', ')}`)
-    const values = Object.fromEntries(Object.entries({ hidden: oculta, muted: muda, locked: bloqueada }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v || undefined]))
+    const values = Object.fromEntries(Object.entries({ hidden: oculta, muted: muda, locked: bloqueada, volume: volumen === 1 ? null : volumen }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v === 0 ? 0 : v || undefined]))
     return setTrack(project, lista, lista === 'clips' ? undefined : numero, values)
   },
   transiciones(project, { tipo, duracion = 0.5, ids }) {

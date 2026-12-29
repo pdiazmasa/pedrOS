@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Group, Keyboard, Layers, LayoutDashboard, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut,
+  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut,
 } from 'lucide-react'
-import { ErrorNote, LoadError } from '../components/ui'
+import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
 import CaptionsPanel from './CaptionsPanel'
 import { disk } from './disk'
@@ -34,13 +34,18 @@ import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
 import { gallery, takeSound } from './gallery'
+import Guides from './Guides'
+import Meter from './Meter'
+import { presetsNow, savePreset } from './presets'
+import { fromSrt, toSrt } from './srt'
+import TalkPanel from './TalkPanel'
 import { placePairs, sync } from './tasks'
 import { makeSound, SOUNDS } from './sfx'
 import { canRecord, record, saveSound } from './voice'
 import { toXml } from './xml'
 import { createClock, useSteadyAll, useTime } from './useTime'
 import { useWorkspace } from './useWorkspace'
-import { QUALITIES, setView, useView, viewSize } from './view'
+import { GUIDES, QUALITIES, setView, useView, viewSize } from './view'
 import Workspace from './Workspace'
 
 const MAX_ZOOM = 400 // px por segundo
@@ -212,7 +217,31 @@ export default function Editor() {
   const zoomTo = useCallback((value) => setPx(clamp(value, 1.5, MAX_ZOOM)), [])
 
   const seek = useCallback((t, rough) => player.current?.seek(t, rough), [])
-  const toggle = useCallback(() => { const p = player.current; if (p) { if (p.playing) p.pause(); else p.play() } }, [])
+  const toggle = useCallback(() => { const p = player.current; if (p) { clearInterval(back.current); setPace(0); if (p.playing) p.pause(); else p.play() } }, [])
+  /* J, K y L, como en los programas de montaje: L avanza y, si se repite, más deprisa; J retrocede; K para. */
+  const [pace, setPace] = useState(0) // -4…4; 0: normal o parado
+  const back = useRef(null)
+  const shuttle = useCallback((way) => {
+    const p = player.current
+    if (!p) return
+    clearInterval(back.current)
+    const next = way === 0 ? 0 : Math.sign(pace) === way ? way * Math.min(4, Math.abs(pace) * 2) : way
+    setPace(next)
+    if (next <= 0) p.pause()
+    if (next > 0) p.play(p.time, false, next)
+    if (next < 0) {
+      let from = performance.now()
+      back.current = setInterval(() => {
+        const now = performance.now()
+        const at = p.time + ((now - from) / 1000) * next
+        from = now
+        p.seek(at, true)
+        if (at <= 0) { clearInterval(back.current); setPace(0) }
+      }, 50)
+    }
+  }, [pace])
+  useEffect(() => { if (playing) return () => setPace((n) => (n > 0 ? 0 : n)); return undefined }, [playing])
+  useEffect(() => () => clearInterval(back.current), [])
   const select = useCallback((ids) => setSelected(withGroups(project, Array.isArray(ids) ? ids : ids ? [ids] : [])), [project])
   const group = useCallback((on) => edit((p) => setGroup(p, selected, on && selected.length > 1)), [edit, selected])
   // Copiar y pegar solo el aspecto.
@@ -305,7 +334,7 @@ export default function Editor() {
       if (command && !event.altKey && ((key === 'c' && String(getSelection()).trim()) || (key === 'v' && (!copied.current || shared.current)))) return
       const actions = command && event.altKey ? { c: copyLook, v: putLook } : event.altKey ? { g: wrap } : command
         ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
-        : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
+        : { ' ': toggle, j: () => shuttle(-1), k: () => shuttle(0), l: () => shuttle(1), s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
       if (!actions[key]) return
       event.preventDefault()
       actions[key]()
@@ -323,7 +352,7 @@ export default function Editor() {
     window.addEventListener('keydown', onKey)
     window.addEventListener('paste', onPaste)
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
-  }, [markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, side, step, toggle, undo])
+  }, [markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, shuttle, side, step, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
   async function add(picked, place) {
@@ -611,6 +640,15 @@ export default function Editor() {
   const saveName = () => { if (name.trim()) renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.')) }
   useEffect(() => { paster.current = { files: (data) => dropFiles(data, {}), text: (text) => { const [next, key] = addText(project, clock.get(), { text }); edit(() => next); setSelected([key]) } } })
   const newText = (style) => { const [next, textId] = addText(project, clock.get(), TEXT_STYLES.find((t) => t.id === style)?.values); edit(() => next); setSelected([textId]) }
+  const [naming, setNaming] = useState(null) // lo que se va a guardar como preajuste
+  /** Un preajuste de texto crea un texto; uno de aspecto se pone en lo elegido. */
+  function applyPreset(id) {
+    const preset = presetsNow().find((p) => p.id === id)
+    if (!preset) return
+    if (preset.list === 'texts') { const [next, key] = addText(project, clock.get(), preset.item); edit(() => next); setSelected([key]); return }
+    if (!selected.length) { setError('Elige antes a qué clip se lo pones.'); return }
+    edit((p) => pasteLook(p, preset, selected))
+  }
   const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, ...STICKER }); edit(() => next); setSelected([textId]) }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
   const newFilter = (id) => { const [next, filterId] = addEffect(project, 'filter', clock.get(), { filter: { id, amount: 1 } }); edit(() => next); setSelected([filterId]) }
@@ -661,6 +699,7 @@ export default function Editor() {
       ...(kind === 'nest' ? [{ label: 'Abrir el subproyecto', icon: FolderOpen, hint: 'Doble clic', onClick: () => enter(key) }, { label: 'Deshacer el subproyecto', icon: Ungroup, onClick: () => unwrap(key) }, null] : []),
       { label: 'Cortar aquí', icon: Scissors, hint: 'S', onClick: cut }, { label: 'Copiar', icon: Copy, hint: 'Ctrl+C', onClick: copyItem }, paste, { label: 'Duplicar', icon: Copy, hint: 'Ctrl+D', onClick: double }, null,
       { label: 'Copiar el aspecto', icon: Paintbrush, hint: 'Ctrl+Alt+C', onClick: copyLook }, { label: 'Pegar el aspecto', icon: Paintbrush, hint: 'Ctrl+Alt+V', disabled: !look.current, onClick: putLook },
+      ...(list !== 'captions' && !isSticker(item) ? [{ label: 'Guardar como preajuste…', icon: Bookmark, onClick: () => setNaming(target) }] : []),
       ...(moving || list === 'clips' ? [null] : []),
       ...(list === 'clips' && moving ? [{ label: 'Separar el audio', icon: AudioLines, onClick: () => edit((p) => detachAudio(p, key)) }] : []),
       ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
@@ -720,10 +759,12 @@ export default function Editor() {
           onEffect={newEffect}
           onSticker={newSticker}
           onSound={(sound) => newSound(sound)}
+          onPreset={applyPreset}
+          talk={tab === 'talk' && <TalkPanel key={top ?? ''} project={project} files={available} clock={clock} edit={edit} onSeek={seek} />}
           canSfx={canRecord}
           tab={tab}
         >
-          <CaptionsPanel project={project} maker={maker} clock={clock} edit={edit} endGroup={endGroup} onSeek={seek} onAdd={() => { const [next, captionId] = addCaption(project, clock.get()); edit(() => next); setSelected([captionId]) }} />
+          <CaptionsPanel project={project} maker={maker} clock={clock} edit={edit} endGroup={endGroup} onSeek={seek} onImport={async (file) => { try { const found = fromSrt(await file.text()); edit((p) => ({ ...p, captions: found.map((c) => ({ id: crypto.randomUUID().slice(0, 8), at: c.at, duration: c.duration, words: c.words })) })); setError('') } catch (e) { setError(e.message) } }} onExport={() => download(toSrt(project.captions), `${fileName()}.srt`, 'application/x-subrip')} onAdd={() => { const [next, captionId] = addCaption(project, clock.get()); edit(() => next); setSelected([captionId]) }} />
         </MediaPanel>
       ),
     },
@@ -734,6 +775,7 @@ export default function Editor() {
         <div ref={viewer} className="flex min-h-0 flex-1 flex-col bg-surface">
           <Stage ratio={ratio[0] / ratio[1]}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
+              <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
               {found && !brush && !playing && ['clips', 'texts', 'overlays', 'captions'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
@@ -752,7 +794,9 @@ export default function Editor() {
               </span>
               <span className="flex min-w-0 items-center justify-end gap-0.5">
                 <select aria-label="Calidad de visualización" title="Calidad de la vista previa. El vídeo exportado no cambia." value={view.quality} onChange={(e) => setView({ quality: e.target.value })} className="h-7 min-w-0 max-w-24 rounded bg-transparent px-0.5 text-xs text-foreground-secondary hover:bg-surface-elevated">{QUALITIES.map(([quality, label]) => <option key={quality} value={quality} className="bg-surface">{label}{quality === 'auto' ? '' : ` · ${quality}p`}</option>)}</select>
+                <Menu up className={view.guides ? 'text-link' : ''} label="Guías" icon={Grid3x3} items={GUIDES.map(([guide, label]) => ({ label, icon: view.guides === guide ? Check : undefined, onClick: () => setView({ guides: guide }) }))} />
                 <select aria-label="Formato" title="Forma del vídeo" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className="h-7 rounded bg-transparent px-0.5 text-xs text-foreground-secondary hover:bg-surface-elevated">{Object.keys(FORMATS).map((f) => <option key={f} className="bg-surface">{f}</option>)}</select>
+                {pace !== 0 && Math.abs(pace) !== 1 && <span role="status" className="text-xs tabular-nums text-link">{pace}×</span>}
                 <Icon icon={Camera} label="Guardar fotograma" title="Guardar este fotograma como foto" disabled={!duration || busy} onClick={snap} className="@max-[30rem]:hidden" />
                 <Icon icon={Expand} label="Pantalla completa" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : viewer.current.requestFullscreen())} />
               </span>
@@ -832,7 +876,7 @@ export default function Editor() {
       body: (
         <>
         {top && <Levels root={root} inside={inside} onLeave={leave} onRename={(text) => editRoot((p) => ({ ...p, media: { ...p.media, [top]: { ...p.media[top], name: text } } }))} />}
-        <Timeline
+        <div className="flex min-h-0 lg:flex-1"><div className="flex min-h-0 min-w-0 flex-1 flex-col"><Timeline
           project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={steady.menu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={steady.media}
           onOpen={steady.open}
@@ -840,7 +884,7 @@ export default function Editor() {
           onDropItem={steady.item}
           onJoint={steady.joint}
           onTransition={steady.transition}
-        />
+        /></div><Meter playing={playing} /></div>
         </>
       ),
     },
@@ -879,6 +923,7 @@ export default function Editor() {
         {chatting && project && <ChatPanel chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} />}
       </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
+      {naming && <Sheet title="Guardar preajuste" onClose={() => setNaming(null)}><form onSubmit={(e) => { e.preventDefault(); savePreset(new FormData(e.currentTarget).get('name'), naming); setNaming(null) }} className="space-y-3"><input name="name" aria-label="Nombre del preajuste" autoFocus required maxLength={40} placeholder={naming.list === 'texts' ? 'Título de Mágico Man' : 'Color de la calle'} className={FIELD} /><p className="text-sm text-muted-foreground">{naming.list === 'texts' ? 'Lo tendrás en la pestaña Texto.' : naming.list === 'audio' ? 'Lo tendrás en la pestaña Audio.' : 'Lo tendrás en la pestaña Filtros.'}</p><button className={`w-full ${PRIMARY}`}>Guardar</button></form></Sheet>}
       {help && <Shortcuts onClose={() => setHelp(false)} />}
       {exporting && <ExportSheet project={root} range={top ? null : range} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}
     </main>

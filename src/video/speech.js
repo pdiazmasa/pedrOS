@@ -12,7 +12,7 @@ export async function transcribe(project, language, onProgress) {
   const context = new OfflineAudioContext(1, Math.max(RATE, Math.ceil(durationOf(project) * RATE)), RATE)
   let voices = 0
   for (const sound of soundtrack({ ...project, overlays: [], audio: project.audio.filter((a) => project.media[a.media].kind === 'video') })) {
-    const source = await preview(sound.media, 'video')
+    const source = await preview(sound.media, project.media[sound.media].kind)
     if (!source?.audio) continue
     voices++
     await scheduleSound(context, context.destination, source, { ...sound, volume: 1, gain: 1, keys: null, denoise: false }, 0)

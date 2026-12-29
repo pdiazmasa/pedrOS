@@ -1,5 +1,6 @@
 /** Tablas de color (LUT): archivos .cube y las conversiones de V-Log y S-Log3, calculadas aquí. */
 import { brushOf, personIn, SIDE } from './cutout'
+import { gradeTable } from './grade'
 import { original } from './library'
 
 export const LOGS = [{ id: 'vlog', label: 'V-Log (Panasonic)' }, { id: 'slog3', label: 'S-Log3 (Sony)' }]
@@ -165,15 +166,56 @@ export async function requireLuts(project) {
 /** Si al clip se le quita parte de la imagen. */
 export const transparent = ({ chroma, cutout, brush }) => Boolean(chroma || cutout || brush?.length)
 
+/** Color de una tabla en un punto, repartiendo entre los ocho de alrededor. */
+function sample({ size, data }, r, g, b, out) {
+  const n = size - 1
+  const p = [r, g, b].map((v) => Math.min(1, Math.max(0, v)) * n)
+  const at = p.map((v) => Math.min(n - 1, Math.floor(v)))
+  const part = p.map((v, i) => v - at[i])
+  for (let c = 0; c < 3; c++) {
+    let sum = 0
+    for (let k = 0; k < 8; k++) {
+      const [x, y, z] = [k & 1, (k >> 1) & 1, k >> 2]
+      sum += data[(at[0] + x + (at[1] + y) * size + (at[2] + z) * size * size) * 3 + c] * (x ? part[0] : 1 - part[0]) * (y ? part[1] : 1 - part[1]) * (z ? part[2] : 1 - part[2])
+    }
+    out[c] = sum
+  }
+}
+const graded = new Map() // color fino ya calculado: clave → { size, data }. Solo los últimos.
+/** Tabla con la LUT del clip y su color fino juntos. Devuelve su clave. */
+function gradedKey({ grade, lut }) {
+  const table = lut && tables.get(lut.id)
+  const amount = table ? lut.amount ?? 1 : 0
+  const key = `fino:${table ? `${lut.id}:${amount}` : ''}:${JSON.stringify(grade)}`
+  if (graded.has(key)) { const old = graded.get(key); graded.delete(key); graded.set(key, old) } else {
+    const spot = [0, 0, 0]
+    const made = gradeTable(grade, (r, g, b, out) => {
+      if (!amount) { out[0] = r; out[1] = g; out[2] = b; return }
+      sample(table, r, g, b, spot)
+      out[0] = r + (spot[0] - r) * amount; out[1] = g + (spot[1] - g) * amount; out[2] = b + (spot[2] - b) * amount
+    })
+    graded.set(key, made)
+    if (graded.size > 24) {
+      const [oldest] = graded.keys()
+      graded.delete(oldest)
+      tables.delete(oldest)
+      if (gpu?.textures.has(oldest)) { gpu.gl.deleteTexture(gpu.textures.get(oldest)); gpu.textures.delete(oldest) }
+    }
+    tables.set(key, made)
+  }
+  return key
+}
+
 const plain = { size: 2, data: new Float32Array(24) } // sin LUT: no se usa, pero la gráfica pide una
 /** El fotograma con su LUT y sin su fondo, listo para dibujar, o el mismo si no lleva. */
 export function applyLut(frame, clip, width, height, look = null) {
   const { lut, chroma, cutout, brush } = clip
-  const table = (lut && tables.get(lut.id)) || ((transparent(clip) || look?.highlights || look?.shadows || look?.tint || look?.sharp || look?.low || look?.high) && plain)
+  const fine = clip.grade && ready() ? gradedKey(clip) : null
+  const table = (fine && tables.get(fine)) || (lut && tables.get(lut.id)) || ((transparent(clip) || look?.highlights || look?.shadows || look?.tint || look?.sharp || look?.low || look?.high) && plain)
   if (!table || !ready()) return frame
   const { gl, canvas, input } = gpu
   tables.set('plain', plain)
-  const texture = textureOf(gpu, table === plain ? 'plain' : lut.id)
+  const texture = textureOf(gpu, table === plain ? 'plain' : fine ?? lut.id)
   // Nunca se amplía antes de aplicar el color: basta el tamaño del original o el de destino.
   const scale = Math.min(1, Math.max(width / frame.width, height / frame.height))
   const [w, h] = [Math.max(1, Math.round(frame.width * scale)), Math.max(1, Math.round(frame.height * scale))]
@@ -198,7 +240,7 @@ export function applyLut(frame, clip, width, height, look = null) {
   gl.uniform1f(gpu.person, person ? 1 : 0)
   gl.uniform1f(gpu.brush, brush?.length ? 1 : 0)
   gl.uniform1f(gpu.size, table.size)
-  gl.uniform1f(gpu.amount, table === plain ? 0 : lut.amount ?? 1)
+  gl.uniform1f(gpu.amount, table === plain ? 0 : fine ? 1 : lut.amount ?? 1)
   gl.uniform1f(gpu.range, chroma?.range ?? 0)
   gl.uniform1f(gpu.soft, chroma?.soft ?? 0.1)
   gl.uniform3f(gpu.key, ...[1, 3, 5].map((i) => parseInt((chroma?.color ?? '#000000').slice(i, i + 2), 16) / 255))

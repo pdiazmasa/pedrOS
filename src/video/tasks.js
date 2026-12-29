@@ -2,11 +2,12 @@
 import { findBeats } from './beats'
 import { notesOf, PEAKS, preview, waveform, writeNotes } from './library'
 import { matchAll } from './match'
-import { addMedia, find, keepParts, layout, lengthOf, soundtrack, update } from './model'
+import { addMedia, find, keepParts, layout, lengthOf, remove, rippleDelete, soundtrack, update } from './model'
 import { innerOf, isNest, pairNest } from './nest'
+import { normalizeGain } from './sound'
 import { offsetOf, sourceFrom } from './speed'
 import { byName, shotAt } from './papers'
-import { plan, without } from './talk'
+import { findRepeats, plan, without } from './talk'
 
 const r2 = (n) => Math.round(n * 100) / 100
 
@@ -47,6 +48,14 @@ export async function placePairs(project, videos, bring, { time } = {}) {
   }
   if (missing.length) throw new Error(`no se ha encontrado el audio de: ${missing.join(', ')}. Usa antes «sincronizar»`)
   return next
+}
+
+/** Cuánto hay que subir o bajar un elemento para que se oiga a un volumen normal. De un subproyecto manda lo que más suena. */
+export async function gainOf(project, item) {
+  if (project.media[item.media].kind !== 'nest') return normalizeGain(await preview(item.media, project.media[item.media].kind), item.in, item.out)
+  const [main] = soundtrack(innerOf(project, item.media)).sort((a, b) => lengthOf(b) - lengthOf(a))
+  if (!main) throw new Error('No tiene sonido.')
+  return normalizeGain(await preview(main.media, project.media[main.media].kind), main.in, main.out)
 }
 
 /* ── Orden ── */
@@ -116,10 +125,50 @@ export async function cleanTalk(project, ids, { silencio = 0.5, muletillas = tru
     for (const f of made.fillers) { const key = f.toLowerCase().replace(/[.,;:¿?¡!…]/g, '').trim(); report.muletillas[key] = (report.muletillas[key] ?? 0) + 1 }
     report.repeticiones.push(...made.repeats)
   }
+  if (repeticiones && !lost.size && ids.length) {
+    // Y lo que se repite de un clip al siguiente.
+    const made = new Set(next.clips.map((c) => c.id))
+    const before = new Set(project.clips.map((c) => c.id))
+    const mine = layout(next).map((p) => p.clip).filter((c) => made.has(c.id) && (ids.includes(c.id) || !before.has(c.id)) && !c.hold && !c.reverse)
+    const across = repeatsIn((await wordsIn(next, mine)).words)
+    if (across.length) {
+      const length = (p) => p.clips.reduce((n, c) => n + lengthOf(c), 0)
+      const less = dropWords(next, across.flatMap((r) => r.gone))
+      report.segundos_quitados += length(next) - length(less)
+      report.repeticiones.push(...across.map((r) => r.text))
+      next = less
+    }
+  }
   if (lost.size) throw new Error(`falta transcribir estos archivos: ${[...lost].join(', ')}. Usa {op:"transcribir", archivos:[…]} y espera a que acabe`)
   report.segundos_quitados = r2(report.segundos_quitados)
   return [next, report]
 }
+/** Quita palabras. `gone`: [{ item, n (cuál es), list (todas las de su elemento) }], seguidas o no. */
+export function dropWords(project, gone) {
+  const parts = new Map()
+  for (const w of gone) { if (!parts.has(w.item.id)) parts.set(w.item.id, []); parts.get(w.item.id).push(w) }
+  return [...parts].reduce((next, [id, words]) => {
+    const { list, item } = words[0]
+    if (words.length === list.length) return next.clips.some((c) => c.id === id) ? rippleDelete(next, [id]) : remove(next, id)
+    const holes = []
+    for (let i = 0; i < words.length; i++) {
+      let j = i
+      while (words[j + 1]?.n === words[j].n + 1) j++
+      const [first, last, before, after] = [list[words[i].n], list[words[j].n], list[words[i].n - 1], list[words[j].n + 1]]
+      holes.push([before ? Math.min(before.out + 0.08, (before.out + first.in) / 2) : Math.max(item.in, first.in - 0.06), after ? Math.max(after.in - 0.08, (last.out + after.in) / 2) : Math.min(item.out, last.out + 0.12)])
+      i = j
+    }
+    return dropParts(next, id, holes)
+  }, project)
+}
+/** Palabras de varios elementos, una detrás de otra. */
+export async function wordsIn(project, items) {
+  const all = await Promise.all(items.map(async (item) => { const { words, missing } = await wordsOf(project, item); return { item, missing, list: words.filter((w) => w.in >= item.in - 0.03 && w.out <= item.out + 0.03) } }))
+  return { missing: [...new Set(all.flatMap((a) => a.missing))], words: all.flatMap(({ item, list }) => list.map((w, n) => ({ ...w, item, n, list, at: item.at + offsetOf(item, w.in) }))) }
+}
+/** Lo dicho dos veces seguidas aunque sea en clips distintos. */
+export const repeatsIn = (words) => findRepeats(words.map((w) => ({ w: w.w, in: w.at, out: w.at + w.out - w.in }))).map((r) => ({ ...r, gone: words.slice(r.from, r.to) }))
+
 /** Quita unos tramos concretos de un elemento, en segundos de su original. */
 export function dropParts(project, id, holes) {
   const { item } = find(project, id)
