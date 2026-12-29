@@ -13,6 +13,8 @@ import ShapePanel from './ShapePanel'
 import MaskPanel from './MaskPanel'
 import CutPanel, { QuickCut } from './CutPanel'
 import { isCrossing } from './crossing'
+import { hushJoints } from './jointSound'
+import { canSound } from './whoosh'
 import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
 import { BANDS } from './sound'
@@ -113,11 +115,19 @@ function Motion({ item, set, endGroup, text }) {
 
 const ARROWS = { left: '← Izquierda', right: '→ Derecha', up: '↑ Arriba', down: '↓ Abajo', in: 'Hacia dentro', out: 'Hacia fuera' }
 /** La transición con el plano anterior. */
-function Joint({ item, edit, endGroup }) {
+function Joint({ project, item, edit, endGroup, onSound }) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState('')
   const now = item.transition
   const type = now?.type ?? 'none'
   const { dirs } = transitionOf(type)
   const put = (values, key) => edit((p) => putTransition(p, item.id, values && { ...now, ...values }), key && `transition-${key}-${item.id}`)
+  const sounds = project.audio.some((a) => a.joint === item.id)
+  async function sound() {
+    setBusy(true)
+    setSaid('')
+    try { await onSound([item.id]) } catch (e) { console.error('Sonido de la transición:', e); setSaid(e.message || 'No se ha podido poner el sonido.') } finally { setBusy(false) }
+  }
   const groups = [...new Set(TRANSITIONS.slice(1).map((t) => t.group))]
   return (
     <>
@@ -128,6 +138,13 @@ function Joint({ item, edit, endGroup }) {
       {now && dirs && <Row label={dirs.includes('in') ? 'Sentido' : 'Va hacia'}><select aria-label="Dirección de la transición" value={now.dir ?? dirs[0]} onChange={(e) => put({ dir: e.target.value })} className={FIELD}>{dirs.map((d) => <option key={d} value={d}>{type === 'luma' ? { in: 'Primero lo claro', out: 'Primero lo oscuro' }[d] : ARROWS[d]}</option>)}</select></Row>}
       {now && <Slider label="Duración" value={now.duration} min={0.1} max={3} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => put({ duration }, 'duration')} onEnd={endGroup} />}
       {now && isCrossing(type) && !['morph', 'dissolve', 'luma'].includes(type) && <Slider label="Intensidad" value={now.amount ?? 1} rest={1} min={0.3} max={2} step={0.05} scale={100} suffix="%" onChange={(amount) => put({ amount: amount === 1 ? undefined : amount }, 'amount')} onEnd={endGroup} />}
+      {now && canSound(type) && (
+        <div className="mt-1 flex gap-2">
+          <button type="button" disabled={busy} title="Un sonido hecho a la medida de esta transición" onClick={sound} className={`flex-1 ${SECONDARY}`}>{busy ? 'Haciéndolo…' : sounds ? 'Rehacer el sonido' : 'Ponerle sonido'}</button>
+          {sounds && <button type="button" onClick={() => edit((p) => hushJoints(p, [item.id]))} className={SECONDARY}>Quitarlo</button>}
+        </div>
+      )}
+      {said && <p role="alert" className="mt-1 text-xs text-destructive">{said}</p>}
       <button type="button" title="Acelera el final del plano anterior y frena al empezar este" onClick={() => edit((p) => rampJoint(p, item.id))} className={`mt-1 w-full ${SECONDARY}`}>Rampa de velocidad en el corte</button>
     </>
   )
@@ -311,7 +328,7 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking, onJointSound }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState(masking ? 'mask' : picking.pick ? 'cutout' : 'basic')
@@ -372,7 +389,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         </div>
       )}
       {section === 'image' && media && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, ...(media.kind === 'video' ? [{ id: 'cutout', label: 'Recortar' }] : []), { id: 'mask', label: 'Máscara' }]} value={part} onChange={(next) => { setPart(next); onBrush(null); picking.stop(); onMasking(next === 'mask' ? item.id : null) }} />}
-      {section === 'image' && media && part === 'mask' && <MaskPanel item={item} set={set} endGroup={endGroup} context={context} />}
+      {section === 'image' && media && part === 'mask' && <MaskPanel brush={brush} onBrush={onBrush} item={item} set={set} endGroup={endGroup} context={context} />}
       {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout id={projectId} item={item} set={set} edit={edit} endGroup={endGroup} brush={brush} onBrush={onBrush} picking={picking} onColor={() => onSection('color')} />}
 
       {section === 'image' && list !== 'texts' && part === 'basic' && (
@@ -398,7 +415,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
           {item.hold && !over && <Slider label="Duración" value={item.hold} min={0.2} max={30} step={0.1} scale={1} digits={1} suffix="s" onChange={(hold) => set({ hold }, 'hold')} onEnd={endGroup} />}
           {!over && (item.transition || joined(layout(project), index)) && (
             <Group title="Transición">
-              <Joint item={item} edit={edit} endGroup={endGroup} />
+              <Joint project={project} item={item} onSound={onJointSound} edit={edit} endGroup={endGroup} />
             </Group>
           )}
         </>

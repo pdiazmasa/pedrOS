@@ -5,10 +5,11 @@ import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { importFiles, original } from './library'
+import { hushJoints, soundJoints } from './jointSound'
 import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { textOf } from './papers'
-import { animationOf, operate, placeAnimation } from './remote'
+import { ANIMATION_GUIDE, animationOf, operate, placeAnimation } from './remote'
 import { replicate } from './replica'
 import { review } from './review'
 import { addFolder, foldersOf, putIn } from './shelf'
@@ -192,6 +193,14 @@ export const SOLO = {
     return { segundos_del_original: true, ...(palabras ? { palabras: inside.map((w) => [r2(w.in), r2(w.out), w.w]) } : { frases: phrases(inside) }) }
   },
 
+  guia_animacion: async () => ({ guia: ANIMATION_GUIDE }),
+  async sonar_transiciones({ ids, quitar }, { live, done }) {
+    const before = live.current.project
+    if (quitar) return done(before, live.current.edit((p) => hushJoints(p, ids)))
+    const { count, put } = await soundJoints(before, live.current.folder, ids)
+    if (!count) throw new Error('no hay transiciones que lleven sonido (los fundidos y morph van en silencio)')
+    return done(before, live.current.edit(put))
+  },
   async galeria({ tipo = 'efectos', buscar, grupo }) {
     const list = (await gallery())[tipo === 'musica' ? 'musica' : 'efectos']
     const groups = {}

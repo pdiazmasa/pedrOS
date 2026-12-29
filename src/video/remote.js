@@ -90,7 +90,7 @@ Operaciones para «editar» (en orden):
   · clips y capas: angle (grados), opacity 0-1, flip, turn 0|90|180|270, color, filter, lut, chroma {color "#rrggbb", range 0-0.5, soft 0-0.4}
   · clips y capas: round 0-0.5 (esquinas; 0.5 en un cuadrado es un círculo), border {color, width 0.001-0.1}, shade 0-1 (sombra), grade {wheels:{low|mid|high:[x, y, luz]}, curves:{m|r|g|b:[[entrada, salida], …] de 0 a 1}, hues:{red|orange|yellow|green|cyan|blue|purple|pink:[tono, saturación, luz]}} (de -1 a 1; ruedas: x 1 es rojo, 120° verde, 240° azul). También en adjust
   · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity, gradient "#rrggbb" (segundo color), bend -1..1 (en curva)
-  · clips y capas, máscara (solo se ve lo de dentro; va pegada al elemento y medida en su caja, 0-1): mask ${MASKS.map((m) => m.id).join('|')} (side: todo lo que hay a un lado de una línea; band: una franja), maskX, maskY (centro), maskSize (ancho), maskTall (alto partido por ancho), maskAngle, maskSoft 0-1 (borde difuminado), maskRound 0-0.5, maskInvert. Con «claves» se mueve o crece: para descubrir un plano sobre otro, ponlo encima con mask side, maskAngle -90 y claves de maskX de 1.02 a -0.02 en 0,36 s
+  · clips y capas, máscara (solo se ve lo de dentro; va pegada al elemento y medida en su caja, 0-1): mask ${MASKS.map((m) => m.id).filter((m) => m !== 'free').join('|')} (side: todo lo que hay a un lado de una línea; band: una franja), maskX, maskY (centro), maskSize (ancho), maskTall (alto partido por ancho), maskAngle, maskSoft 0-1 (borde difuminado), maskRound 0-0.5, maskInvert. Con «claves» se mueve o crece: para descubrir un plano sobre otro, ponlo encima con mask side, maskAngle -90 y claves de maskX de 1.02 a -0.02 en 0,36 s
   · clips, capas y textos: enter y exit {type, duration}, con type ${ANIMATIONS.map((a) => a.id).join('|')} (solo en textos: ${ANIMATIONS.filter((a) => a.text).map((a) => a.id).join(', ')}). Títulos de cine: rise (cada línea sube desde detrás de su base), words, letters o focusing, entre 0,8 y 1,2 s; para un rótulo discreto, settle o focus
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
   · con sonido (clips, capas de vídeo, audio): studio 0-1 (voz de estudio: más clara y pareja; 0.6 va bien), eq {low, mid, high} en dB de -12 a 12, volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
@@ -144,32 +144,78 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"estilo_subtitulos", valores:{style "outline"|"box"|"plain", size 0.03-0.15, y 0-1, highlight true|"box", font, color, accent (palabra que suena), back (borde o caja), upper, only (palabra a palabra)}}
 color: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1. filter: {id: ${FILTERS.map((f) => f.id).join('|')}, amount 0-1}. lut: {id: ${LOGS.map((l) => l.id).join('|')} o el id de un archivo lut, amount 0-1}.
 transition.type, por familias: ${[...new Set(TRANSITIONS.slice(1).map((t) => t.group))].map((g) => `${g}: ${TRANSITIONS.filter((t) => t.group === g).map((t) => (t.dirs ? `${t.id} (dir ${t.dirs.join('|')})` : t.id)).join(', ')}`).join('. ')}.
-  Lo normal es el corte seco: una transición tiene que tener motivo, y en un vídeo no conviene mezclar más de dos o tres tipos. pan, push y roll unen dos planos con movimiento (dir es hacia dónde se va la imagen: si la cámara se mueve a la derecha, left; 0,4-0,6 s, mejor con un golpe de la música y un «whoosh»). morph tapa un corte dentro de la misma toma de alguien hablando (0,2-0,4 s). dissolve, luma y defocus: paso de tiempo o recuerdo (0,8-1,5 s). leak, filmburn, flash y slip: aire de película, viajes y conciertos. sweep, ink, glass y melt: piezas de marca.
+  Lo normal es el corte seco: una transición tiene que tener motivo, y en un vídeo no conviene mezclar más de dos o tres tipos. pan, push y roll unen dos planos con movimiento (dir es hacia dónde se va la imagen: si la cámara se mueve a la derecha, left; 0,4-0,6 s, mejor con un golpe de la música). morph tapa un corte dentro de la misma toma de alguien hablando (0,2-0,4 s). dissolve, luma y defocus: paso de tiempo o recuerdo (0,8-1,5 s). leak, filmburn, flash y slip: aire de película, viajes y conciertos. sweep, ink, glass y melt: piezas de marca.
+- {op:"sonar_transiciones", ids?, quitar?}  Pone a cada transición un sonido a su medida (whoosh, golpe, película…), a volumen 0,6. Hazlo al final, con los cortes ya fijos; si hay alguien hablando encima, bájalo a 0,3 con «cambiar».
 - {op:"rampa", id, velocidad? 2-10}  Rampa de velocidad en el corte con el plano anterior: acelera al acabar uno y frena al empezar el otro. Muy de viajes y deporte; combina con pan o push cortos. Acorta un poco los dos planos.
 Letras: ${FONTS.join(', ')}.
+«editar» contesta solo con lo que ha cambiado: nuevos (enteros), cambiados (lo distinto; null es que se ha quitado), corridos (del primero al último de un tramo se han movido esos segundos) y quitados. Lo demás sigue como lo viste; no hace falta volver a pedir ver_montaje. Los subtítulos van como «id inicio-fin texto». Lo que está como viene de fábrica (volume 1, zoom 1, x e y 0, speed 1) no se dice.
 Cortar, congelar y quitar silencios crean elementos con ids nuevos: míralos en la respuesta antes de cambiarlos.
 En vídeo vertical deja libre el 15 % de arriba y el 20 % de abajo, que las redes tapan con sus botones.`
 
+/** Lo que está como viene de fábrica no se cuenta: ocupa y no dice nada. */
+const USUAL = { volume: 1, zoom: 1, x: 0, y: 0, speed: 1 }
+const slim = (values, centered = false) => Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== undefined && !(USUAL[k] === v && !(centered && (k === 'x' || k === 'y')))))
 /** El montaje, resumido. `files`: archivos disponibles [{ id, kind, file }]. */
 export function describe(project, name, files) {
   const title = (item) => project.media[item.media]?.name
-  const rest = ({ id, media, matte, ...values }) => ({ id, archivo: title({ media }), ...values, ...(matte && { recorte: { ready: 'listo', missing: 'hay que repetirlo' }[matteState({ matte })] ?? 'sin abrir' }) })  
+  const rest = ({ id, media, matte, maskStrokes, maskBase, brush, ...values }) => ({ id, archivo: title({ media }), ...values, ...((maskStrokes?.length || brush) && { pintado_a_mano: true }), ...(matte && { recorte: { ready: 'listo', missing: 'hay que repetirlo' }[matteState({ matte })] ?? 'sin abrir' }) })   // eslint-disable-line no-unused-vars
   const known = new Map(files.map((f) => [f.id, { id: f.id, nombre: f.file.name, tipo: f.kind, ...(isMade(f.file) && { exportado: true }) }]))
   for (const [id, m] of Object.entries(project.media)) if (m.kind !== 'nest') known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
   return {
     proyecto: { nombre: name, formato: project.format, fps: project.fps ?? 30, duracion: r2(durationOf(project)) },
-    clips: layout(project).map(({ clip, start, end }) => ({ inicio: r2(start), fin: r2(end), ...rest(clip), ...(project.media[clip.media]?.angle && { camara: project.media[clip.media].angle.n, camaras: anglesOf(project, clip).map((a) => `${a.n}: ${a.name}`) }) })),
-    capas: project.overlays.map((o) => ({ fin: r2(o.at + lengthOf(o)), ...rest(o) })),
-    audio: project.audio.map((a) => ({ fin: r2(a.at + lengthOf(a)), ...rest(a) })),
+    clips: layout(project).map(({ clip, end }) => ({ fin: r2(end), ...slim(rest(clip)), ...(project.media[clip.media]?.angle && { camara: project.media[clip.media].angle.n, camaras: anglesOf(project, clip).map((a) => `${a.n}: ${a.name}`) }) })),
+    capas: project.overlays.map((o) => ({ fin: r2(o.at + lengthOf(o)), ...slim(rest(o), true) })),
+    audio: project.audio.map((a) => ({ fin: r2(a.at + lengthOf(a)), ...slim(rest(a)) })),
     textos: project.texts,
     efectos: project.effects.map(({ keys, ...e }) => ({ ...e, ...(keys && { sigue: true }) })),
     marcadores: project.markers,
     ...(Object.values(project.tracks ?? {}).some((t) => t && Object.values(t).some(Boolean)) && { pistas: project.tracks }),
-    subtitulos: project.captions.length ? { ...project.captionStyle, items: project.captions.map((c) => ({ id: c.id, at: r2(c.at), fin: r2(c.at + c.duration), texto: captionText(c) })) } : null,
+    subtitulos: project.captions.length ? { ...project.captionStyle, items: project.captions.map((c) => `${c.id} ${r2(c.at)}-${r2(c.at + c.duration)} ${captionText(c)}`) } : null,
     archivos: [...known.values()],
   }
 }
 export const guide = () => GUIDE
+
+const LISTS = { clips: 'clips', capas: 'overlays', audio: 'audio', textos: 'texts', efectos: 'effects' }
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
+/**
+ * Lo que ha cambiado de un montaje a otro, para contestar sin repetirlo todo: de cada lista, lo nuevo entero, de lo cambiado solo lo que es distinto,
+ * lo que únicamente se ha corrido en el tiempo, por tramos, y los ids de lo quitado.
+ */
+export function difference(before, after, name) {
+  const [old, now] = [describe(before, name, []), describe(after, name, [])]
+  const out = { duracion: now.proyecto.duracion }
+  for (const [list, key] of Object.entries(LISTS)) {
+    if (before[key] === after[key] && (list !== 'clips' || before.media === after.media)) continue
+    const known = new Map(old[list].map((item) => [item.id, item]))
+    const [fresh, changed, shifted] = [[], [], []]
+    for (const item of now[list]) {
+      const was = known.get(item.id)
+      known.delete(item.id)
+      if (!was) { fresh.push(item); continue }
+      const values = Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(item)])].filter((k) => !same(was[k], item[k])).map((k) => [k, item[k] ?? null]))
+      const names = Object.keys(values)
+      if (!names.length) continue
+      const by = r2(item.at - was.at)
+      if (names.every((k) => k === 'at' || k === 'fin') && Math.abs(item.fin - was.fin - by) < 0.015) {
+        const last = shifted.at(-1)
+        if (last && Math.abs(last.segundos - by) < 0.015) { last.hasta = item.id; last.cuantos++ } else shifted.push({ desde: item.id, hasta: item.id, cuantos: 1, segundos: by })
+      } else changed.push({ id: item.id, ...values, at: item.at, fin: item.fin })
+    }
+    const part = { ...(fresh.length && { nuevos: fresh }), ...(changed.length && { cambiados: changed }), ...(shifted.length && { corridos: shifted }), ...(known.size && { quitados: [...known.keys()] }) }
+    if (Object.keys(part).length) out[list] = part
+  }
+  if (!same(old.subtitulos, now.subtitulos)) {
+    const { items = [], ...style } = now.subtitulos ?? {}
+    const { items: past = [], ...look } = old.subtitulos ?? {}
+    const seen = new Set(past)
+    const fresh = items.filter((i) => !seen.has(i))
+    out.subtitulos = { total: items.length, ...(!same(style, look) && style), ...(fresh.length && (fresh.length <= 60 ? { nuevos_o_cambiados: fresh } : { nota: `${fresh.length} nuevos o cambiados: míralos con ver_montaje` })) }
+  }
+  for (const key of ['marcadores', 'pistas']) if (!same(old[key], now[key])) out[key] = now[key] ?? null
+  if (!same(before.format, after.format) || before.fps !== after.fps) out.proyecto = now.proyecto
+  return out
+}
 export const ANIMATION_GUIDE = `«codigo» es JavaScript que define function dibujar(ctx, t): pinta en un lienzo 2D el fotograma del segundo t (de 0 a duracion). Tienes las constantes ancho, alto y duracion, y u con ayudas: u.clamp, u.lerp, u.ease.{in,out,inOut,back,elastic,bounce}, u.tramo(t, desde, hasta, curva) (avance 0-1), u.random(semilla) (devuelve un generador), y u.svg(texto) (promesa de una imagen). Si defines async function preparar(), se espera antes de empezar: ahí van u.svg y lo que cueste calcular.
 Reglas:
 - El fotograma depende solo de t: nada de Math.random, Date, setTimeout ni acumular estado entre llamadas. No hay red ni archivos.
@@ -327,7 +373,7 @@ PLACE.grade = shape({
   curves: shape(Object.fromEntries(CHANNELS.map(([id]) => [id, (v) => Array.isArray(v) && v.length > 1 && v.length < 20 && v.every((p) => Array.isArray(p) && number(0, 1)(p[0]) && number(0, 1)(p[1]))]))),
   wheels: shape(Object.fromEntries(WHEELS.map(([id]) => [id, trio]))), hues: shape(Object.fromEntries(HUES.map(({ id }) => [id, trio]))),
 })
-Object.assign(PLACE, { mask: one(...MASKS.map((m) => m.id)), maskX: number(-1, 2), maskY: number(-1, 2), maskSize: number(0, 3), maskTall: number(0.02, 40), maskAngle: number(-360, 360), maskSoft: number(0, 1), maskRound: number(0, 0.5), maskInvert: bool })
+Object.assign(PLACE, { mask: one(...MASKS.map((m) => m.id).filter((m) => m !== 'free')), maskX: number(-1, 2), maskY: number(-1, 2), maskSize: number(0, 3), maskTall: number(0.02, 40), maskAngle: number(-360, 360), maskSoft: number(0, 1), maskRound: number(0, 0.5), maskInvert: bool })
 Object.assign(PLACE, { round: number(0, 0.5), shade: number(0, 1), border: shape({ color: hex, width: number(0.001, 0.1) }, ['color', 'width']) })
 PLACE.person = shape({ color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade })
 PLACE.matte = () => false // solo se puede quitar

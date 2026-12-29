@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ANIMATION_GUIDE, annotate, describe, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
+import { ANIMATION_GUIDE, annotate, describe, difference, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { SOLO } from './agent'
 import { chatNow, setChat } from './chats'
 import { disk } from './disk'
@@ -45,8 +45,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
       const name = String(agente ?? 'Pedrito').slice(0, 24)
       setSaid(agente ? `${name}: ${text}` : text)
       setVisit({ key: performance.now(), name, text, ids: changedIds(before, after) })
-      const { archivos, ...state } = describe(after, live.current.name, []) // eslint-disable-line no-unused-vars
-      return state
+      return difference(before, after, live.current.name)
     }
     /**
      * Lo que va solo y puede tardar: se ve su barra, y a los 95 segundos se contesta que sigue en marcha.
@@ -78,12 +77,14 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
       async ver_montaje({ guia, archivos } = {}) {
         const { busy, session, guided } = chatNow(id)
         const tareas = jobsFor(id)
-        // En el chat, la guía va una vez por conversación: son unas 9.000 palabras que ya tiene delante.
+        // En el chat, la guía, el equipo y los archivos van una vez por conversación: lo que no ha cambiado ya lo tiene delante.
         const known = guia === false || (guia !== true && busy && session && guided === session && disk.version >= 10)
-        if (busy && !known) setChat(id, { guided: session })
         const { archivos: all, ...state } = archivos === false ? see() : await annotate(see())
+        const print = archivos === false ? null : JSON.stringify(all)
+        const again = print && known && archivos !== true && busy && chatNow(id).filed === print
+        if (busy) setChat(id, { ...(!known && { guided: session }), ...(print && { filed: print }) })
         if (busy) markSeen(id)
-        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(archivos !== false && { archivos: all }), ...(tareas.length && { tareas }), equipo: await health(live.current.project), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { guia: guide(), guia_animacion: ANIMATION_GUIDE }) }
+        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(print && { archivos: again ? 'Los mismos que ya te di en esta conversación. Si no los ves, pide archivos:true.' : all }), ...(tareas.length && { tareas }), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { equipo: await health(live.current.project), guia: guide() }) }
       },
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()

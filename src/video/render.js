@@ -1,6 +1,6 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
 import { drawShape } from './shapes'
-import { maskPath, outside } from './mask'
+import { drawFree, isMasked, maskPath, outside } from './mask'
 import { motion, scrambled } from './animate'
 import { drawEffect, drawLayer } from './effects'
 import { stack } from './fonts'
@@ -80,12 +80,12 @@ function drawSoft(ctx, W, H, project, place, frames, time, extra, clip) {
   const size = croppedSize(clip, frame)
   const box = boxOf(clip, size.width, size.height, W, H)
   stencil.save()
-  stencil.filter = `blur(${clip.maskSoft * 0.25 * Math.min(box.w, box.h)}px)`
+  stencil.filter = clip.maskSoft > 0.002 ? `blur(${clip.maskSoft * 0.25 * Math.min(box.w, box.h)}px)` : 'none'
   if (extra !== 1) { stencil.translate(W / 2, H / 2); stencil.scale(extra, extra); stencil.translate(-W / 2, -H / 2) }
   stencil.translate(box.x + pose.dx * W, box.y + pose.dy * H)
   stencil.rotate((box.angle + pose.angle) * RAD)
   stencil.scale(pose.scale, pose.scale)
-  stencil.fill(maskPath(clip, box))
+  if (clip.mask === 'free') drawFree(stencil, clip, box); else stencil.fill(maskPath(clip, box))
   stencil.restore()
   veil.globalCompositeOperation = clip.maskInvert ? 'destination-out' : 'destination-in'
   veil.drawImage(stencil.canvas, 0, 0)
@@ -151,8 +151,9 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   let frame = frames.get(place.clip.id)
   if (!frame) return
   if (place.clip.blend) { drawBlended(ctx, W, H, project, place, frames, time); return }
-  const clip = resolve(place.clip, keyTime(place, time))
-  if (clip.mask && clip.maskSoft > 0.002) { drawSoft(ctx, W, H, project, place, frames, time, extra, clip); return }
+  let clip = resolve(place.clip, keyTime(place, time))
+  if (clip.mask && !isMasked(clip)) clip = { ...clip, mask: undefined }
+  if (clip.mask && (clip.maskSoft > 0.002 || clip.mask === 'free')) { drawSoft(ctx, W, H, project, place, frames, time, extra, clip); return }
   if (clip.matte && frame.matte) { drawMatte(ctx, W, H, project, place, frames, time, extra, clip); return }
   const pose = motion(clip, time - place.start, lengthOf(place.clip))
   const size = croppedSize(clip, frame)

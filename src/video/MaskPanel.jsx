@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Ban, Expand, PanelLeftOpen, CircleDot } from 'lucide-react'
+import { Ban, Brush, Expand, PanelLeftOpen, CircleDot } from 'lucide-react'
 import { Actions, Group, Prop, Slider, Toggle } from './controls'
+import { PRIMARY, Segmented } from './kit'
 import { frameOf } from './frame'
 import { keyTime } from './keys'
 import { SECONDARY } from './kit'
@@ -25,7 +26,7 @@ function Shape({ id }) {
 }
 
 /** Máscara de un clip o una capa. */
-export default function MaskPanel({ item, context, set, endGroup }) {
+export default function MaskPanel({ item, context, set, endGroup, brush, onBrush }) {
   const { project, clock, edit } = context
   const [said, setSaid] = useState('')
   const [working, setWorking] = useState(false)
@@ -33,7 +34,14 @@ export default function MaskPanel({ item, context, set, endGroup }) {
   const place = placeOf(project, item.id)
   const [a, b] = FORMATS[project.format]
   const ratio = () => { const box = frameOf(project, item.id, place.start + 0.01); return box ? (box.h * b) / (box.w * a) : b / a }
-  const choose = (id) => set(item.mask ? { mask: id } : newMask(id, ratio()))
+  const free = item.mask === 'free'
+  const PAINT = { mask: true, size: 0.08 }
+  function choose(id) {
+    if (id === item.mask) return
+    // Lo pintado va medido de otra manera: al pasar al pincel o salir de él se empieza de cero.
+    set(item.mask && !free && id !== 'free' ? { mask: id } : { maskStrokes: undefined, maskBase: undefined, ...newMask(id, ratio()) })
+    onBrush(id === 'free' ? PAINT : null)
+  }
   async function follow() {
     setWorking(true)
     try {
@@ -57,10 +65,23 @@ export default function MaskPanel({ item, context, set, endGroup }) {
       <Group title="Forma">
         <div className="grid grid-cols-4 gap-1.5">
           <button type="button" aria-label="Sin máscara" aria-pressed={!item.mask} onClick={() => edit((p) => { const clean = noMask(item); return update(p, item.id, { ...Object.fromEntries(Object.keys(item).filter((k) => k.startsWith('mask')).map((k) => [k, undefined])), keys: clean.keys }) })} className={`flex aspect-[4/3] items-center justify-center rounded bg-background text-muted-foreground ${item.mask ? '' : 'ring-2 ring-link'}`}><Ban className="h-5 w-5" /></button>
-          {MASKS.map(({ id, label }) => <button key={id} type="button" title={label} aria-label={`Máscara: ${label}`} aria-pressed={item.mask === id} onClick={() => choose(id)} className={`overflow-hidden rounded ${item.mask === id ? 'ring-2 ring-link' : 'hover:ring-2 hover:ring-primary'}`}><Shape id={id} /></button>)}
+          {MASKS.map(({ id, label }) => <button key={id} type="button" title={label} aria-label={`Máscara: ${label}`} aria-pressed={item.mask === id} onClick={() => choose(id)} className={`overflow-hidden rounded ${item.mask === id ? 'ring-2 ring-link' : 'hover:ring-2 hover:ring-primary'}`}>{id === 'free' ? <span className="flex aspect-[4/3] items-center justify-center bg-[#3a3a3c] text-[#fff]"><Brush className="h-5 w-5" /></span> : <Shape id={id} />}</button>)}
         </div>
       </Group>
-      {item.mask && (
+      {free && (
+        <Group title="Pincel">
+          {brush ? (
+            <>
+              <Segmented label="Pincel" options={[{ id: 'paint', label: 'Pintar' }, { id: 'fill', label: 'Contorno' }, { id: 'erase', label: 'Borrar' }]} value={brush.erase ? 'erase' : brush.fill ? 'fill' : 'paint'} onChange={(v) => onBrush({ ...brush, erase: v === 'erase' || undefined, fill: v === 'fill' || undefined })} />
+              {!brush.fill && <Slider label="Grosor" value={brush.size} min={0.01} max={0.5} onChange={(size) => onBrush({ ...brush, size })} />}
+              <p className="text-[11px] text-muted-foreground">{brush.fill ? 'Rodea lo que quieres dejar: al soltar se rellena.' : 'Pinta sobre el vídeo lo que quieres dejar. En azul, lo que se queda.'}</p>
+              <button type="button" onClick={() => onBrush(null)} className={`mt-1 w-full ${PRIMARY}`}>Listo</button>
+            </>
+          ) : <button type="button" onClick={() => onBrush(PAINT)} className={`w-full ${SECONDARY}`}>{item.maskStrokes?.length ? 'Seguir pintando' : 'Pintar'}</button>}
+          {item.maskStrokes?.length > 0 && <button type="button" onClick={() => { set({ ...newMask('free', ratio()), keys: noMask(item).keys }); onBrush(PAINT) }} className={`mt-1 w-full ${SECONDARY}`}>Empezar de nuevo</button>}
+        </Group>
+      )}
+      {item.mask && !(free && (brush || !item.maskStrokes?.length)) && (
         <Group title="Ajustes de la máscara">
           <Prop context={context} prop="maskX" label="Horizontal" min={-0.5} max={1.5} step={0.005} digits={1} rest={0.5} />
           <Prop context={context} prop="maskY" label="Vertical" min={-0.5} max={1.5} step={0.005} digits={1} rest={0.5} />

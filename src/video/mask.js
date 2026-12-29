@@ -2,6 +2,8 @@
  * Máscaras: de un clip o una capa solo se ve lo que queda dentro de una forma. Van en el propio elemento, medidas en su caja, así que lo
  * acompañan si se mueve o se gira: `mask` (forma), `maskX` y `maskY` (centro), `maskSize` (ancho), `maskTall` (alto entre ancho), `maskAngle`,
  * `maskRound` (esquinas), `maskSoft` (borde difuminado) y `maskInvert`. Las que son números admiten fotogramas clave.
+ * La de pincel (`free`) lleva `maskStrokes`: [{ erase?, fill?, size, points }] medidos en anchos de la máscara desde su centro, así que lo pintado se mueve,
+ * crece y se sigue como cualquier otra forma. `maskBase`: su alto entre ancho cuando se pintó.
  */
 import { SHAPES } from './shapes'
 
@@ -11,15 +13,64 @@ export const MASKS = [
   { id: 'rect', label: 'Rectángulo' }, { id: 'circle', label: 'Círculo' },
   { id: 'side', label: 'Un lado', path: (p, w) => p.rect(-FAR * w, 0, 2 * FAR * w, FAR * w), endless: true },
   { id: 'band', label: 'Banda', path: (p, w, h) => p.rect(-FAR * w, -h / 2, 2 * FAR * w, h), endless: true },
+  { id: 'free', label: 'Pincel' },
   ...['heart', 'star', 'triangle', 'diamond', 'hexagon', 'half', 'burst', 'arrow', 'bubble'].map((id) => ({ id, label: shape(id).label })),
 ]
 const known = new Map(MASKS.map((m) => [m.id, m]))
 export const MASK_KEYS = ['maskX', 'maskY', 'maskSize', 'maskTall', 'maskAngle', 'maskSoft']
-const FIELDS = ['mask', ...MASK_KEYS, 'maskRound', 'maskInvert']
+const FIELDS = ['mask', ...MASK_KEYS, 'maskRound', 'maskInvert', 'maskStrokes', 'maskBase']
 
 /** Valores de una máscara nueva para una caja de esa proporción (alto entre ancho). */
-export const newMask = (id, ratio = 1) => ({ mask: id, maskX: 0.5, maskY: 0.5, maskSize: id === 'rect' || id === 'band' ? 0.6 : 0.6 * Math.min(1, ratio), maskTall: id === 'rect' || id === 'band' ? ratio : shape(id)?.tall ?? 1, maskAngle: 0 })
+export const newMask = (id, ratio = 1) => (id === 'free' ? { mask: id, maskX: 0.5, maskY: 0.5, maskSize: 1, maskTall: ratio, maskBase: ratio, maskAngle: 0, maskStrokes: [] } : { mask: id, maskX: 0.5, maskY: 0.5, maskSize: id === 'rect' || id === 'band' ? 0.6 : 0.6 * Math.min(1, ratio), maskTall: id === 'rect' || id === 'band' ? ratio : shape(id)?.tall ?? 1, maskAngle: 0 })
 export const noMask = (item) => { const next = { ...item }; for (const f of FIELDS) delete next[f]; if (next.keys) { next.keys = Object.fromEntries(Object.entries(next.keys).filter(([k]) => !MASK_KEYS.includes(k))); if (!Object.keys(next.keys).length) delete next.keys } return next }
+
+/* ── Pincel ── */
+/** Sin nada pintado no tapa nada: si no, al elegir el pincel desaparecería la imagen. */
+export const isMasked = (item) => Boolean(item.mask) && (item.mask !== 'free' || Boolean(item.maskStrokes?.length))
+/** Lo pintado, con el centro de la caja en el origen. El color y el desenfoque los pone quien llama. */
+export function drawFree(ctx, item, { w, h }) {
+  const width = Math.max(0.0001, item.maskSize ?? 1) * w
+  const tall = (item.maskTall ?? 1) / (item.maskBase ?? item.maskTall ?? 1)
+  ctx.save()
+  ctx.translate(((item.maskX ?? 0.5) - 0.5) * w, ((item.maskY ?? 0.5) - 0.5) * h)
+  ctx.rotate(((item.maskAngle ?? 0) * Math.PI) / 180)
+  ctx.lineCap = ctx.lineJoin = 'round'
+  for (const { erase, fill, size, points } of item.maskStrokes ?? []) {
+    ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over'
+    ctx.beginPath()
+    points.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x * width, y * tall * width))
+    if (fill) { ctx.closePath(); ctx.fill(); continue }
+    if (points.length === 1) ctx.lineTo(points[0][0] * width + 0.01, points[0][1] * tall * width)
+    ctx.lineWidth = size * width
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+const spin = (x, y, degrees) => { const a = (degrees * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)] }
+const r4 = (n) => Math.round(n * 1e4) / 1e4
+/** Añade un trazo con los puntos en partes de la caja, de 0 a 1, y el grosor en anchos de ella. `ratio`: alto entre ancho de la caja. */
+export function addStroke(item, { points, size, ...rest }, ratio) {
+  const wide = item.maskSize ?? 1
+  const tall = (item.maskTall ?? 1) / (item.maskBase ?? item.maskTall ?? 1)
+  const inside = points.map(([x, y]) => { const [a, b] = spin(x - (item.maskX ?? 0.5), (y - (item.maskY ?? 0.5)) * ratio, -(item.maskAngle ?? 0)); return [r4(a / wide), r4(b / wide / tall)] })
+  return [...(item.maskStrokes ?? []), { ...rest, size: r4(size / wide), points: inside }]
+}
+/** Ajusta el centro y el tamaño de la máscara a lo pintado, sin moverlo: así se gira, se estira y se sigue desde donde toca. */
+export function fitStrokes(item, ratio) {
+  const kept = (item.maskStrokes ?? []).filter((s) => !s.erase)
+  if (!kept.length || MASK_KEYS.some((k) => item.keys?.[k])) return {}
+  const edges = kept.flatMap(({ points, size, fill }) => points.map(([x, y]) => [x, y, fill ? 0 : size / 2]))
+  const [left, top] = [0, 1].map((k) => Math.min(...edges.map((p) => p[k] - p[2])))
+  const [right, bottom] = [0, 1].map((k) => Math.max(...edges.map((p) => p[k] + p[2])))
+  const [wide, high] = [Math.max(0.005, right - left), Math.max(0.005, bottom - top)]
+  const [cx, cy] = [(left + right) / 2, (top + bottom) / 2]
+  const tall = (item.maskTall ?? 1) / (item.maskBase ?? item.maskTall ?? 1)
+  const [dx, dy] = spin(cx * item.maskSize, cy * item.maskSize * tall, item.maskAngle ?? 0)
+  return {
+    maskX: r4(item.maskX + dx), maskY: r4(item.maskY + dy / ratio), maskSize: r4(item.maskSize * wide), maskTall: r4((high * tall) / wide), maskBase: r4(high / wide),
+    maskStrokes: item.maskStrokes.map((s) => ({ ...s, size: r4(s.size / wide), points: s.points.map(([x, y]) => [r4((x - cx) / wide), r4((y - cy) / wide)]) })),
+  }
+}
 
 /** El contorno, con el centro de la caja en el origen. */
 export function maskPath(item, { w, h }) {

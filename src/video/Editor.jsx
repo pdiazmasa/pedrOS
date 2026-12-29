@@ -41,6 +41,7 @@ import StylesSheet from './StylesSheet'
 import { newShape } from './shapes'
 import { useJobs } from './jobs'
 import { gallery, takeSound } from './gallery'
+import { soundJoints } from './jointSound'
 import Guides from './Guides'
 import Meter from './Meter'
 import { presetsNow, savePreset } from './presets'
@@ -167,9 +168,9 @@ export default function Editor() {
   }, [])
 
   const picking = usePick({ id, project, clock, edit, pause: () => player.current?.pause() })
-  const marked = picking.pick?.id
-  // Mientras se elige qué recortar, ese clip se ve entero.
-  const watched = useMemo(() => (project && marked ? update(project, marked, { matte: undefined, person: undefined }) : project), [project, marked])
+  const marked = picking.pick?.id ?? (brush?.mask ? brush.id : undefined)
+  // Mientras se elige qué recortar o se pinta su máscara, ese clip se ve entero.
+  const watched = useMemo(() => (project && marked ? update(project, marked, { matte: undefined, person: undefined, mask: undefined }) : project), [project, marked])
   useEffect(() => { if (watched) player.current?.setProject(watched) }, [watched, ready])
   // Calidad de la vista previa y proxies.
   const view = useView()
@@ -904,7 +905,7 @@ export default function Editor() {
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} projectId={id} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} projectId={id} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
