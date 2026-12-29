@@ -1,6 +1,7 @@
 /**
  * Recorta a una persona o un objeto de un vídeo, fotograma a fotograma. Va en un proceso aparte: usa mucha memoria y, si falla, no tira el programa.
  * SAM 2.1 sigue lo que se ha marcado; Robust Video Matting saca el borde fino (pelo, dedos) de las personas; «unir» junta los dos.
+ * Lo que ocupa poco se mira otra vez de cerca: a 256 × 256 para todo el plano, un objeto pequeño se quedaba en cuatro puntos.
  *  { start }  { models, edge, store, ffmpeg }
  *  { mark }   un fotograma y unos clics → { mask, alpha, width, height }: qué se recortaría
  *  { cut }    el clip entero → { stage, progress }… y deja en `out` un vídeo en grises y en `times` el instante de cada fotograma
@@ -250,11 +251,90 @@ function mend(logits, pha, w, h) {
   }
   return out
 }
+
+/* ── De cerca ── */
+const NEAR = 1024 // lado largo del trozo al juntar
+/** Trozo de una imagen RGB, a w × h y en tres planos de 0 a 1. `spot`: [izquierda, arriba, ancho, alto], de 0 a 1. */
+function patch(data, from, [left, top, wide, tall], w, h) {
+  const n = w * h
+  const out = new Float32Array(n * 3)
+  const axis = (size, whole, start, part) => Array.from({ length: size }, (_, i) => {
+    const at = Math.min(whole - 1, Math.max(0, (start + ((i + 0.5) / size) * part) * whole - 0.5))
+    const low = Math.min(whole - 2, Math.floor(at))
+    return [low, at - low]
+  })
+  const columns = axis(w, from.w, left, wide)
+  axis(h, from.h, top, tall).forEach(([y, b], j) => {
+    const row = y * from.w
+    columns.forEach(([x, a], i) => {
+      const [p, q] = [(row + x) * 3, (row + from.w + x) * 3]
+      for (let c = 0; c < 3; c++) out[c * n + j * w + i] = ((data[p + c] * (1 - a) + data[p + 3 + c] * a) * (1 - b) + (data[q + c] * (1 - a) + data[q + 3 + c] * a) * b) / 255
+    })
+  })
+  return f32(out, [1, 3, h, w])
+}
+/** Lo mismo con un solo plano de números. */
+function plane(data, from, [left, top, wide, tall], w, h) {
+  const out = new Float32Array(w * h)
+  for (let j = 0; j < h; j++) {
+    const v = Math.min(from.h - 1, Math.max(0, (top + ((j + 0.5) / h) * tall) * from.h - 0.5))
+    const y = Math.min(from.h - 2, Math.floor(v))
+    for (let i = 0; i < w; i++) {
+      const u = Math.min(from.w - 1, Math.max(0, (left + ((i + 0.5) / w) * wide) * from.w - 0.5))
+      const x = Math.min(from.w - 2, Math.floor(u))
+      const [a, b, p] = [u - x, v - y, y * from.w + x]
+      out[j * w + i] = (data[p] * (1 - a) + data[p + 1] * a) * (1 - b) + (data[p + from.w] * (1 - a) + data[p + from.w + 1] * a) * b
+    }
+  }
+  return out
+}
+const LOWS = { w: LOW, h: LOW }
+/** Dónde está lo recortado: [izquierda, arriba, derecha, abajo], de 0 a 1. */
+function boundsOf(logits) {
+  let [x0, y0, x1, y1] = [LOW, LOW, -1, -1]
+  for (let i = 0; i < logits.length; i++) if (logits[i] > 0) { const [x, y] = [i % LOW, (i / LOW) | 0]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  return x1 < 0 ? null : [x0 / LOW, y0 / LOW, (x1 + 1) / LOW, (y1 + 1) / LOW]
+}
+/** El trozo que conviene mirar de cerca, o nada si lo recortado ya ocupa bastante. */
+function spotOf(bounds) {
+  if (!bounds) return null
+  const side = Math.max(0.1, Math.max(bounds[2] - bounds[0], bounds[3] - bounds[1]) * 1.7)
+  if (side > 0.65) return null
+  const place = (a, b) => Math.min(1 - side, Math.max(0, (a + b - side) / 2))
+  return [place(bounds[0], bounds[2]), place(bounds[1], bounds[3]), side, side]
+}
+/** SAM otra vez, solo en ese trozo y partiendo de lo que ya se sabe. Si contesta otra cosa, vale lo de antes. */
+async function closer(data, size, logits, spot) {
+  const prior = plane(logits, LOWS, spot, LOW, LOW)
+  const bounds = boundsOf(prior)
+  if (!bounds) return prior
+  const seen = await run('mirar', { image: patch(data, size, spot, SIDE, SIDE) })
+  const { out } = await run('primero', { feat: seen.feat })
+  const { masks } = await run('decidir', { feat: out, high0: seen.high0, high1: seen.high1, prior: f32(prior, [1, 1, LOW, LOW]), known: flag(true), points: f32(Float32Array.from(bounds, (v) => v * SIDE), [1, 2, 2]), labels: new ort.Tensor('int64', new BigInt64Array([2n, 3n]), [1, 2]) })
+  const fine = maskAt(masks, 0)
+  let [both, any] = [0, 0]
+  for (let i = 0; i < fine.length; i++) { const [a, b] = [fine[i] > 0, prior[i] > 0]; if (a && b) both++; if (a || b) any++ }
+  return both > any * 0.7 ? fine : prior
+}
+/** Junta máscara y borde en ese trozo y lo deja en su sitio del fotograma entero. */
+async function joinNear(data, pha, fine, spot, w, h) {
+  const size = { w, h }
+  const scale = NEAR / Math.max(w, h)
+  const [cw, ch] = [w, h].map((v) => Math.round((v * scale) / 8) * 8)
+  const near = await join(patch(data, size, spot, cw, ch), f32(plane(pha.data, size, spot, cw, ch), [1, 1, ch, cw]), fine, cw, ch)
+  const out = new Float32Array(w * h)
+  const [x0, y0, x1, y1] = [Math.ceil(spot[0] * w), Math.ceil(spot[1] * h), Math.floor((spot[0] + spot[2]) * w), Math.floor((spot[1] + spot[3]) * h)]
+  const back = plane(near, { w: cw, h: ch }, [(x0 / w - spot[0]) / spot[2], (y0 / h - spot[1]) / spot[3], (x1 - x0) / w / spot[2], (y1 - y0) / h / spot[3]], x1 - x0, y1 - y0)
+  for (let y = y0; y < y1; y++) out.set(back.subarray((y - y0) * (x1 - x0), (y - y0 + 1) * (x1 - x0)), y * w + x0)
+  return out
+}
 /** El recorte final de un fotograma. */
 const join = async (image, pha, logits, w, h) => (await run('unir', { image, edge: pha, mask: f32(mend(logits, pha.data, w, h), [1, 1, LOW, LOW]) })).alpha.data
-async function finish(image, edge, logits) {
+async function finish(data, edge, logits, near) {
+  const image = planes(data, edge.w, edge.h)
   const pha = await edge.next(image)
   if (!logits) return pha.data
+  if (near) return joinNear(data, pha, near.fine, near.spot, edge.w, edge.h)
   return join(image, pha, logits, edge.w, edge.h)
 }
 function bytes(alpha) {
@@ -281,7 +361,7 @@ async function mark({ file, time, points = [], box, prior, whole = true, width, 
     const image = planes(big.data, w, h)
     const edge = new Edge(w, h)
     await edge.next(image)
-    still = { key, seen, first: (await run('primero', { feat: seen.feat })).out, image, edge, w, h }
+    still = { key, seen, first: (await run('primero', { feat: seen.feat })).out, image, data: big.data, edge, w, h }
   }
   const { seen, first, image, edge, w, h } = still
   let logits = null
@@ -304,7 +384,8 @@ async function mark({ file, time, points = [], box, prior, whole = true, width, 
     }
     logits = maskAt(masks, which)
   }
-  const alpha = logits ? await join(image, edge.last, logits, w, h) : edge.last.data
+  const spot = logits && spotOf(boundsOf(logits))
+  const alpha = spot ? await joinNear(still.data, edge.last, await closer(still.data, { w, h }, logits, spot), spot, w, h) : logits ? await join(image, edge.last, logits, w, h) : edge.last.data
   return { mask: logits && pack(logits), alpha: bytes(alpha), width: w, height: h }
 }
 
@@ -313,14 +394,17 @@ async function cut({ file, from, to, marks, width, height, fps, out, times, enco
   await install()
   const low = new Map() // instante → máscara de SAM, en 8 bits
   const keyOf = (at) => Math.round(at * 1e4)
-  const keep = (at, logits) => { const small = new Int8Array(logits.length); for (let i = 0; i < small.length; i++) small[i] = Math.max(-127, Math.min(127, logits[i] * 10)); low.set(keyOf(at), small) }
+  const small8 = (logits) => { const small = new Int8Array(logits.length); for (let i = 0; i < small.length; i++) small[i] = Math.max(-127, Math.min(127, logits[i] * 10)); return small }
+  const keep = (at, logits) => low.set(keyOf(at), small8(logits))
   const guess = Math.max(1, Math.round((to - from) * fps))
-  const work = marks?.length ? guess * 2 : guess // seguir cuesta más o menos lo mismo que el borde
+  let work = marks?.length ? guess * 2 : guess // seguir cuesta más o menos lo mismo que el borde
   let done = 0
   let shown = 0
   const step = () => { done++; if (performance.now() - shown > 250) { shown = performance.now(); say({ stage: 'cut', progress: Math.min(0.999, done / work) }) } }
   say({ stage: 'cut', progress: 0 })
   still = null // lo de marcar ya no hace falta y ocupa
+  const [w, h] = fit(width, height, 1920)
+  const near = new Map() // instante → { fine, spot }: lo pequeño, visto de cerca
   if (marks?.length) {
     const known = []
     for (const { t, mask } of marks) {
@@ -342,9 +426,27 @@ async function cut({ file, from, to, marks, width, height, fps, out, times, enco
       for (const frame of batch.reverse()) { keep(frame.at, await track(await look(frame), frame.at, known, recent, true)); step() }
       end = start
     }
+    // El trozo cubre también los fotogramas de al lado, para que no dé saltos.
+    const spots = new Map()
+    const seen = [...low].sort(([a], [b]) => a - b).map(([key, small]) => [key, boundsOf(small)])
+    seen.forEach(([key, own], i) => {
+      if (!own) return
+      const around = seen.slice(Math.max(0, i - 4), i + 5).map(([, b]) => b).filter(Boolean)
+      const spot = spotOf([Math.min(...around.map((b) => b[0])), Math.min(...around.map((b) => b[1])), Math.max(...around.map((b) => b[2])), Math.max(...around.map((b) => b[3]))]) ?? spotOf(own)
+      if (spot) spots.set(key, spot)
+    })
+    if (spots.size) {
+      work += spots.size
+      for await (const frame of framesOf(file, from, to, w, h)) {
+        const key = keyOf(frame.at)
+        const spot = spots.get(key)
+        if (!spot) continue
+        near.set(key, { spot, fine: small8(await closer(frame.data, { w, h }, Float32Array.from(low.get(key), (v) => v / 10), spot)) })
+        step()
+      }
+    }
     for (const name of ['mirar', 'decidir', 'recordar', 'guardar', 'primero']) if (sessions.has(name)) { const { session } = await sessions.get(name); sessions.delete(name); await session.release() } // la gráfica necesita el sitio para el borde
   }
-  const [w, h] = fit(width, height, 1920)
   const temporary = `${out}.tmp.mp4`
   const rate = ['-b:v', `${Math.round((w * h) / 130000)}M`, '-g', '10', '-bf', '0']
   const writer = ffmpeg(['-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${w}x${h}`, '-r', '25', '-i', 'pipe:0', '-vf', 'scale=in_range=full:out_range=limited,format=yuv420p', '-color_range', 'tv', '-c:v', ...encoder, ...rate, '-movflags', '+faststart', temporary], 'pipe')
@@ -354,11 +456,12 @@ async function cut({ file, from, to, marks, width, height, fps, out, times, enco
   try {
     for await (const frame of framesOf(file, from, to, w, h)) {
       let logits = null
+      const close = near.get(keyOf(frame.at))
       if (marks?.length) {
         const small = low.get(keyOf(frame.at))
         logits = small ? Float32Array.from(small, (v) => v / 10) : new Float32Array(LOW * LOW).fill(-10)
       }
-      const data = bytes(await finish(planes(frame.data, w, h), edge, logits))
+      const data = bytes(await finish(frame.data, edge, logits, close && { spot: close.spot, fine: Float32Array.from(close.fine, (v) => v / 10) }))
       if (writer.child.exitCode !== null) break
       if (!writer.child.stdin.write(data)) await Promise.race([new Promise((resolve) => writer.child.stdin.once('drain', resolve)), writer.closed])
       instants.push(Math.round(frame.at * 1e5) / 1e5)

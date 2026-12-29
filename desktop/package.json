@@ -1,7 +1,7 @@
 {
   "name": "editator",
   "productName": "Editator",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Editor de vídeo de pedrOS para Windows",
   "author": "Pedro Díaz",
   "private": true,
