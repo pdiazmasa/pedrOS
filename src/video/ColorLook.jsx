@@ -3,6 +3,8 @@ import { FIELD } from './kit'
 import { ADJUST, FILTERS } from './look'
 import { LOGS } from './lut'
 
+const GROUPS = [...new Set(FILTERS.map((f) => f.group))]
+
 /** LUT, filtro y ajustes de color. `lut`: si se ofrece LUT. */
 export function ColorLook({ item, set, endGroup, lut, luts, onLut, action }) {
   return (
@@ -19,9 +21,10 @@ export function ColorLook({ item, set, endGroup, lut, luts, onLut, action }) {
         </Group>
       )}
       <Group title="Filtro">
-        <div className="grid grid-cols-3 gap-1.5">
-          {[{ id: null, label: 'Ninguno' }, ...FILTERS].map(({ id, label }) => <button key={label} type="button" aria-pressed={(item.filter?.id ?? null) === id} onClick={() => set({ filter: id ? { id, amount: item.filter?.amount ?? 1 } : undefined })} className={`h-8 rounded text-xs ${(item.filter?.id ?? null) === id ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated hover:bg-border'}`}>{label}</button>)}
-        </div>
+        <select aria-label="Filtro" title="En la pestaña Filtros se ven con tu vídeo" value={item.filter?.id ?? ''} onChange={(e) => { const id = e.target.value; set({ filter: id ? { id, amount: item.filter?.amount ?? 1 } : undefined }) }} className={FIELD}>
+          <option value="">Sin filtro</option>
+          {GROUPS.map((group) => <optgroup key={group} label={group}>{FILTERS.filter((f) => f.group === group).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</optgroup>)}
+        </select>
         {item.filter && <Slider label="Intensidad" value={item.filter.amount} onChange={(amount) => set({ filter: { ...item.filter, amount } }, 'filter')} onEnd={endGroup} />}
       </Group>
       <Group title="Ajustes">
