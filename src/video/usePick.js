@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { startJob } from './jobs'
-import { cutClip, maskAt, matteState, newMatte, tryMark } from './matte'
+import { cutClip, isPhoto, maskAt, matteState, newMatte, tryMark } from './matte'
 import { find, placeOf, sourceAt, update } from './model'
 
 /** La parte que no se recortaría, oscura. */
@@ -42,7 +42,7 @@ export function usePick({ id: key, project, clock, edit, pause }) {
     const place = placeOf(project, id)
     const time = Math.max(place.start, Math.min(clock.get(), place.end - 0.04))
     const { clip } = place
-    const at = clip.hold ? clip.in : sourceAt(place, time)
+    const at = isPhoto(project.media[clip.media]) ? 0 : clip.hold ? clip.in : sourceAt(place, time)
     const next = { id, clip, media: project.media[clip.media], at, time, points: [], box: null, prior: null, whole: true, mask: null, shade: null }
     turn.current++
     setPick({ ...next, busy: true })

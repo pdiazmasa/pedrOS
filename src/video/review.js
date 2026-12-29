@@ -30,10 +30,15 @@ export async function review(project) {
   const talk = []
   const silent = []
   const unheard = new Set() // suenan y no se sabe si se habla
+  const noisy = [] // con su propio sonido debajo de una canción que manda
+  const songs = project.audio.filter((a) => lengthOf(a) > 6 && !a.duck && !a.keys?.volume && (a.volume ?? 1) >= 0.5).map((a) => [a.at, a.at + lengthOf(a)])
   for (const p of places) {
     const { words, missing } = p.clip.volume === 0 || p.clip.hold ? { words: [], missing: [] } : await wordsOf(project, p.clip)
-    if (missing.length) { unheard.add(p.clip.media); continue }
-    ;(words.some((w) => w.out > p.clip.in && w.in < p.clip.out) ? talk : silent).push(p)
+    const led = songs.some(([a, b]) => p.start >= a - 0.1 && p.end <= b + 0.1)
+    if (missing.length && !led) { unheard.add(p.clip.media); continue }
+    const spoken = words.some((w) => w.out > p.clip.in && w.in < p.clip.out)
+    if (led && !spoken && p.clip.volume !== 0 && !p.clip.hold && project.media[p.clip.media]?.kind === 'video') noisy.push(p)
+    ;(spoken ? talk : silent).push(p)
   }
   const beats = await beatsIn(project)
   const near = (t) => beats.reduce((best, b) => (Math.abs(b - t) < Math.abs(best - t) ? b : best), Infinity)
@@ -60,6 +65,7 @@ export async function review(project) {
     ...(silent.length && { sin_habla: { ...lengths(silent), duraciones: silent.map((p) => r2(p.end - p.start)).slice(0, 80) } }),
     ...(cuts.length && { cortes_en_el_golpe: `${Math.round((100 * (cuts.length - off.length)) / cuts.length)} %`, ...(off.length && { fuera_del_golpe: off.slice(0, 25) }) }),
     ...(unheard.size && { sin_transcribir: [...unheard].map((m) => project.media[m].name), aviso: 'Transcríbelos y repite: de esos clips no se sabe si se habla.' }),
+    ...(noisy.length && { suenan_bajo_la_cancion: { cuantos: noisy.length, clips: noisy.map((p) => p.clip.id), nota: 'Llevan el ruido de la cámara debajo de la música. Si no se quiere oír, {op:"cambiar", ids:[…] o "clips", valores:{volume:0}}.' } }),
     huecos_negros: gaps, tomas_repetidas: twice.slice(0, 20), musica: music,
     ...(project.captions.length && { subtitulos: { cuantos: project.captions.length, dura_mediana: middle(project.captions.map((c) => c.duration)), palabras_mediana: middle(project.captions.map((c) => c.words.length)), mas_largo: Math.max(...project.captions.map((c) => captionText(c).length)) } }),
     nota: 'Compara cada cifra con la guía de su estilo. Un hueco negro o una toma repetida pueden ser queridos; un corte sin habla fuera del golpe casi nunca.',

@@ -78,7 +78,7 @@ Para montar desde un guion o una idea:
 1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
-4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Con voz: duck en la música y normaliza las voces.
+4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Los planos que no hablan, con volume 0: si no, se cuela el ruido de la cámara. Con voz: duck en la música y normaliza las voces.
 5. Monta, pon textos y {op:"subtitulos_de_archivos"} si se habla, y revisa con ver_fotogramas justo antes y después de cada corte.
 Operaciones para «editar» (en orden):
 - {op:"analizar", archivos?:[ids]}   - {op:"transcribir", archivos?:[ids], idioma?:"es"|"en"}  Sin archivos, todos los vídeos.
@@ -86,9 +86,9 @@ Operaciones para «editar» (en orden):
 - {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
-  estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
+  estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
 - {op:"bandas", archivos:[id o {archivo, desde}, …] (2-5), tiempo, duracion, entrada?:segundos entre una y otra, sonido?:false}  Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. En vídeo vertical es lo mejor para material horizontal: no lo recortes a vertical si se pierde lo que cuenta. Para uno solo, un clip con fit "contain".
-- {op:"cambiar", id, valores}  Un valor null quita ese ajuste. Campos:
+- {op:"cambiar", id, valores}  Con ids:[…] en vez de id, el mismo cambio a varios; ids:"clips", a todos los de la pista principal. Un valor null quita ese ajuste. Campos:
   · clips: at, in, out, hold (solo congelados y fotos: segundos), zoom 0.02-10, x e y (cuánto se aparta del centro, en partes del fotograma), fit "cover"|"contain"|"blur", transition {type, duration, dir?, amount? 0.3-2} (solo si va pegado al anterior)
   · capas: at, duration (imagen) o in/out (vídeo), x e y 0..1 (centro), size 0.02-16 (ancho respecto al fotograma), track (0 = la de abajo)
   · clips y capas: angle (grados), opacity 0-1, flip, turn 0|90|180|270, color, filter, lut, chroma {color "#rrggbb", range 0-0.5, soft 0-0.4}
@@ -113,8 +113,8 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
 - {op:"seguir_mascara", id, tiempo}  La máscara de ese elemento sigue lo que tiene dentro en «tiempo».
-- {op:"recortar", id, tiempo?, puntos?:[[x, y, 1|0], …], recuadro?:[x1, y1, x2, y2], parte?:false, corregir?:false, color?:{color, filter, lut, grade}, fondo?:{color, filter, lut, grade}}  Recorte de precisión de una persona u objeto en todo el clip, con pelo y dedos. x e y, de 0 a 1 sobre el fotograma del montaje en «tiempo» (mira antes con ver_fotogramas): 1 = esto sí, 0 = esto no. Sin puntos ni recuadro: todas las personas; con varias, un recuadro alrededor de la que toque es lo más seguro. parte:true coge solo la parte que hay bajo el punto.
-  Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
+- {op:"recortar", id, tiempo?, puntos?:[[x, y, 1|0], …], recuadro?:[x1, y1, x2, y2], parte?:false, corregir?:false, color?:{color, filter, lut, grade}, fondo?:{color, filter, lut, grade}}  Recorte de precisión de una persona u objeto en todo el clip, con pelo y dedos. Vale para clips de vídeo, capas y fotos. En vídeo tarda (minutos por cada pocos segundos): corta antes el clip a lo que se ve; una foto es casi al momento. x e y, de 0 a 1 sobre el fotograma del montaje en «tiempo» (mira antes con ver_fotogramas): 1 = esto sí, 0 = esto no. Sin puntos ni recuadro: todas las personas; con varias, un recuadro alrededor de la que toque es lo más seguro. parte:true coge solo la parte que hay bajo el punto.
+  Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Para pasar un título por detrás de algo (behind) sin quitar el fondo, color:{}. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
 
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id, palabras?:true}  - {op:"estilo", archivo}
@@ -122,7 +122,7 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
 - {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
-- {op:"golpes", desde?, hasta?}  Va sola. Los golpes de la canción en segundos del montaje: fuertes (con su fuerza; el bombo y el bajo entran de repente: son los que se notan), pulso, compas y tresillo (0, 3/4 y 1 1/2 de pulso desde un golpe fuerte, a contratiempo). Úsalos para algo más que cortar.
+- {op:"golpes", desde?, hasta?}  Va sola. Los golpes de la canción en segundos del montaje: sube y baja (dónde la canción gana o pierde fuerza), fuertes (con su fuerza; el bombo y el bajo entran de repente: son los que se notan), pulso, compas y tresillo (0, 3/4 y 1 1/2 de pulso desde un golpe fuerte, a contratiempo). Úsalos para algo más que cortar.
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…, contando desde el primero de un compás; 0.5: también los medios).
 - {op:"poner_parejas", videos?:[ids], orden?:"fecha"|"nombre"|"dado", tiempo?}  Cada vídeo con su audio, en un subproyecto que dura lo mismo que el vídeo. Si el vídeo ya estaba en el montaje, se cambia ahí mismo con sus cortes.
@@ -484,12 +484,14 @@ const OPS = {
     if (item.kind === 'lut') throw new Error('una LUT se pone con «cambiar» en un clip')
     const before = new Set(['clips', 'audio', 'overlays'].flatMap((l) => project[l].map((i) => i.id)))
     // «mover» y «posicion» cuentan clips; «tiempo», segundos.
-    let next = addMedia(project, [item], { time: when(tiempo, 0), index: posicion, main: item.kind === 'video' && !capa && tiempo !== undefined })
+    // Se coloca ya con lo que va a durar: así cabe en un hueco justo sin apartar a los demás.
+    const cut = item.kind === 'video' && valores ? clean(FIELDS.clips, Object.fromEntries(Object.entries(valores).filter(([k]) => ['in', 'out', 'hold', 'speed'].includes(k))), REQUIRED.clips) : {}
+    let next = addMedia(project, [{ ...item, take: cut }], { time: when(tiempo, 0), index: posicion, main: item.kind === 'video' && !capa && tiempo !== undefined })
     next = settle(next, project)
     let added = ['clips', 'audio', 'overlays'].flatMap((l) => next[l]).find((i) => !before.has(i.id))
     if (item.kind === 'video' && capa) next = update(toOverlay(next, added.id), added.id, { at: when(tiempo, 0) })
     if (item.kind === 'image' && capa === false && next.overlays.includes(added)) {
-      next = settle(toClip({ ...next, overlays: next.overlays.map((o) => (o.id === added.id ? { ...o, duration: 3 } : o)) }, added.id), next)
+      next = settle(toClip({ ...next, overlays: next.overlays.map((o) => (o.id === added.id ? { ...o, duration: number(0.1, 600)(valores?.hold) ? valores.hold : 3 } : o)) }, added.id), next)
       if (posicion !== undefined) next = moveClip(next, added.id, posicion)
     }
     if (!valores) return next
@@ -529,7 +531,13 @@ const OPS = {
     const [next, id] = addText(project, 0, TEXT_STYLES.find((t) => t.id === estilo)?.values)
     return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
   },
-  async cambiar(project, { id, valores }, files) {
+  async cambiar(project, { id, ids, valores }, files) {
+    if (ids !== undefined) {
+      const all = ids === 'clips' ? project.clips.map((c) => c.id) : ids
+      if (!Array.isArray(all) || !all.length) throw new Error('«ids» es una lista, o "clips" para todos los de la pista principal')
+      for (const one of all) project = await OPS.cambiar(project, { id: one, valores }, files)
+      return project
+    }
     const { list, item } = need(project, id)
     const values = clean(FIELDS[list], valores, REQUIRED[list])
     if (values.hold && !item.hold) throw new Error('«hold» solo vale para fotos y congelados; usa «congelar»')

@@ -134,15 +134,38 @@ export function track(rises) {
   if (!period) return []
   const free = walk(p, period)
   const { period: one, start } = gridOf(p, period)
-  const off = (i) => Math.abs(((i - start + one / 2) % one + one) % one - one / 2)
-  if (free.filter((i) => off(i) <= 6).length < free.length * 0.75) return free.map((i) => i / RATE)
+  // Algunas canciones cambian de sitio el golpe a mitad (al volver de una parte suave). Cada tramo lleva entonces su propia rejilla, con el mismo tempo.
+  const turn = (d) => ((d + one / 2) % one + one) % one - one / 2
+  const middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1]
+  const phases = free.map((i) => turn(i - start))
+  const runs = []
+  for (let i = 0; i < free.length; i++) {
+    const ahead = phases.slice(i, i + 8)
+    const run = runs.at(-1)
+    if (run && (ahead.length < 8 || Math.abs(middle(ahead.map((v) => turn(v - run.at)))) <= 6)) { run.n++; continue }
+    runs.push({ from: free[i], n: 1, at: turn(phases[i] + middle(ahead.map((v) => turn(v - phases[i])))) })
+  }
+  // Lo normal: una sola rejilla para toda la canción.
+  const whole = phases.filter((v) => Math.abs(v) <= 6).length >= free.length * 0.75
+  const kept = whole ? [{ from: free[0], at: 0 }] : runs.filter((r) => r.n >= 16)
+  if (!kept.length) return free.map((i) => i / RATE)
+  kept[0].from = free[0]
+  const home = (i) => kept.findLast((r) => i >= r.from - one / 4) ?? kept[0]
+  if (free.filter((i, k) => Math.abs(turn(phases[k] - home(i).at)) <= 6).length < free.length * 0.75) return free.map((i) => i / RATE)
   const out = []
-  for (let i = start + Math.ceil((free[0] - start) / one - 0.2) * one; i <= free.at(-1) + one / 4; i += one) if (i >= 0) out.push(i / RATE)
+  for (const [k, run] of kept.entries()) {
+    const end = kept[k + 1]?.from - one / 4 || free.at(-1) + one / 4
+    const zero = start + run.at
+    for (let i = zero + Math.ceil((run.from - zero) / one - 0.25) * one; i <= end; i += one) if (i >= 0 && !(out.length && i / RATE - out.at(-1) < (0.4 * one) / RATE)) out.push(i / RATE)
+  }
   return out
 }
 
 /** En qué golpe empieza el compás (0-3): el que entra con más fuerza. */
-function barOf(beats, rises) {
+function barOf(beats, rises, turns) {
+  // Una canción sube al empezar un compás.
+  const first = turns.filter((t) => t.up).map((t) => beats.indexOf(t.at) % 4)
+  if (first.length && first.every((k) => k === first[0])) return first[0]
   const force = [0, 1, 2, 3].map((k) => {
     let [sum, n] = [0, 0]
     for (let i = k; i < beats.length; i += 4, n++) { const at = Math.round(beats[i] * RATE); let top = 0; for (let j = Math.max(0, at - 3); j <= at + 3; j++) top = Math.max(top, rises[j] ?? 0); sum += top }
@@ -154,7 +177,7 @@ function barOf(beats, rises) {
  * Golpes fuertes: donde el bombo y el bajo entran de repente después de un hueco. Son los que se notan en el cuerpo, estén o no en el pulso.
  * [{ at, force }], la fuerza de 0 a 1.
  */
-export function hitsOf(rises, lows, beats) {
+export function hitsOf(rises, lows, beats, bar = 0) {
   const sorted = [...lows].sort((a, b) => a - b)
   const loud = sorted[Math.floor(sorted.length * 0.95)] || 1
   const mean = (a, b) => { let sum = 0; for (let i = Math.max(0, a); i < Math.min(lows.length, b); i++) sum += lows[i]; return sum / Math.max(1, b - a) }
@@ -172,19 +195,24 @@ export function hitsOf(rises, lows, beats) {
     if (beat) { const from = beats.reduce((best, b) => (Math.abs(b - at) < Math.abs(best - at) ? b : best)); const near = from + (Math.round((at - from) / (beat / 4)) * beat) / 4; if (Math.abs(near - at) < 0.045) at = near }
     found.push({ at: Math.round(at * 1000) / 1000, force: Math.min(1, (jump / 5) * 0.5 + (after / loud) * 0.5) })
   }
-  return found.filter((h, i) => !found.some((o, j) => j !== i && Math.abs(o.at - h.at) < 0.2 && (o.force > h.force || (o.force === h.force && j < i))))
+  const strong = found.filter((h, i) => !found.some((o, j) => j !== i && Math.abs(o.at - h.at) < 0.2 && (o.force > h.force || (o.force === h.force && j < i))))
+  // Donde el bajo no para no hay huecos de los que salir: lo que se nota es el primer golpe de cada compás.
+  const steady = beats.filter((t, i) => i % 4 === bar && mean(Math.round(t * RATE), Math.round((t + 2 * beat) * RATE)) > loud * 0.3 && !strong.some((h) => Math.abs(h.at - t) < 4 * beat))
+  return [...strong, ...steady.map((t) => ({ at: Math.round(t * 1000) / 1000, force: 0.5 }))].sort((a, b) => a.at - b.at)
 }
-/** Dónde sube o baja de golpe la canción: lo que suena en los 6 segundos de después contra los 6 de antes. */
-function turnsOf(levels, beats, bar) {
+/** Dónde sube o baja de golpe la canción: lo que suena en los 6 segundos de después contra los 6 de antes. `fine`: el volumen cada centésima. */
+function turnsOf(levels, beats, fine) {
   const mean = (a, b) => { const part = levels.slice(Math.max(0, a), b); return part.reduce((x, y) => x + y, 0) / Math.max(1, part.length) }
   const change = levels.map((_, s) => (s < 3 || s > levels.length - 4 ? 0 : Math.log2((mean(s, s + 6) + 0.03) / (mean(s - 6, s) + 0.03))))
-  const strong = beats.filter((_, i) => i % 4 === bar)
+  const around = (t) => { const sum = (a, b) => { let s = 0; for (let i = Math.max(0, a); i < Math.min(fine.length, b); i++) s += fine[i]; return s / Math.max(1, b - a) }; const at = Math.round(t * RATE); return sum(at, at + 40) - sum(at - 45, at - 5) }
   const out = []
   change.forEach((v, s) => {
     if (Math.abs(v) < 0.45 || change.slice(Math.max(0, s - 6), s + 7).some((w) => Math.abs(w) > Math.abs(v)) || out.at(-1)?.s > s - 6) return
-    out.push({ s, up: v > 0, at: strong.reduce((best, b) => (Math.abs(b - s) < Math.abs(best - s) ? b : best), Infinity) })
+    // El golpe exacto: el que más se nota de los de alrededor.
+    const near = beats.filter((b) => Math.abs(b - s) < 1.6)
+    if (near.length) out.push({ s, up: v > 0, at: near.reduce((best, b) => (Math.abs(around(b)) > Math.abs(around(best)) && around(b) > 0 === v > 0 ? b : best), near[0]) })
   })
-  return out.filter((t) => Number.isFinite(t.at)).map(({ up, at }) => ({ up, at }))
+  return out.map(({ up, at }) => ({ up, at }))
 }
 
 const known = new WeakMap()
@@ -198,11 +226,12 @@ export async function hearMusic(media) {
     const seconds = Array.from({ length: Math.ceil(levels.length / RATE) }, (_, s) => { const part = levels.slice(s * RATE, (s + 1) * RATE); return Math.sqrt(part.reduce((a, b) => a + b, 0) / part.length) })
     const top = Math.max(...seconds) || 1
     const beats = track(rises).map((t) => Math.round(t * 1000) / 1000)
-    const bar = barOf(beats, rises)
-    const gaps = beats.slice(1).map((t, i) => t - beats[i])
-    const usual = gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length)
     const loud = seconds.map((v) => v / top)
-    return { beats, bar, bpm: usual && 60 / usual, steady: gaps.length > 8 && gaps.every((g) => Math.abs(g - usual) < 0.01), turns: turnsOf(loud, beats, bar), hits: hitsOf(rises, lows, beats), end: loud.findLastIndex((v) => v > 0.2) + 1 }
+    const turns = turnsOf(loud, beats, levels)
+    const bar = barOf(beats, rises, turns)
+    const gaps = beats.slice(1).map((t, i) => t - beats[i])
+    const usual = [...gaps].sort((a, b) => a - b)[gaps.length >> 1] ?? 0
+    return { beats, bar, bpm: usual && 60 / usual, steady: gaps.length > 8 && gaps.filter((g) => Math.abs(g - usual) < 0.01).length > gaps.length * 0.95, turns, hits: hitsOf(rises, lows, beats, bar), end: loud.findLastIndex((v) => v > 0.2) + 1 }
   })())
   try { return await known.get(media.audio) } catch (e) { known.delete(media.audio); throw e }
 }

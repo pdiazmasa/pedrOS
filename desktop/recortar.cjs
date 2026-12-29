@@ -102,7 +102,8 @@ function ffmpeg(args, stdin = 'ignore') {
 }
 /** Fotogramas entre `from` y `to`, en RGB y a w × h: { data, at }. `at` es su instante de verdad, aunque el vídeo no vaya a ritmo fijo. */
 async function* framesOf(file, from, to, w, h) {
-  const { child, closed } = ffmpeg(['-nostdin', '-copyts', '-ss', from.toFixed(4), '-to', to.toFixed(4), '-i', file, '-map', '0:v:0', '-an', '-vf', `scale=${w}:${h}:flags=area,format=rgb24,showinfo=checksum=0`, '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'])
+  const part = /\.(jpe?g|png|webp|bmp|gif|avif)$/i.test(file) ? [] : ['-ss', from.toFixed(4), '-to', to.toFixed(4)] // una foto no tiene tiempos
+  const { child, closed } = ffmpeg(['-nostdin', '-copyts', ...part, '-i', file, '-map', '0:v:0', '-an', '-vf', `scale=${w}:${h}:flags=area,format=rgb24,showinfo=checksum=0`, '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'])
   const times = []
   let text = ''
   let wake = null

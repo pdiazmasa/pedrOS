@@ -108,11 +108,12 @@ const PLAIN = { border: undefined, shade: undefined }
 const BARE = { ...PLAIN, ...Object.fromEntries(['color', 'filter', 'lut', 'grade', 'chroma', 'cutout', 'brush', 'smooth', 'mask', 'round'].map((k) => [k, undefined])) }
 function drawMatte(ctx, W, H, project, place, frames, time, extra, clip) {
   const frame = frames.get(place.clip.id)
-  const { matte, person, ...base } = place.clip // eslint-disable-line no-unused-vars
+  const { matte, person, ...base } = place.clip
   const solid = { ...base, solid: true, fit: base.fit === 'blur' ? 'contain' : base.fit }
   const paint = (target, values, from = frames) => drawPicture(target, W, H, project, { ...place, clip: { ...solid, ...values } }, from, time, extra)
-  const at = clip.hold ? 0 : sourceAt(place, time)
-  const mix = clip.hold || clip.reverse ? 0 : between(frame, clip, at, sourceAt(place, time + 1 / (project.fps ?? 30)) - at)
+  const fixed = clip.hold || matte.photo
+  const at = fixed ? 0 : sourceAt(place, time)
+  const mix = fixed || clip.reverse ? 0 : between(frame, clip, at, sourceAt(place, time + 1 / (project.fps ?? 30)) - at)
   const stencil = (n, core) => { const c = sheet(n, W, H); paint(c, BARE, new Map([[place.clip.id, stencilOf(frame, mix, core)]])); return c.canvas }
   const cut = sheet(0, W, H)
   paint(cut, person ? { ...PLAIN, color: person.color, filter: person.filter, lut: person.lut, grade: person.grade } : PLAIN)

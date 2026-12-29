@@ -479,19 +479,21 @@ export function addMedia(project, items, { time = 0, index, track, over = false,
   const next = { ...project, media: { ...project.media }, clips: [...project.clips], audio: [...project.audio], overlays: [...project.overlays] }
   let at = time
   let end = main ? time : project.clips[index]?.at ?? clipsEnd(project)
-  for (const { id, ...media } of items) {
+  // `take`: { in, out, hold }, si solo se quiere un trozo.
+  for (const { id, take = {}, ...media } of items) {
     next.media[id] = media
     if (media.kind === 'video' && over) {
       next.overlays.push({ id: newId(), media: id, at: round(at), track, in: 0, out: round(media.duration), volume: 1, x: 0.5, y: 0.5, size: round(coverSize(project, media)) })
     } else if (media.kind === 'video') {
-      next.clips.push({ id: newId(), media: id, at: round(end), in: 0, out: round(media.duration), volume: 1, zoom: 1, x: 0, y: 0 })
-      end += media.duration
+      const clip = { id: newId(), media: id, at: round(end), in: 0, out: round(media.duration), volume: 1, zoom: 1, x: 0, y: 0, ...take }
+      next.clips.push(clip)
+      end += lengthOf(clip)
       next.fps ??= clamp(Math.round(media.fps) || 30, 24, 60)
     } else if (media.kind === 'image') {
       // Encima del vídeo hasta el final (un logo); sin vídeo, es una foto del montaje.
       const rest = clipsEnd(project) - at
       if (rest > MIN && !main) next.overlays.push({ id: newId(), media: id, at: round(at), track, duration: round(rest), x: 0.5, y: 0.5, size: 0.3 })
-      else { next.clips.push({ id: newId(), media: id, at: round(end), in: 0, out: 0, hold: 3, volume: 0, zoom: 1, x: 0, y: 0 }); end += 3 }
+      else { next.clips.push({ id: newId(), media: id, at: round(end), in: 0, out: 0, hold: take.hold ?? 3, volume: 0, zoom: 1, x: 0, y: 0 }); end += take.hold ?? 3 }
     } else if (media.kind === 'audio') {
       next.audio.push({ id: newId(), media: id, at: round(at), track, in: 0, out: round(media.duration), volume: 1, ...(media.duration > 20 && { fade: 1.5 }) })
       at += media.duration

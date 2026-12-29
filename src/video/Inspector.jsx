@@ -1,3 +1,4 @@
+import { canCutPhotos } from './matte'
 import { useState } from 'react'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Ban, BetweenHorizontalStart, Clapperboard, FlipHorizontal2, FolderOpen, Layers, Pipette, Replace, Rewind, RotateCcw, RotateCw, ScanFace, Type } from 'lucide-react'
 import { ANIMATIONS, animationsFor, LOOPS } from './animate'
@@ -280,12 +281,12 @@ function Steady({ item, set }) {
 }
 
 /** Quitar el fondo: solo, con la brocha o por su color. */
-function Cutout({ id, item, set, edit, endGroup, brush, onBrush, picking, onColor }) {
+function Cutout({ photo, id, item, set, edit, endGroup, brush, onBrush, picking, onColor }) {
   return (
     <>
       <CutPanel id={id} item={item} set={set} edit={edit} picking={picking} onColor={onColor} />
-      {!item.matte && !picking.pick && <QuickCut item={item} set={set} />}
-      {!item.matte && !picking.pick && <Brushes item={item} set={set} brush={brush} onBrush={onBrush} />}
+      {!photo && !item.matte && !picking.pick && <QuickCut item={item} set={set} />}
+      {!photo && !item.matte && !picking.pick && <Brushes item={item} set={set} brush={brush} onBrush={onBrush} />}
       {!picking.pick && <Chroma item={item} set={set} endGroup={endGroup} />}
     </>
   )
@@ -389,9 +390,9 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
           <button type="button" title="Deja lo de dentro suelto en el montaje" onClick={() => onUnwrap(item.id)} className={`flex-1 ${SECONDARY}`}>Deshacer</button>
         </div>
       )}
-      {section === 'image' && media && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, ...(media.kind === 'video' ? [{ id: 'cutout', label: 'Recortar' }] : []), { id: 'mask', label: 'Máscara' }]} value={part} onChange={(next) => { setPart(next); onBrush(null); picking.stop(); onMasking(next === 'mask' ? item.id : null) }} />}
+      {section === 'image' && media && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, ...(media.kind === 'video' || (media.kind === 'image' && canCutPhotos) ? [{ id: 'cutout', label: 'Recortar' }] : []), { id: 'mask', label: 'Máscara' }]} value={part} onChange={(next) => { setPart(next); onBrush(null); picking.stop(); onMasking(next === 'mask' ? item.id : null) }} />}
       {section === 'image' && media && part === 'mask' && <MaskPanel brush={brush} onBrush={onBrush} item={item} set={set} endGroup={endGroup} context={context} />}
-      {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout id={projectId} item={item} set={set} edit={edit} endGroup={endGroup} brush={brush} onBrush={onBrush} picking={picking} onColor={() => onSection('color')} />}
+      {section === 'image' && (media?.kind === 'video' || (media?.kind === 'image' && canCutPhotos)) && part === 'cutout' && <Cutout photo={media.kind === 'image'} id={projectId} item={item} set={set} edit={edit} endGroup={endGroup} brush={brush} onBrush={onBrush} picking={picking} onColor={() => onSection('color')} />}
 
       {section === 'image' && list !== 'texts' && part === 'basic' && (
         <>

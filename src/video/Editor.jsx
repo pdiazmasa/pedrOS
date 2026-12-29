@@ -1058,7 +1058,7 @@ export default function Editor() {
         {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} onStyles={() => setStyling(true)} />}
       </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
-      {reviewing && <ReviewSheet project={project} onSeek={seek} onClose={() => setReviewing(false)} />}
+      {reviewing && <ReviewSheet project={project} onMute={(ids) => edit((p) => ids.reduce((next, id) => update(next, id, { volume: 0 }), p))} onSeek={seek} onClose={() => setReviewing(false)} />}
       {copying && <ReplicaSheet
         videos={available.filter((f) => f.kind === 'video').map((f) => ({ id: f.id, name: f.file.name }))}
         onPick={async () => { try { const [item] = await importFiles((await pick('video', folder)).slice(0, 1)); if (!item) return null; edit((p) => importMedia(p, [item])); return item.id } catch (e) { if (e.name !== 'AbortError') setError(e.message); return null } }}

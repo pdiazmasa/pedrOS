@@ -18,7 +18,7 @@ import { captionsOf, speak, VOICES } from './speak'
 import { createProject, renameProject } from './store'
 import { addLessons, guideFor, loadStyles, saveStyle, styleOfProject, STYLES } from './styles'
 import { styleOf, sync, wordsOf } from './tasks'
-import { covers, cutClip, maskAt, matteState, newMatte, tryMark } from './matte'
+import { covers, cutClip, isPhoto, maskAt, matteState, newMatte, tryMark } from './matte'
 import { frameOf, originalOf } from './frame'
 import { followMask, followZone } from './zone'
 
@@ -89,9 +89,9 @@ export const SOLO = {
     const before = live.current.project
     const place = placeOf(before, id)
     const media = place && before.media[place.clip.media]
-    if (media?.kind !== 'video') throw new Error(`«${id}» no es un clip de vídeo`)
+    if (media?.kind !== 'video' && !isPhoto(media)) throw new Error(`«${id}» no es un vídeo ni una foto`)
     const time = Math.max(place.start, Math.min(tiempo ?? place.start + 0.02, place.end - 0.04))
-    const at = place.clip.hold ? place.clip.in : sourceAt(place, time)
+    const at = isPhoto(media) ? 0 : place.clip.hold ? place.clip.in : sourceAt(place, time)
     const [a, b] = FORMATS[before.format]
     const box = frameOf(before, id, time)
     const inside = (x, y) => { if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) throw new Error('los puntos van de 0 a 1'); return originalOf(box, x, y, a / b).map((v) => Math.min(1, Math.max(0, v))) }

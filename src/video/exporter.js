@@ -4,7 +4,7 @@ import { full, picture } from './library'
 import { framesBackwards } from './backwards'
 import { requireCutout } from './cutout'
 import { requireLuts } from './lut'
-import { MatteReader, requireMattes } from './matte'
+import { MatteReader, photoMatte, requireMattes } from './matte'
 import { AAC, ensureAac, pickEncoder } from './media'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
 import { requireEffects } from './effects'
@@ -91,7 +91,7 @@ async function stillFrames(project, layers, time, short, opened) {
       frames.set(id, drawable(canvas, at, undefined, undefined, true))
       continue
     }
-    if (kind === 'image') { const image = await picture(media); if (image) frames.set(id, drawable(image)); continue }
+    if (kind === 'image') { const image = await picture(media); if (image) frames.set(id, withMatte(drawable(image), await photoMatte(place.clip))); continue }
     const source = await full(media, 'video')
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.push(source)
@@ -158,7 +158,7 @@ function follow({ project, layers }, { short, total, clock, sources }) {
         const { clip } = place
         const inside = time >= place.start && time < place.end
         if (images.has(clip.media)) {
-          if (inside) frames.set(clip.id, images.get(clip.media))
+          if (inside) frames.set(clip.id, clip.matte ? withMatte({ ...images.get(clip.media) }, await photoMatte(clip)) : images.get(clip.media))
         } else if (inside) {
           if (!readers.has(clip.id)) readers.set(clip.id, start(place, n))
           const { value } = await readers.get(clip.id).next(n)

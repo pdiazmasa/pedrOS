@@ -276,6 +276,20 @@ function askCutter(what) {
 const unit = (v) => typeof v === 'number' && v >= 0 && v <= 1
 const isMask = (runs) => Array.isArray(runs) && runs.length < 20000 && runs.every((n) => Number.isInteger(n) && n >= 0) && runs.reduce((a, b) => a + b, 0) === 65536
 const isSize = ({ width, height }) => [width, height].every((v) => Number.isFinite(v) && v >= 16 && v <= 16384)
+/** La copia en JPEG de una foto que ni la ventana ni el recorte saben leer. Se convierte una vez. */
+async function photoFile(source) {
+  const stat = await fsp.stat(source)
+  const folder = path.join(app.getPath('userData'), 'fotos')
+  const target = path.join(folder, `${crypto.createHash('sha1').update(`${source}|${stat.size}|${stat.mtimeMs}`).digest('hex')}.jpg`)
+  if (!fs.existsSync(target)) {
+    await fsp.mkdir(folder, { recursive: true })
+    const temporary = target.replace('.jpg', `.${process.pid}-${Date.now()}.tmp.jpg`)
+    try { await video.photo(source, temporary); await fsp.rename(temporary, target) } finally { await fsp.rm(temporary, { force: true }) }
+  }
+  fsp.utimes(target, new Date(), new Date()).catch(() => {})
+  return target
+}
+const readable = async (file) => { const source = await check(file); return /\.hei[cf]$/i.test(source) ? photoFile(source) : source }
 const matteFile = (id, ext = 'mp4') => { if (!/^[0-9a-f]{12,40}$/.test(id)) throw new Error('Recorte no válido.'); return path.join(mattes(), `${id}.${ext}`) }
 
 /* ── Claude: el complemento (claude/server/index.js) habla con el editor por un canal local de Windows ── */
@@ -352,14 +366,14 @@ const actions = {
   /** Qué se recortaría en un fotograma con esos clics: { mask, alpha, width, height }. */
   async markCut(_, file, { time, points = [], box = null, prior = null, whole = true, ...size }) {
     if (!(time >= 0) || !isSize(size) || points.length > 60 || !points.every((p) => unit(p[0]) && unit(p[1])) || (box && !(box.length === 4 && box.every(unit))) || (prior && !isMask(prior))) throw new Error('Marca no válida.')
-    return askCutter({ mark: { file: await check(file), time, points, box, prior, whole, width: size.width, height: size.height } })
+    return askCutter({ mark: { file: await readable(file), time, points, box, prior, whole, width: size.width, height: size.height } })
   },
   /** Recorta el clip entero. Sin `marks`, a todas las personas. Deja un vídeo en grises y los instantes de sus fotogramas. */
   async cut(_, id, file, { from, to, fps, marks = [], ...size }) {
     if (!(from >= 0 && to > from && to - from < 3600 && fps > 0 && fps <= 480) || !isSize(size) || marks.length > 40 || !marks.every((m) => m.t >= 0 && isMask(m.mask))) throw new Error('Recorte no válido.')
     const [out, times] = [matteFile(id), matteFile(id, 'json')]
     await fsp.mkdir(mattes(), { recursive: true })
-    const plain = await check(file)
+    const plain = await readable(file)
     const option = await video.pick()
     const work = (encoder) => askCutter({ cut: { file: plain, from, to, fps, marks, width: size.width, height: size.height, out, times, encoder } })
     return work(option)
@@ -524,19 +538,7 @@ const actions = {
     return stat && { size: stat.size, modified: stat.mtimeMs }
   },
   /** Una foto que la ventana no sabe leer (las .heic del iPhone), en JPEG. Se convierte una vez. */
-  async photo(_, file) {
-    const source = await check(file)
-    const stat = await fsp.stat(source)
-    const folder = path.join(app.getPath('userData'), 'fotos')
-    const target = path.join(folder, `${crypto.createHash('sha1').update(`${source}|${stat.size}|${stat.mtimeMs}`).digest('hex')}.jpg`)
-    if (!fs.existsSync(target)) {
-      await fsp.mkdir(folder, { recursive: true })
-      const temporary = target.replace('.jpg', `.${process.pid}-${Date.now()}.tmp.jpg`)
-      try { await video.photo(source, temporary); await fsp.rename(temporary, target) } finally { await fsp.rm(temporary, { force: true }) }
-    }
-    fsp.utimes(target, new Date(), new Date()).catch(() => {})
-    return fsp.readFile(target)
-  },
+  async photo(_, file) { return fsp.readFile(await photoFile(await check(file))) },
   async read(_, file, start, end) {
     if (!(Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start && end - start <= MAX_READ)) throw new Error('Trozo no válido.')
     const handle = await handleOf(await check(file))

@@ -133,7 +133,7 @@ export function planOf(range, from, to, { smooth, most }, ratio) {
   // Cuánto hay que ampliar para que no asomen los bordes.
   const need = t.map((_, i) => 2 * Math.max(Math.abs(x[i]), Math.abs(y[i]) * ratio) + Math.abs(a[i]) * Math.max(ratio, 1 / ratio))
   // Si no cabe en lo máximo, se corrige menos en ese momento, entrando y saliendo poco a poco.
-  const limit = most - 1
+  const limit = 1 - 1 / most // al ampliar también crece lo que se mueve
   if (need.some((n) => n > limit)) {
     const REACH = 0.4
     const room = Float32Array.from(need, (n) => Math.min(1, limit / Math.max(n, 1e-6)))
@@ -142,7 +142,7 @@ export function planOf(range, from, to, { smooth, most }, ratio) {
     for (let i = 0; i < t.length; i++) { const g = Math.min(gain[i], room[i]); x[i] *= g; y[i] *= g; a[i] *= g; need[i] *= g }
   }
   let zoom = 1
-  for (let i = 0; i < t.length; i++) if (t[i] >= from - 0.1 && t[i] <= to + 0.1) zoom = Math.max(zoom, 1 + need[i])
+  for (let i = 0; i < t.length; i++) if (t[i] >= from - 0.1 && t[i] <= to + 0.1) zoom = Math.max(zoom, 1 / (1 - need[i]))
   return { t, x, y, a, zoom: zoom + 0.004 }
 }
 

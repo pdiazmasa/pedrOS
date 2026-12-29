@@ -21,7 +21,7 @@ export default function CutPanel({ id, item, set, edit, picking, onColor }) {
         <p className="text-xs leading-relaxed text-foreground-secondary">Clic en la persona o el objeto. <b>Alt + clic</b> en lo que sobre. También puedes arrastrar un recuadro alrededor.{!marked && !item.matte && ' Sin marcar nada, se recorta a todas las personas.'}</p>
         {pick.points.length === 1 && !pick.box && !pick.prior && <div className="mt-2"><Segmented label="Cuánto" options={[{ id: 'whole', label: 'Todo entero' }, { id: 'part', label: 'Solo esa parte' }]} value={pick.whole ? 'whole' : 'part'} onChange={(v) => setWhole(v === 'whole')} /></div>}
         {pick.error && <p role="alert" className="mt-2 text-xs text-destructive">{pick.error}</p>}
-        <button type="button" disabled={pick.busy || !pick.shade} onClick={() => run(finish)} className={`mt-2 w-full ${PRIMARY}`}>Recortar todo el clip</button>
+        <button type="button" disabled={pick.busy || !pick.shade} onClick={() => run(finish)} className={`mt-2 w-full ${PRIMARY}`}>{item.in === undefined || item.matte?.photo ? 'Recortar' : 'Recortar todo el clip'}</button>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button type="button" disabled={!marked} onClick={undo} className={SECONDARY}>Quitar la última</button>
           <button type="button" onClick={stop} className={SECONDARY}>Cancelar</button>

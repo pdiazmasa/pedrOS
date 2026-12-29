@@ -7,7 +7,7 @@ import { loadLuts } from './lut'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt } from './model'
 import { fontsOf, loadFonts } from './fonts'
 import { loadCutout } from './cutout'
-import { loadMattes, MatteReader, onMattes } from './matte'
+import { loadMattes, MatteReader, onMattes, photoMatte } from './matte'
 import { gather, innerOf, planOf } from './nest'
 import { drawFrame, paintInner, widthOf } from './render'
 import { meterOn } from './meter'
@@ -54,7 +54,7 @@ export async function framesAt(project, layers, time, rough = false, cache = new
       }
       if (project.media[place.clip.media]?.kind === 'image') {
         const image = await picture(place.clip.media)
-        if (image) frames.set(place.clip.id, drawable(image))
+        if (image) frames.set(place.clip.id, withMatte(drawable(image), await photoMatte(place.clip)))
         continue
       }
       const source = await preview(place.clip.media, 'video')
@@ -105,7 +105,7 @@ class Reader {
   async fill(clip, from) {
     if (this.project.media[clip.media]?.kind === 'image') {
       const canvas = await picture(clip.media)
-      if (canvas) this.queue.push({ canvas, timestamp: 0 })
+      if (canvas) this.queue.push({ canvas, timestamp: 0, matte: await photoMatte(clip) })
       return
     }
     const source = await preview(clip.media, 'video')

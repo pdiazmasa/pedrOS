@@ -12,7 +12,7 @@ export const mainMusic = (project) => [...project.audio].filter((a) => lengthOf(
 export const WHEN = [{ id: 'fuertes', label: 'Fuertes' }, { id: 'tresillo', label: 'Tresillo' }, { id: 'pulso', label: 'Pulso' }, { id: 'compas', label: 'Compás' }]
 /**
  * Golpes de la música entre dos segundos del montaje, en segundos del montaje:
- * fuertes [{ at, force }] (el bombo y el bajo entran de golpe), pulso, compas (el primero de cada cuatro) y tresillo
+ * sube y baja (donde la canción gana o pierde fuerza), fuertes [{ at, force }] (el bombo y el bajo entran de golpe), pulso, compas (el primero de cada cuatro) y tresillo
  * (desde cada golpe fuerte que abre compás: 0, 3/4 y 1 1/2 de pulso, a contratiempo).
  */
 export async function hitTimes(project, from = 0, to = Infinity) {
@@ -29,6 +29,7 @@ export async function hitTimes(project, from = 0, to = Infinity) {
   const strong = heard.hits.filter((h) => h.force >= 0.55 && bars.some((b) => Math.abs(b - h.at) < 0.05))
   return {
     cancion: music.id, dura_un_golpe: r3(beat / speed),
+    sube: within(heard.turns.filter((t) => t.up).map((t) => t.at)), baja: within(heard.turns.filter((t) => !t.up).map((t) => t.at)),
     fuertes: heard.hits.map((h) => ({ at: place(h.at), force: Math.round(h.force * 100) / 100 })).filter((h) => h.at >= low && h.at <= high),
     pulso: within(heard.beats), compas: within(bars),
     tresillo: [...new Set(within(strong.flatMap((h) => [h.at, h.at + beat * 0.75, h.at + beat * 1.5])))].sort((a, b) => a - b),

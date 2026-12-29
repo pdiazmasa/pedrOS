@@ -11,7 +11,7 @@ const on = (name) => (listener) => {
 }
 
 contextBridge.exposeInMainWorld('editator', {
-  version: 12,
+  version: 13,
   ...Object.fromEntries(names.map((name) => [name, call(name)])),
   // Solo los archivos que el usuario arrastra de verdad tienen ruta; uno creado por la página, no.
   dropped: (files) => ipcRenderer.invoke('editator:dropped', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),

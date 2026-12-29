@@ -9,32 +9,34 @@ import { original } from './library'
 import { openVideo } from './media'
 
 export const canCut = (disk?.version ?? 0) >= 11
+export const canCutPhotos = (disk?.version ?? 0) >= 13
 const NEEDED = 'Para esto hace falta la última versión de Editeitor. Ciérralo y vuelve a abrirlo.'
 const MARGIN = 0.4 // s de más por cada lado, para poder alargar un poco el clip
 const RATE = 25 // el vídeo en grises va a ritmo fijo; el instante de verdad de cada fotograma está en `times`
 const plain = (e) => new Error(e.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ''))
 
 /* ── Hacerlo ── */
+export const isPhoto = (media) => media?.kind === 'image'
 const sizeOf = ({ width, height }) => ({ width, height })
-async function fileOf(clip) {
-  if (!canCut) throw new Error(NEEDED)
-  const file = await original(clip.media, 'video')
+async function fileOf(clip, media) {
+  if (!canCut || (isPhoto(media) && !canCutPhotos)) throw new Error(NEEDED)
+  const file = await original(clip.media, media.kind)
   if (!(file instanceof DiskFile)) throw new Error('Falta el archivo original de este clip.')
   return file
 }
 /** Qué se recortaría en el segundo `time` del original con esos clics: { mask, alpha, width, height }. */
 export async function tryMark(clip, media, time, options) {
-  const file = await fileOf(clip)
-  try { return await disk.markCut(file.path, { time, ...sizeOf(media), ...options }) } catch (e) { throw plain(e) }
+  const file = await fileOf(clip, media)
+  try { return await disk.markCut(file.path, { time: isPhoto(media) ? 0 : time, ...sizeOf(media), ...options }) } catch (e) { throw plain(e) }
 }
 
 /** Lo que se apunta en el clip antes de empezar. Sin `marks`, todas las personas. */
 export const newMatte = (clip, media, marks = []) => ({
-  id: crypto.randomUUID().replaceAll('-', ''), from: Math.max(0, clip.in - MARGIN), to: Math.min(media.duration, (clip.hold ? clip.in : clip.out) + MARGIN), ...(marks.length && { marks }),
+  id: crypto.randomUUID().replaceAll('-', ''), ...(isPhoto(media) ? { photo: true, from: 0, to: 0.04 } : { from: Math.max(0, clip.in - MARGIN), to: Math.min(media.duration, (clip.hold ? clip.in : clip.out) + MARGIN) }), ...(marks.length && { marks }),
 })
 /** Recorta `clip.matte`. Al acabar ya se ve, esté abierto el proyecto que esté. */
 export async function cutClip(clip, media, say = () => {}, signal) {
-  const file = await fileOf(clip)
+  const file = await fileOf(clip, media)
   const { id, from, to, marks = [] } = clip.matte
   const off = disk.onCutting(({ stage, progress }) => { try { say(`${stage === 'model' ? 'Bajando lo necesario (solo la primera vez)' : 'Recortando'} · ${Math.round(progress * 100)} %`) } catch { /* cancelado: lo para la señal */ } })
   const stop = () => disk.stopCut()
@@ -47,7 +49,7 @@ export async function cutClip(clip, media, say = () => {}, signal) {
   } catch (e) { throw plain(e) } finally { off(); signal?.removeEventListener('abort', stop) }
 }
 /** Si el recorte vale para todo el clip, que quizá se ha alargado después. */
-export const covers = ({ matte, hold, in: from, out: to }) => Boolean(matte) && matte.from <= from + 0.05 && matte.to >= (hold ? from : to) - 0.05
+export const covers = ({ matte, hold, in: from, out: to }) => Boolean(matte) && (matte.photo || (matte.from <= from + 0.05 && matte.to >= (hold ? from : to) - 0.05))
 
 /* ── Leerlo ── */
 const opened = new Map() // id → { video, times, width, height }, o null si no está en este ordenador
@@ -118,6 +120,13 @@ export class MatteReader {
   }
 
   close() { this.closed = true; this.frames?.return().catch(() => {}); this.frames = null }
+}
+/** El de una foto: el mismo todo el rato. */
+export async function photoMatte(clip) {
+  const info = clip.matte && opened.get(clip.matte.id)
+  if (!info) return undefined
+  const read = async () => { const reader = new MatteReader(clip); try { return await reader.get(0) } finally { reader.close() } }
+  return (info.photo ??= read())
 }
 /** El recorte en 256 × 256, para partir de él al corregirlo: tramos seguidos, empezando por los que no. */
 export async function maskAt(clip, at) {
