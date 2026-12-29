@@ -6,9 +6,11 @@ import { BANDS } from './sound'
 import { CanvasSink } from 'mediabunny'
 import { ANIMATIONS } from './animate'
 import { hearMusic, marksOf } from './beats'
+import { calmDown, hitTimes, punch, PUNCHES, WHEN } from './hits'
 import { phrases, progress, study } from './catalog'
 import { LOOPS } from './animate'
 import { MASK_KEYS, MASKS, newMask, noMask } from './mask'
+import { DOODLES, LOOKS, MOVES, newDoodle, pointsOf } from './doodles'
 import { newShape, SHAPES } from './shapes'
 import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { loadCutout } from './cutout'
@@ -97,9 +99,10 @@ Operaciones para «editar» (en orden):
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
   · con sonido (clips, capas de vídeo, audio): studio 0-1 (voz de estudio: más clara y pareja; 0.6 va bien), eq {low, mid, high} en dB de -12 a 12, volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
   · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
-  · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua; en fotos y planos fijos dan vida kenburns, panleft, panright, closer o handheld, con speed entre 0.3 y 1), ease true (claves suaves). Textos: behind true (detrás de las personas del clip)
+  · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua; en fotos y planos fijos dan vida kenburns, panleft, panright, closer o handheld, con speed entre 0.3 y 1), ease true (claves suaves). Textos: behind true (detrás de las personas del clip; si el clip tiene un recorte de precisión hecho con «color», detrás de lo recortado, sea lo que sea: así unos esquís o una mano pasan por delante de un título, también si es window)
   · efectos: si type es zone (zona tapada): x, y, size, tall, angle, shape, look, amount, fill. Los demás: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
 - {op:"filtro", filtro, tiempo, duracion, intensidad?}  Un filtro como elemento, sobre todo lo de abajo. filtro: ${FILTERS.map((f) => f.id).join('|')}
+- {op:"golpear", id, cuando:"fuertes"|"tresillo"|"pulso"|"compas"|[segundos del montaje], efecto:"crecer"|"latido"|"sacudida", fuerza?, quitar?}  Mueve un texto, una foto, una capa o un clip justo en los golpes de la canción: crecer (un escalón que se queda, 1.2), latido (crece y vuelve, 1.07-1.15) o sacudida (grados, 4). Pon antes la música.
 - {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
@@ -119,6 +122,7 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
 - {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
+- {op:"golpes", desde?, hasta?}  Va sola. Los golpes de la canción en segundos del montaje: fuertes (con su fuerza; el bombo y el bajo entran de repente: son los que se notan), pulso, compas y tresillo (0, 3/4 y 1 1/2 de pulso desde un golpe fuerte, a contratiempo). Úsalos para algo más que cortar.
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…, contando desde el primero de un compás; 0.5: también los medios).
 - {op:"poner_parejas", videos?:[ids], orden?:"fecha"|"nombre"|"dado", tiempo?}  Cada vídeo con su audio, en un subproyecto que dura lo mismo que el vídeo. Si el vídeo ya estaba en el montaje, se cambia ahí mismo con sus cortes.
@@ -130,6 +134,10 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"camaras", id, cortes:[[segundo, cámara], …]}  En un clip multicámara: desde cada segundo del montaje, esa cámara.
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}
 - {op:"forma", forma, contorno?:true, valores?:{at, duration, x, y, size (ancho), tall (alto partido por ancho), color, gradient, stroke {color, width 0.002-0.08}, shadow, round 0-0.5 (esquinas de rect), angle, opacity, …}}  forma: ${SHAPES.map((s) => s.id).join('|')}. ring (rodear), under (subrayar), wave, curl (flecha curva) y corners son trazos para señalar algo: su color va en stroke. Con enter {type:"type"} se dibujan solas.
+- {op:"estilo_dibujos", estilo:"${LOOKS.map((l) => l.id).join('"|"')}", colores?:{main, ink (oscuro), paper (claro), accent}, letra?}  Cómo son todos los dibujos de este vídeo. Elígelo antes del primero, según el tema, y que no se parezca al de los últimos vídeos («dibujos» de ver_montaje los dice).
+- {op:"dibujo", dibujo?, piezas?, nombre?, valores?:{at, duration, x, y, size (ancho), tall, text, angle, inks (colores solo suyos), …}}  Dibujo animado con fondo transparente, sin gastar en código. Entra y sale solo.
+  Lo normal es inventarlo para lo que se cuenta en ese momento, con piezas en un lienzo de 100 de ancho y 100 × tall de alto, de atrás adelante: {ruta:"trazado SVG"} o {circulo:[x, y, r]} o {texto, pos:[x, y], letra:16, usar?:true (se puede reescribir)}; color "main"|"ink"|"paper"|"accent"|"#hex", trazo (grosor: si es solo línea), trazar:segundos (se dibuja sola), espera (s), vel, eje:[x, y] y mover: ${MOVES.join(', ')}. De 4 a 15 piezas grandes y claras; el borde y el temblor los pone el estilo. Mira cómo queda.
+  Ya hechos, para lo de siempre: ${DOODLES.map((d) => (d.hint ? `${d.id} (text)` : d.id)).join(', ')}.
 - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
 - {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?, volumen?:0-2}
 - {op:"igualar_color", de:id, a:[ids]}  Copia el color de un clip a otros, para que casen planos de cámaras o luces distintas.   - {op:"deslizar", id, segundos}  Cambia qué trozo del original se ve, sin mover el clip ni su duración.
@@ -168,7 +176,8 @@ export function describe(project, name, files) {
     clips: layout(project).map(({ clip, end }) => ({ fin: r2(end), ...slim(rest(clip)), ...(project.media[clip.media]?.angle && { camara: project.media[clip.media].angle.n, camaras: anglesOf(project, clip).map((a) => `${a.n}: ${a.name}`) }) })),
     capas: project.overlays.map((o) => ({ fin: r2(o.at + lengthOf(o)), ...slim(rest(o), true) })),
     audio: project.audio.map((a) => ({ fin: r2(a.at + lengthOf(a)), ...slim(rest(a)) })),
-    textos: project.texts,
+    textos: project.texts.map(({ parts, ...t }) => (parts ? { ...t, piezas: parts.length } : t)),
+    ...(project.drawing && { estilo_dibujos: project.drawing }),
     efectos: project.effects.map(({ keys, ...e }) => ({ ...e, ...(keys && { sigue: true }) })),
     marcadores: project.markers,
     ...(Object.values(project.tracks ?? {}).some((t) => t && Object.values(t).some(Boolean)) && { pistas: project.tracks }),
@@ -214,7 +223,7 @@ export function difference(before, after, name) {
     const fresh = items.filter((i) => !seen.has(i))
     out.subtitulos = { total: items.length, ...(!same(style, look) && style), ...(fresh.length && (fresh.length <= 60 ? { nuevos_o_cambiados: fresh } : { nota: `${fresh.length} nuevos o cambiados: míralos con ver_montaje` })) }
   }
-  for (const key of ['marcadores', 'pistas']) if (!same(old[key], now[key])) out[key] = now[key] ?? null
+  for (const key of ['marcadores', 'pistas', 'estilo_dibujos']) if (!same(old[key], now[key])) out[key] = now[key] ?? null
   if (!same(before.format, after.format) || before.fps !== after.fps) out.proyecto = now.proyecto
   return out
 }
@@ -389,7 +398,7 @@ const FIELDS = {
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
-    ...POSE, behind: bool, window: hex, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
+    ...POSE, inks: shape({ main: hex, ink: hex, paper: hex, accent: hex }), behind: bool, window: hex, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
   },
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
@@ -400,6 +409,16 @@ const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', '
 /** Una máscara nueva, con lo que no se haya dicho de ella. */
 const withMask = (values, item, project) => { const { width = 1, height = 1 } = project.media[item.media] ?? {}; return values.mask && !item.mask ? { ...newMask(values.mask, height / width), ...values } : values }
 
+const INK = (v) => ['main', 'ink', 'paper', 'accent', 'none'].includes(v) || hex(v)
+const PART = { ruta: (v) => typeof v === 'string' && v.length < 4000, circulo: (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite), texto: (v) => typeof v === 'string' && v.length <= 60, usar: bool, pos: (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), letra: number(2, 100), ancho: number(5, 300), color: INK, trazo: number(0.2, 40), mover: one(...MOVES), eje: (v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite), espera: number(0, 60), vel: number(0.1, 5), trazar: (v) => bool(v) || number(0.1, 20)(v) }
+function checkParts(parts) {
+  if (!Array.isArray(parts) || !parts.length || parts.length > 80) throw new Error('«piezas» es una lista de 1 a 80')
+  return parts.map((part, i) => {
+    for (const [k, v] of Object.entries(part)) if (!Object.hasOwn(PART, k) || !PART[k](v)) throw new Error(`pieza ${i + 1}: «${k}» no vale${k === 'mover' ? `; hay ${MOVES.join(', ')}` : ''}`)
+    if (part.ruta) { try { pointsOf(part.ruta) } catch (e) { throw new Error(`pieza ${i + 1}: ${e.message}`) } } else if (!part.circulo && part.texto === undefined) throw new Error(`pieza ${i + 1}: falta «ruta», «circulo» o «texto»`)
+    return part
+  })
+}
 const HINTS = {
   color: (v) => (typeof v === 'string' ? ': «#rrggbb»' : `: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1`),
   filter: () => `: {id: ${FILTERS.map((f) => f.id).join('|')}, amount 0-1}`,
@@ -524,6 +543,18 @@ const OPS = {
     if (puntos.length) keys[ajuste] = puntos.map(([t, v]) => [Math.round(keyTime(place, t) * 1000) / 1000, v]).sort((a, b) => a[0] - b[0])
     return update(project, id, { keys: Object.keys(keys).length ? keys : undefined })
   },
+  /** Mueve un elemento en los golpes de la canción. */
+  async golpear(project, { id, cuando = 'fuertes', efecto = 'crecer', fuerza, quitar }) {
+    need(project, id)
+    if (quitar) return calmDown(project, id)
+    if (!PUNCHES.some((p) => p.id === efecto)) throw new Error(`«efecto»: ${PUNCHES.map((p) => p.id).join(', ')}`)
+    if (fuerza !== undefined && !(efecto === 'sacudida' ? number(0.5, 45) : number(0.5, 3))(fuerza)) throw new Error('«fuerza»: de 0.5 a 3 (1.2 crece un 20 %), o grados en la sacudida')
+    if (!Array.isArray(cuando) && !WHEN.some((w) => w.id === cuando)) throw new Error(`«cuando»: ${WHEN.map((w) => w.id).join(', ')} o [segundos del montaje]`)
+    if (Array.isArray(cuando) && !cuando.every(time)) throw new Error('«cuando» lleva segundos del montaje')
+    const place = placeOf(project, id)
+    const all = Array.isArray(cuando) ? null : await hitTimes(project, place.start, place.end - 0.05)
+    return punch(project, id, all ? (cuando === 'fuertes' ? all.fuertes.map((h) => h.at) : all[cuando]) : cuando, efecto, fuerza)
+  },
   async normalizar(project, { id }) {
     const { item } = need(project, id)
     if (!['video', 'audio', 'nest'].includes(project.media[item.media]?.kind)) throw new Error('no tiene sonido')
@@ -621,6 +652,19 @@ const OPS = {
     if (!SHAPES.some((s) => s.id === forma)) throw new Error(`«forma» es una de: ${SHAPES.map((s) => s.id).join(', ')}`)
     const [next, id] = addText(project, when(valores.at, 0), newShape(contorno ? `${forma}:hollow` : forma))
     return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
+  },
+  /** Un dibujo animado hecho a mano: uno de los que hay o, con «piezas», uno inventado para este vídeo. */
+  dibujo(project, { dibujo, piezas, nombre, valores = {} }) {
+    if (piezas === undefined && !DOODLES.some((d) => d.id === dibujo)) throw new Error(`«dibujo» es uno de: ${DOODLES.map((d) => d.id).join(', ')}. O invéntalo con «piezas»`)
+    const own = piezas && { parts: checkParts(piezas), doodle: 'propio', name: String(nombre ?? 'Dibujo').slice(0, 40), text: piezas.find((p) => p.usar)?.texto ?? '' }
+    const [next, id] = addText(project, when(valores.at, 0), { ...newDoodle(dibujo ?? 'estrellas'), ...(own && { ...own, size: 0.35, tall: 1 }) })
+    return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
+  },
+  estilo_dibujos(project, { estilo, colores = {}, letra }) {
+    if (!LOOKS.some((l) => l.id === estilo)) throw new Error(`«estilo» es uno de: ${LOOKS.map((l) => l.id).join(', ')}`)
+    if (!shape({ main: hex, ink: hex, paper: hex, accent: hex })(colores)) throw new Error('«colores»: {main, ink, paper, accent}, cada uno «#rrggbb»')
+    if (letra !== undefined && !FONTS.includes(letra)) throw new Error('«letra» tiene que ser una de «Letras»')
+    return { ...project, drawing: { look: estilo, ...colores, ...(letra && { font: letra }) } }
   },
   pegatina(project, { emoji, valores = {} }) {
     if (typeof emoji !== 'string' || !emoji || emoji.length > 20) throw new Error('falta «emoji»')

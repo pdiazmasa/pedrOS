@@ -10,13 +10,15 @@ import { FontPicker } from './TextPanel'
 import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import ShapePanel from './ShapePanel'
+import DoodlePanel from './DoodlePanel'
 import MaskPanel from './MaskPanel'
 import CutPanel, { QuickCut } from './CutPanel'
 import { isCrossing } from './crossing'
 import { hushJoints } from './jointSound'
 import { canSound } from './whoosh'
 import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption } from './model'
-import { findBeats } from './beats'
+import { hearMusic, marksOf } from './beats'
+import Punch from './Punch'
 import { BANDS } from './sound'
 import SpeedPanel from './SpeedPanel'
 import GradePanel from './GradePanel'
@@ -150,16 +152,15 @@ function Joint({ project, item, edit, endGroup, onSound }) {
   )
 }
 
-/** Un marcador en cada golpe de la música. */
+/** Un marcador en cada golpe de la música, contando desde el primero de un compás, o solo en los más fuertes. */
 function Beats({ item, media, set }) {
   const [state, setState] = useState('')
   async function detect(every) {
     setState('Escuchando…')
     try {
-      const beats = await findBeats(await preview(item.media, media.kind))
-      // Se empieza a contar en el golpe más cercano al principio del trozo.
-      const first = Math.max(0, beats.findIndex((t) => t >= item.in - 0.02))
-      set({ markers: beats.filter((_, i) => (i - first) % every === 0) })
+      const heard = await hearMusic(await preview(item.media, media.kind))
+      if (heard.beats.length < 4) throw new Error('No encuentro un ritmo claro.')
+      set({ markers: every === 'fuertes' ? heard.hits.map((h) => h.at) : marksOf(heard, every) })
       setState('')
     } catch (e) {
       console.error('Ritmo:', e)
@@ -169,7 +170,7 @@ function Beats({ item, media, set }) {
   return (
     <Group title="Ritmo">
       <div className="flex gap-1.5">
-        {[[1, 'Cada golpe'], [2, 'Cada 2'], [4, 'Cada 4']].map(([n, label]) => <button key={n} type="button" disabled={state === 'Escuchando…'} onClick={() => detect(n)} className={`flex-1 !px-1 ${SECONDARY}`}>{label}</button>)}
+        {[[1, 'Cada golpe'], [2, 'Cada 2'], [4, 'Cada 4'], ['fuertes', 'Fuertes']].map(([n, label]) => <button key={n} type="button" disabled={state === 'Escuchando…'} onClick={() => detect(n)} className={`flex-1 !px-1 ${SECONDARY}`}>{label}</button>)}
       </div>
       {state ? <p className="mt-1 text-xs text-muted-foreground" role="status">{state}</p> : item.markers?.length > 0 && <button type="button" onClick={() => set({ markers: undefined })} className="mt-1 h-7 text-xs text-muted-foreground hover:text-foreground">Quitar los marcadores</button>}
     </Group>
@@ -380,7 +381,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null); picking.stop() }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
-      {section === 'image' && list === 'texts' && <>{item.shape ? <ShapePanel item={item} set={set} context={context} endGroup={endGroup} /> : isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}{reader && <Group title="Leer en voz alta">{reader}</Group>}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
+      {section === 'image' && list === 'texts' && <>{item.shape === 'doodle' ? <DoodlePanel item={item} set={set} context={context} endGroup={endGroup} drawing={project.drawing} onDrawing={(drawing, key) => edit((p) => ({ ...p, drawing }), key)} /> : item.shape ? <ShapePanel item={item} set={set} context={context} endGroup={endGroup} /> : isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}{reader && <Group title="Leer en voz alta">{reader}</Group>}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
 
       {nested && section === 'image' && (
         <div className="flex gap-2">
@@ -434,6 +435,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       )}
 
       {section === 'speed' && <SpeedPanel item={item} nested={nested} video={list !== 'audio' && !nested} set={set} endGroup={endGroup} />}
+      {section === 'motion' && <Punch project={project} item={item} list={list} edit={edit} />}
       {section === 'motion' && <Motion item={item} set={set} endGroup={endGroup} text={list === 'texts'} />}
 
       {section === 'color' && (

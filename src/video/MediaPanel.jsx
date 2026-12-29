@@ -12,6 +12,7 @@ import Sample from './Sample'
 import { dropPreset, usePresets } from './presets'
 import { addFolder, lookIn, putIn } from './shelf'
 import SoundGallery from './SoundGallery'
+import { DoodleGrid, DrawingStyle } from './DoodlePanel'
 import { ShapeGrid } from './ShapePanel'
 import { STICKERS } from './stickers'
 import { StyleSample } from './TextPanel'
@@ -89,7 +90,7 @@ function Presets({ list, onUse }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onReplica, talk, narrator, tab, children }) {
+export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onBands, onBeat, onDrawing, onOwnDoodle, onReplica, talk, narrator, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -103,6 +104,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   // Al buscar se mira en todas las carpetas.
   const sorted = isMedia && place === 'project' && !query.trim() ? lookIn(project, shown, folder, here) : null
   const visible = sorted ? sorted.files : shown
+  const together = picked.filter((id) => files.some((f) => f.id === id && ['video', 'image'].includes(f.kind)))
   const cameras = picked.filter((id) => files.some((f) => f.id === id && f.kind === 'video'))
   const choose = (id, more) => setPicked((list) => (!more ? [id] : list.includes(id) ? list.filter((i) => i !== id) : [...list, id]))
   function newFolder() {
@@ -120,6 +122,14 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
           <span className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" /><input type="search" aria-label="Buscar en los medios" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} className={`${FIELD} pl-7`} /></span>
           {place === 'project' && <Icon icon={FolderPlus} label="Carpeta nueva" title={picked.length ? `Carpeta nueva con ${picked.length === 1 ? 'el elegido' : `los ${picked.length} elegidos`}` : 'Carpeta nueva. Arrastra archivos dentro.'} onClick={newFolder} />}
           {tab === 'video' && place === 'project' && files.some((f) => f.kind === 'video') && <Icon icon={CopyPlus} label="Replicar un vídeo" title="Replicar un vídeo: los mismos cortes y encuadres con tus tomas" onClick={onReplica} />}
+        </div>
+      )}
+      {tab === 'video' && together.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-xs text-muted-foreground">
+          {together.length <= 5 && <button type="button" disabled={busy} title="A la vez en pantalla, uno encima de otro (en columnas si el vídeo es horizontal), desde el cabezal" onClick={() => { onBands(together); setPicked([]) }} className={`flex-1 ${SECONDARY}`}>Poner en bandas</button>}
+          <span title="Seguidos, en el orden en que los has elegido, cambiando con la canción del montaje">Al ritmo, cada</span>
+          {[1, 2, 4, 8].map((n) => <button key={n} type="button" disabled={busy} aria-label={n === 1 ? 'Montar al ritmo, cada golpe' : `Montar al ritmo, cada ${n} golpes`} onClick={() => { onBeat(together, n); setPicked([]) }} className={`!px-2.5 ${SECONDARY}`}>{n}</button>)}
+          <span>{'golpes'}</span>
         </div>
       )}
       {tab === 'video' && cameras.length > 1 && <div className="px-2 pb-2"><button type="button" disabled={busy} title="Grabaron lo mismo a la vez: se ponen en hora por el sonido" onClick={() => { onMulticam(cameras); setPicked([]) }} className={`w-full ${PRIMARY}`}>Crear multicámara con los {cameras.length}</button></div>}
@@ -142,6 +152,13 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
         {tab === 'text' && (
           <div className={GRID}>
             {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
+          </div>
+        )}
+        {tab === 'sticker' && (
+          <div className="mb-4 space-y-3">
+            <h2 className="text-sm font-semibold">Dibujos animados</h2>
+            <DrawingStyle drawing={project.drawing} onChange={onDrawing} />
+            <DoodleGrid drawing={project.drawing} own={[...new Map(project.texts.filter((t) => t.parts).map((t) => [JSON.stringify(t.parts), t])).values()]} onPick={(id) => onShape(`doodle:${id}`)} onOwn={onOwnDoodle} extra={(id) => draggable('shape', `doodle:${id}`)} />
           </div>
         )}
         {tab === 'sticker' && <div className="space-y-3"><h2 className="text-sm font-semibold">Formas</h2><ShapeGrid onPick={onShape} extra={(kind) => draggable('shape', kind)} /><h2 className="pt-1 text-sm font-semibold">Emojis</h2></div>}

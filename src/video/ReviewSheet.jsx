@@ -1,0 +1,34 @@
+import { useEffect, useState } from 'react'
+import { Sheet } from '../components/ui'
+import { PRIMARY } from './kit'
+import { review } from './review'
+import { minutes } from './useTime'
+
+const count = (n, one, many) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
+/** Lo que conviene mirar antes de exportar. Al pulsar un segundo, el cabezal va allí. */
+export default function ReviewSheet({ project, onSeek, onClose }) {
+  const [state, setState] = useState(null) // { report } o { error }
+  useEffect(() => {
+    let alive = true
+    review(project).then((report) => alive && setState({ report }), (e) => { console.error('Repasar:', e); if (alive) setState({ error: e.message }) })
+    return () => { alive = false }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const r = state?.report
+  const go = (t) => <button key={t} type="button" onClick={() => { onSeek(t); onClose() }} className="rounded bg-surface-elevated px-1.5 py-0.5 text-xs tabular-nums text-link hover:underline">{minutes(t)}</button>
+  const shots = r && (r.sin_habla ?? r.hablado)
+  const list = r && [
+    [`Dura ${minutes(r.duracion)}. ${count(shots.cuantos, 'plano', 'planos')}, casi siempre de ${String(shots.mediana).replace('.', ',')} s.`],
+    r.cortes_en_el_golpe && [`Cortes en el golpe de la música: ${r.cortes_en_el_golpe}.`, (r.fuera_del_golpe ?? []).map((c) => c.en)],
+    [r.huecos_negros.length ? `${count(r.huecos_negros.length, 'hueco negro', 'huecos negros')}.` : 'Sin huecos negros.', r.huecos_negros.map(([a]) => a)],
+    [r.tomas_repetidas.length ? `${count(r.tomas_repetidas.length, 'trozo repetido', 'trozos repetidos')}.` : 'Sin trozos repetidos.', r.tomas_repetidas.map((t) => t.en[1])],
+    r.sin_transcribir && [`Sin escuchar todavía: ${r.sin_transcribir.join(', ')}. En esos no se sabe si se habla.`],
+  ].filter(Boolean)
+  return (
+    <Sheet title="Repasar el montaje" onClose={onClose}>
+      {!state && <p role="status" className="text-sm text-muted-foreground">Mirando el montaje…</p>}
+      {state?.error && <p role="alert" className="text-sm text-destructive">{state.error[0].toUpperCase() + state.error.slice(1)}.</p>}
+      {list && <ul className="mb-4 space-y-3 text-sm">{list.map(([text, times = []]) => <li key={text}>{text}{times.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{[...new Set(times)].slice(0, 30).map(go)}</span>}</li>)}</ul>}
+      <button type="button" onClick={onClose} className={`w-full ${PRIMARY}`}>Cerrar</button>
+    </Sheet>
+  )
+}

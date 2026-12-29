@@ -1,4 +1,6 @@
 /** Tipos de letra: los incluidos en el programa y, si se deja, los instalados en el ordenador. */
+import { styleFor } from './doodles'
+
 const files = import.meta.glob(['/node_modules/@fontsource/*/files/*-latin-400-normal.woff2', '/node_modules/@fontsource/*/files/*-latin-700-normal.woff2'], { query: '?url', import: 'default', eager: true })
 const SMALL = new Set(['Sc'])
 const included = new Map() // nombre → { 400?: url, 700?: url }
@@ -25,7 +27,7 @@ export function loadFont(name) {
 }
 /** Los archivos de unas letras incluidas: [{ name, weight, bytes }]. */
 export const fontFiles = async (names) => (await Promise.all(names.filter((n) => included.has(n)).map((name) => Promise.all(Object.entries(included.get(name)).map(async ([weight, url]) => ({ name, weight, bytes: await (await fetch(url)).arrayBuffer() })))))).flat()
-export const fontsOf = (project) => [...new Set([BASE, project.captionStyle?.font, ...project.texts.map((t) => t.font), ...(project.fonts ?? [])].filter(Boolean))]
+export const fontsOf = (project) => [...new Set([BASE, project.captionStyle?.font, ...project.texts.map((t) => (t.shape === 'doodle' ? styleFor(project.drawing).font : t.font)), ...(project.fonts ?? [])].filter(Boolean))]
 export const loadFonts = (project) => Promise.all((project ? fontsOf(project) : [BASE]).map(loadFont))
 
 let system = null

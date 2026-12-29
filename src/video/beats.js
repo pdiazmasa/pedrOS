@@ -22,6 +22,8 @@ export class Listener {
     this.n = 0
     this.rises = []
     this.levels = []
+    this.lows = [] // lo que suena por debajo de 300 Hz: bombo y bajo
+    this.bass = Math.round((300 * SIZE) / this.rate)
   }
 
   push(samples) {
@@ -44,6 +46,9 @@ export class Listener {
       let power = 0
       for (let i = 0; i < SIZE; i++) { const v = this.held[from + i]; power += v * v; re[i] = v * this.window[i]; im[i] = 0 }
       fft(re, im)
+      let low = 0
+      for (let b = 1; b <= this.bass; b++) low += re[b] * re[b] + im[b] * im[b]
+      this.lows.push(Math.sqrt(low))
       let rise = 0
       const now = new Float64Array(BANDS)
       const old = this.past[this.rises.length % 2] // hace dos centésimas
@@ -63,7 +68,7 @@ export class Listener {
     this.first += from
   }
 
-  end() { this.drain(); return { rises: this.rises, levels: this.levels } }
+  end() { this.drain(); return { rises: this.rises, levels: this.levels, lows: this.lows } }
 }
 
 /** Quita lo que es normal en ese tramo, para que destaquen los golpes, y lo deja con altura media 1. */
@@ -145,6 +150,30 @@ function barOf(beats, rises) {
   })
   return force.indexOf(Math.max(...force))
 }
+/**
+ * Golpes fuertes: donde el bombo y el bajo entran de repente después de un hueco. Son los que se notan en el cuerpo, estén o no en el pulso.
+ * [{ at, force }], la fuerza de 0 a 1.
+ */
+export function hitsOf(rises, lows, beats) {
+  const sorted = [...lows].sort((a, b) => a - b)
+  const loud = sorted[Math.floor(sorted.length * 0.95)] || 1
+  const mean = (a, b) => { let sum = 0; for (let i = Math.max(0, a); i < Math.min(lows.length, b); i++) sum += lows[i]; return sum / Math.max(1, b - a) }
+  const beat = beats.length > 1 ? (beats.at(-1) - beats[0]) / (beats.length - 1) : 0
+  const found = []
+  for (let i = 3; i < rises.length - 12; i++) {
+    let top = true
+    for (let j = Math.max(0, i - 8); j <= i + 8 && top; j++) top = !(rises[j] > rises[i])
+    if (!top) continue
+    const [before, after] = [mean(i - 10, i - 2), mean(i + 1, i + 11)]
+    const jump = Math.log2((after + loud * 0.02) / (before + loud * 0.02))
+    if (after < loud * 0.3 || jump < 1.6) continue
+    // Al sitio exacto: la semicorchea más cercana.
+    let at = i / RATE
+    if (beat) { const from = beats.reduce((best, b) => (Math.abs(b - at) < Math.abs(best - at) ? b : best)); const near = from + (Math.round((at - from) / (beat / 4)) * beat) / 4; if (Math.abs(near - at) < 0.045) at = near }
+    found.push({ at: Math.round(at * 1000) / 1000, force: Math.min(1, (jump / 5) * 0.5 + (after / loud) * 0.5) })
+  }
+  return found.filter((h, i) => !found.some((o, j) => j !== i && Math.abs(o.at - h.at) < 0.2 && (o.force > h.force || (o.force === h.force && j < i))))
+}
 /** Dónde sube o baja de golpe la canción: lo que suena en los 6 segundos de después contra los 6 de antes. */
 function turnsOf(levels, beats, bar) {
   const mean = (a, b) => { const part = levels.slice(Math.max(0, a), b); return part.reduce((x, y) => x + y, 0) / Math.max(1, part.length) }
@@ -159,13 +188,13 @@ function turnsOf(levels, beats, bar) {
 }
 
 const known = new WeakMap()
-/** { beats, bar, steady, turns, end }: los golpes, cuál es el primero de cada compás, si el tempo es fijo, dónde sube y baja, y cuándo deja de sonar. */
+/** { beats, bar, steady, turns, hits, end }: los golpes, cuál es el primero de cada compás, si el tempo es fijo, dónde sube y baja, y cuándo deja de sonar. */
 export async function hearMusic(media) {
   if (!media?.audio) throw new Error('No tiene sonido.')
   if (!known.has(media.audio)) known.set(media.audio, (async () => {
     let listener = null
     for await (const { buffer } of new AudioBufferSink(media.audio).buffers()) { listener ??= new Listener(buffer.sampleRate); listener.push(buffer.getChannelData(0)) }
-    const { rises, levels } = listener?.end() ?? { rises: [], levels: [] }
+    const { rises, levels, lows } = listener?.end() ?? { rises: [], levels: [], lows: [] }
     const seconds = Array.from({ length: Math.ceil(levels.length / RATE) }, (_, s) => { const part = levels.slice(s * RATE, (s + 1) * RATE); return Math.sqrt(part.reduce((a, b) => a + b, 0) / part.length) })
     const top = Math.max(...seconds) || 1
     const beats = track(rises).map((t) => Math.round(t * 1000) / 1000)
@@ -173,7 +202,7 @@ export async function hearMusic(media) {
     const gaps = beats.slice(1).map((t, i) => t - beats[i])
     const usual = gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length)
     const loud = seconds.map((v) => v / top)
-    return { beats, bar, bpm: usual && 60 / usual, steady: gaps.length > 8 && gaps.every((g) => Math.abs(g - usual) < 0.01), turns: turnsOf(loud, beats, bar), end: loud.findLastIndex((v) => v > 0.2) + 1 }
+    return { beats, bar, bpm: usual && 60 / usual, steady: gaps.length > 8 && gaps.every((g) => Math.abs(g - usual) < 0.01), turns: turnsOf(loud, beats, bar), hits: hitsOf(rises, lows, beats), end: loud.findLastIndex((v) => v > 0.2) + 1 }
   })())
   try { return await known.get(media.audio) } catch (e) { known.delete(media.audio); throw e }
 }

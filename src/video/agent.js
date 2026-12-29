@@ -4,6 +4,7 @@ import { phrases } from './catalog'
 import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
+import { hitTimes } from './hits'
 import { importFiles, original } from './library'
 import { hushJoints, soundJoints } from './jointSound'
 import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
@@ -193,6 +194,7 @@ export const SOLO = {
     return { segundos_del_original: true, ...(palabras ? { palabras: inside.map((w) => [r2(w.in), r2(w.out), w.w]) } : { frases: phrases(inside) }) }
   },
 
+  golpes: async ({ desde = 0, hasta = Infinity }, { live }) => hitTimes(live.current.project, desde, hasta),
   guia_animacion: async () => ({ guia: ANIMATION_GUIDE }),
   async sonar_transiciones({ ids, quitar }, { live, done }) {
     const before = live.current.project

@@ -2,6 +2,8 @@
  * Formas: un texto sin letras y con `shape`. `size`: ancho, en partes del lado corto del vídeo; `tall`: alto partido por ancho;
  * `hollow`: sin relleno; `round`: esquinas del rectángulo, de 0 a 0.5.
  */
+import { newDoodle } from './doodles'
+
 const poly = (...points) => (ctx, w, h) => { points.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x * w, y * h)); ctx.closePath() }
 const around = (count, inner = 0) => {
   const steps = inner ? count * 2 : count
@@ -56,12 +58,13 @@ export const SHAPES = [
   { id: 'curl', label: 'Flecha curva', tall: 0.75, lines: [curve(40, (t) => [-0.5 + 0.86 * t, 0.5 - 1.05 * Math.sin(t * 2.5) + 0.38 * t]), [[0.02, 0.1], [0.36, 0.25], [0.5, -0.2]]] },
   { id: 'corners', label: 'Encuadre', tall: 0.65, lines: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [[x * 0.5, y * 0.24], [x * 0.5, y * 0.5], [x * 0.3, y * 0.5]]) },
 ]
-const known = new Map(SHAPES.map((s) => [s.id, s]))
+const known = new Map([...SHAPES, { id: 'doodle', label: 'Dibujo', path: () => {} }].map((s) => [s.id, s]))
 export const shapeOf = (id) => known.get(id) ?? SHAPES[0]
 export const BORDER = { color: '#ffffff', width: 0.012 }
 
 /** Valores de una forma nueva. `kind`: su id, con «:hollow» detrás si es solo el contorno. */
 export function newShape(kind) {
+  if (kind.startsWith('doodle:')) return newDoodle(kind.slice(7))
   const [id, hollow] = kind.split(':')
   const { size = 0.35, tall = 1, lines } = shapeOf(id)
   return { text: '', shape: id, size, tall, color: '#ffffff', ...((hollow || lines) && { hollow: true, stroke: lines ? { ...BORDER, color: '#ff3b30' } : BORDER }) }

@@ -1,4 +1,5 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
+import { drawDoodle } from './doodles'
 import { drawShape } from './shapes'
 import { drawFree, isMasked, maskPath, outside } from './mask'
 import { motion, scrambled } from './animate'
@@ -310,7 +311,7 @@ export function drawText(ctx, W, H, source, time) {
   ctx.scale(pose.scale * pose.sx, pose.scale)
   if (pose.blur) ctx.filter = `blur(${pose.blur * Math.min(W, H)}px)`
   if (pose.reveal < 1) { const box = textBox(item, W, H); const [bw, bh] = [box.w * 1.1, box.h * 1.1]; ctx.beginPath(); ctx.rect(-bw / 2, -bh / 2, bw * pose.reveal, bh); ctx.clip() }
-  if (item.shape) { if (pose.parts) ctx.globalAlpha *= pose.parts.p; drawShape(ctx, Math.min(W, H), item, pose.letters); ctx.restore(); return }
+  if (item.shape) { if (pose.parts) ctx.globalAlpha *= pose.parts.p; if (item.shape === 'doodle') drawDoodle(ctx, Math.min(W, H), item, time); else drawShape(ctx, Math.min(W, H), item, pose.letters); ctx.restore(); return }
   const { size, rows, height, w, h } = layText(ctx, W, H, item)
   if (pose.spacing) {
     ctx.letterSpacing = `${((item.spacing ?? 0) + pose.spacing) * size}px`
@@ -625,7 +626,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     }
     ctx.globalAlpha = 1
   }
-  const texts = shownTexts(project).filter((t) => time >= t.at && time < t.at + t.duration && (t.shape || t.text.trim()))
+  const texts = shownTexts(project).filter((t) => time >= t.at && time < t.at + t.duration && (t.shape || t.text.trim())).map((t) => (t.shape === 'doodle' && project.drawing ? { ...t, drawing: project.drawing } : t))
   const person = seen.length > 0 && project.media[seen.at(-1).clip.media]?.kind !== 'nest'
   const behind = person ? texts.filter((t) => t.behind) : []
   if (behind.length) {

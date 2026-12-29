@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
+  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
 } from 'lucide-react'
 import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
@@ -51,6 +51,9 @@ import Cameras from './Cameras'
 import { camAt, lineUp, makeMulticam, switchCam } from './multicam'
 import { replicate } from './replica'
 import ReplicaSheet from './ReplicaSheet'
+import ReviewSheet from './ReviewSheet'
+import { hitTimes, mainMusic } from './hits'
+import { operate } from './remote'
 import SpeakPanel from './SpeakPanel'
 import { captionsOf } from './speak'
 import { placePairs, sync } from './tasks'
@@ -721,7 +724,7 @@ export default function Editor() {
     const target = key && find(project, key)
     const paste = { label: 'Pegar', icon: ClipboardPaste, hint: 'Ctrl+V', disabled: !copied.current, onClick: pasteItem }
     const strip = [{ label: 'Marcar inicio de la franja', hint: 'I', onClick: () => markRange('in') }, { label: 'Marcar final de la franja', hint: 'O', onClick: () => markRange('out') }, ...(range ? [{ label: 'Quitar la franja', icon: X, onClick: () => setRange(null) }] : [])]
-    if (!target) return [paste, null, { label: 'Poner un marcador', icon: Bookmark, hint: 'M', onClick: mark }, { label: 'Juntar los clips', icon: FoldHorizontal, onClick: () => edit(closeGaps) }, null, ...strip]
+    if (!target) return [paste, null, { label: 'Poner un marcador', icon: Bookmark, hint: 'M', onClick: mark }, { label: 'Juntar los clips', icon: FoldHorizontal, onClick: () => edit(closeGaps) }, { label: 'Ordenar por fecha de grabación', icon: CalendarClock, disabled: busy || project.clips.length < 2, onClick: () => run({ op: 'ordenar', por: 'fecha' }) }, { label: 'Repasar el montaje', icon: ListChecks, disabled: !project.clips.length, onClick: () => setReviewing(true) }, null, ...strip]
     const { list, item } = target
     const kind = project.media[item.media]?.kind
     const moving = kind === 'video' && !item.hold
@@ -795,6 +798,32 @@ export default function Editor() {
     const fresh = ids.filter((key) => !project.media[key]).map((key) => available.find((f) => f.id === key))
     return importFiles(fresh.map(({ file }) => ({ file })))
   }
+  /** Lo mismo que usa Pedrito, desde un botón. */
+  async function run(...operations) {
+    setBusy(true)
+    setError('')
+    try {
+      const next = await operate(project, operations, available)
+      if (liveProject.current !== project) throw new Error('El montaje ha cambiado mientras tanto. Prueba otra vez.')
+      edit(() => next)
+    } catch (e) {
+      console.error('Operación:', e)
+      setError(e.message.replace(/^Operación \d+ \([^)]*\): (.)/, (_, c) => c.toUpperCase()).replace(' No se ha cambiado nada.', ''))
+    } finally { setBusy(false) }
+  }
+  function withMusic(make) {
+    const music = mainMusic(project)
+    if (music) run(make(music))
+    else setError('Pon antes una canción en el montaje.')
+  }
+  /** Seis golpes de la canción, que es lo que suele durar; sin música, tres segundos. Si algún vídeo es más corto, lo que dure. */
+  async function bands(ids) {
+    const beat = mainMusic(project) ? (await hitTimes(project).catch(() => null))?.dura_un_golpe : null
+    const items = await itemsOf(ids).catch(() => [])
+    const most = Math.min(...ids.map((key) => (project.media[key] ?? items.find((i) => i.id === key))).filter((m) => m?.kind === 'video').map((m) => m.duration))
+    run({ op: 'bandas', archivos: ids, tiempo: clock.get(), duracion: Math.round(Math.max(0.3, Math.min(most, beat ? beat * 6 : 3)) * 1000) / 1000 })
+  }
+  const [reviewing, setReviewing] = useState(false)
   const [copying, setCopying] = useState(false) // «Replicar un vídeo» abierto
   async function replica({ ref, takes, sound, color }, onProgress) {
     const items = await itemsOf([ref, ...takes])
@@ -852,6 +881,10 @@ export default function Editor() {
           onSound={(sound) => newSound(sound)}
           onPreset={applyPreset}
           onMulticam={multicam}
+          onBands={bands}
+          onDrawing={(drawing, key) => edit((p) => ({ ...p, drawing }), key)}
+          onOwnDoodle={({ id: _, at, keys, group, ...item }) => { const [next, key] = addText(project, clock.get(), item); edit(() => next); setSelected([key]) }} // eslint-disable-line no-unused-vars
+          onBeat={(ids, cada) => withMusic((music) => ({ op: 'montar_ritmo', musica: music.id, archivos: ids, cada, desde: clipsEnd(project) || music.at }))}
           onReplica={() => setCopying(true)}
           narrator={<SpeakPanel folder={folder} onDone={narrate} />}
           talk={tab === 'talk' && <TalkPanel key={top ?? ''} project={project} files={available} clock={clock} edit={edit} onSeek={seek} />}
@@ -902,7 +935,7 @@ export default function Editor() {
       ),
     },
     settings: {
-      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
+      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape === 'doodle' ? 'Dibujo' : found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {found ? <Inspector key={found.item.id} projectId={id} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
@@ -956,6 +989,7 @@ export default function Editor() {
           <Icon icon={Trash2} label="Borrar" title="Borrar (Supr)" disabled={!chosen.length} onClick={erase} />
           <Icon icon={Bookmark} label="Marcador" title="Poner o quitar un marcador (M)" disabled={!duration} onClick={mark} />
           <Icon icon={Copy} label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!chosen.length} onClick={double} />
+          <Icon icon={ListChecks} label="Repasar el montaje" title="Repasar el montaje: cortes fuera del golpe, huecos y repeticiones" disabled={!project.clips.length} onClick={() => setReviewing(true)} />
           <Icon icon={FoldHorizontal} label="Juntar los clips" title="Quitar los huecos del vídeo base" disabled={!project.clips.length} onClick={() => edit(closeGaps)} />
           {canRecord && <Icon icon={Mic} label={recording ? 'Parar la grabación' : 'Grabar voz en off'} active={Boolean(recording)} onClick={voice} className={recording ? 'animate-pulse !text-red-500' : ''} />}
           <Under clock={clock} places={places}>{(under) => <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />}</Under>
@@ -1024,6 +1058,7 @@ export default function Editor() {
         {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} onStyles={() => setStyling(true)} />}
       </div>
       {['video', 'audio', 'lut', 'relink'].map((kind) => <input key={kind} ref={inputs[kind]} type="file" multiple accept={kind === 'relink' ? undefined : ACCEPT[kind]} aria-label={{ video: 'Añadir vídeo', audio: 'Añadir audio', lut: 'Añadir LUT', relink: 'Buscar archivos' }[kind]} onChange={fromInput(kind)} className="hidden" />)}
+      {reviewing && <ReviewSheet project={project} onSeek={seek} onClose={() => setReviewing(false)} />}
       {copying && <ReplicaSheet
         videos={available.filter((f) => f.kind === 'video').map((f) => ({ id: f.id, name: f.file.name }))}
         onPick={async () => { try { const [item] = await importFiles((await pick('video', folder)).slice(0, 1)); if (!item) return null; edit((p) => importMedia(p, [item])); return item.id } catch (e) { if (e.name !== 'AbortError') setError(e.message); return null } }}
