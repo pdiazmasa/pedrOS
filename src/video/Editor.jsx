@@ -23,6 +23,8 @@ import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
 import { Color, Row, Toggle } from './controls'
 import Brush from './Brush'
+import PickView from './PickView'
+import { usePick } from './usePick'
 import { flatten, innerOf, isNest, nest, ownNest, putInner, unnest } from './nest'
 import Shortcuts from './Shortcuts'
 import Stage, { ZoomBar } from './Stage'
@@ -164,7 +166,11 @@ export default function Editor() {
     return () => { for (const name of events) window.removeEventListener(name, touch) }
   }, [])
 
-  useEffect(() => { if (project) player.current?.setProject(project) }, [project, ready])
+  const picking = usePick({ id, project, clock, edit, pause: () => player.current?.pause() })
+  const marked = picking.pick?.id
+  // Mientras se elige qué recortar, ese clip se ve entero.
+  const watched = useMemo(() => (project && marked ? update(project, marked, { matte: undefined, person: undefined }) : project), [project, marked])
+  useEffect(() => { if (watched) player.current?.setProject(watched) }, [watched, ready])
   // Calidad de la vista previa y proxies.
   const view = useView()
   useEffect(() => {
@@ -483,13 +489,14 @@ export default function Editor() {
     try { const paths = await pathsNeeded(); download(toXml(flatten(root), name, (key) => paths.get(key)), `${fileName()}.xml`, 'application/xml') } catch (e) { setError(e.message) }
   }
 
-  /** Pone una LUT; `lut`: '' para quitarla o 'import' para elegir un archivo. */
+  /** Pone una LUT; `lut`: '' para quitarla o 'import' para elegir un archivo. `person`: a lo recortado, no al clip. */
   const target = useRef(null)
-  async function chooseLut(clip, lut) {
-    const put = (key, items = []) => edit((p) => update(importMedia(p, items), clip, { lut: key ? { id: key, amount: 1 } : undefined }))
+  const withLut = (p, { clip, person }, items, key) => { const lut = key ? { id: key, amount: 1 } : undefined; return update(importMedia(p, items), clip, person ? { person: { ...find(p, clip).item.person, lut } } : { lut }) }
+  async function chooseLut(clip, lut, person = false) {
+    const put = (key, items = []) => edit((p) => withLut(p, { clip, person }, items, key))
     try {
       if (lut === 'import') {
-        target.current = clip
+        target.current = { clip, person }
         if (!canPick()) { inputs.lut.current.click(); return }
         await addLut(await pick('lut', folder))
       } else {
@@ -502,7 +509,7 @@ export default function Editor() {
   }
   async function addLut(picked) {
     const items = (await importFiles(picked)).filter((i) => i.kind === 'lut')
-    if (items.length) edit((p) => update(importMedia(p, items), target.current, { lut: { id: items[0].id, amount: 1 } }))
+    if (items.length) edit((p) => withLut(p, target.current, items, items[0].id))
   }
 
   /** Cambia el archivo de un clip por otro. */
@@ -864,8 +871,9 @@ export default function Editor() {
               <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
-              {masked && !brush && !playing && <MaskHandles key={`mask-${found.item.id}`} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} />}
-              {found && !masked && !brush && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
+              {picking.pick && !playing && <PickView project={project} picking={picking} clock={clock} onSeek={seek} />}
+              {masked && !brush && !picking.pick && !playing && <MaskHandles key={`mask-${found.item.id}`} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} />}
+              {found && !masked && !brush && !picking.pick && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
           </Stage>
           <div className="@container shrink-0 border-t border-border/60">
             <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
@@ -896,7 +904,7 @@ export default function Editor() {
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} projectId={id} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>

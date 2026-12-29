@@ -11,6 +11,7 @@ import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import ShapePanel from './ShapePanel'
 import MaskPanel from './MaskPanel'
+import CutPanel, { QuickCut } from './CutPanel'
 import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
 import { BANDS } from './sound'
@@ -233,20 +234,24 @@ function Steady({ item, set }) {
 }
 
 /** Quitar el fondo: solo, con la brocha o por su color. */
-function Cutout({ item, set, endGroup, brush, onBrush }) {
+function Cutout({ id, item, set, edit, endGroup, brush, onBrush, picking, onColor }) {
   return (
     <>
-      <Group title="Automático">
-        <Toggle label="Dejar solo a las personas" checked={Boolean(item.cutout)} onChange={(on) => set({ cutout: on || undefined })} />
-      </Group>
+      <CutPanel id={id} item={item} set={set} edit={edit} picking={picking} onColor={onColor} />
+      {!item.matte && !picking.pick && <QuickCut item={item} set={set} />}
+      {!item.matte && !picking.pick && <Brushes item={item} set={set} brush={brush} onBrush={onBrush} />}
+      {!picking.pick && <Chroma item={item} set={set} endGroup={endGroup} />}
+    </>
+  )
+}
+function Brushes({ item, set, brush, onBrush }) {
+  return (
       <Group title="Brocha">
         <Segmented label="Brocha" options={[{ id: 'off', label: 'Ninguna' }, { id: 'erase', label: 'Quitar' }, { id: 'keep', label: 'Conservar' }]} value={brush ? (brush.erase ? 'erase' : 'keep') : 'off'} onChange={(mode) => onBrush(mode === 'off' ? null : { size: 0.08, ...brush, erase: mode === 'erase' })} />
         {brush && <Slider label="Tamaño" value={brush.size} min={0.01} max={0.4} onChange={(size) => onBrush({ ...brush, size })} />}
         {brush && <p className="text-[11px] text-muted-foreground">Pinta sobre el vídeo. Lo pintado se queda en el mismo sitio todo el clip.</p>}
         {item.brush && <button type="button" onClick={() => set({ brush: undefined })} className={`mt-1 w-full ${SECONDARY}`}>Borrar lo pintado</button>}
       </Group>
-      <Chroma item={item} set={set} endGroup={endGroup} />
-    </>
   )
 }
 
@@ -278,10 +283,11 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
-  const [part, setPart] = useState(masking ? 'mask' : 'basic')
+  const [part, setPart] = useState(masking ? 'mask' : picking.pick ? 'cutout' : 'basic')
+  const [whose, setWhose] = useState('person') // color del recorte: de lo recortado o del fondo
   const set = (values, key = null) => edit((p) => update(p, item.id, values), key && `${key}-${item.id}`)
 
   if (list === 'captions') {
@@ -319,11 +325,15 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
     }
   }
   const captions = project.captions.length > 0
+  const apart = Boolean(item.matte && item.person)
+  const mine = apart && whose === 'person'
+  const shown = mine ? { ...item, color: undefined, filter: undefined, lut: undefined, grade: undefined, ...item.person } : item
+  const tone = mine ? (values, key) => set({ person: { ...item.person, ...values } }, key && `person-${key}`) : set
 
   return (
     <div className="space-y-3">
       <div role="tablist" className="-mx-3 -mt-3 flex overflow-x-auto border-b border-border px-1.5 [scrollbar-width:none]">
-        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null) }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
+        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null); picking.stop() }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
       {section === 'image' && list === 'texts' && <>{item.shape ? <ShapePanel item={item} set={set} context={context} endGroup={endGroup} /> : isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}{reader && <Group title="Leer en voz alta">{reader}</Group>}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
@@ -334,9 +344,9 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
           <button type="button" title="Deja lo de dentro suelto en el montaje" onClick={() => onUnwrap(item.id)} className={`flex-1 ${SECONDARY}`}>Deshacer</button>
         </div>
       )}
-      {section === 'image' && media && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, ...(media.kind === 'video' ? [{ id: 'cutout', label: 'Quitar fondo' }] : []), { id: 'mask', label: 'Máscara' }]} value={part} onChange={(next) => { setPart(next); onBrush(null); onMasking(next === 'mask' ? item.id : null) }} />}
+      {section === 'image' && media && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, ...(media.kind === 'video' ? [{ id: 'cutout', label: 'Recortar' }] : []), { id: 'mask', label: 'Máscara' }]} value={part} onChange={(next) => { setPart(next); onBrush(null); picking.stop(); onMasking(next === 'mask' ? item.id : null) }} />}
       {section === 'image' && media && part === 'mask' && <MaskPanel item={item} set={set} endGroup={endGroup} context={context} />}
-      {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout item={item} set={set} endGroup={endGroup} brush={brush} onBrush={onBrush} />}
+      {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout id={projectId} item={item} set={set} edit={edit} endGroup={endGroup} brush={brush} onBrush={onBrush} picking={picking} onColor={() => onSection('color')} />}
 
       {section === 'image' && list !== 'texts' && part === 'basic' && (
         <>
@@ -385,10 +395,11 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
       {section === 'color' && (
         <>
-          <ColorLook item={item} set={set} endGroup={endGroup} lut={media.kind === 'video' || nested} luts={luts} onLut={onLut} action={!nested && <Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); set({ color }) }} />} />
-          <GradePanel item={item} set={set} endGroup={endGroup} />
-          <Match project={project} item={item} set={set} />
-          {!over && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut, grade: item.grade }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
+          {apart && <Segmented label="De quién es el color" options={[{ id: 'person', label: 'Lo recortado' }, { id: 'back', label: 'El fondo' }]} value={whose} onChange={setWhose} />}
+          <ColorLook item={shown} set={tone} endGroup={endGroup} lut={media.kind === 'video' || nested} luts={luts} onLut={(key, lut) => onLut(key, lut, mine)} action={!nested && <Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); tone({ color }) }} />} />
+          <GradePanel key={mine ? 'person' : 'back'} item={shown} set={tone} endGroup={endGroup} />
+          {!mine && <Match project={project} item={item} set={set} />}
+          {!over && !apart && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut, grade: item.grade }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
         </>
       )}
     </div>

@@ -7,8 +7,9 @@ import { stack } from './fonts'
 import { keyTime, resolve } from './keys'
 import { cssFilter, lookOf, tint } from './look'
 import { applyLut, transparent } from './lut'
+import { stencilOf } from './matte'
 import { croppedSize, layout, layoutOverlays, placeCaptions, shownEffects, shownTexts, sourceAt, trackState } from './model'
-import { smooth } from './smooth'
+import { between, smooth } from './smooth'
 import { lengthOf } from './speed'
 import { steady } from './steady'
 
@@ -91,6 +92,59 @@ function drawSoft(ctx, W, H, project, place, frames, time, extra, clip) {
   ctx.drawImage(veil.canvas, 0, 0)
 }
 
+/**
+ * Con recorte de precisión (matte.js). Sin `person`, solo lo recortado. Con `person`, el clip entero con su color y, encima, lo recortado con el otro:
+ * son los mismos píxeles en el mismo sitio, así que en el borde no puede quedar halo.
+ */
+const sheets = []
+function sheet(n, W, H) {
+  const c = (sheets[n] ??= new OffscreenCanvas(1, 1).getContext('2d'))
+  if (c.canvas.width !== W || c.canvas.height !== H) { c.canvas.width = W; c.canvas.height = H } else { c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H) }
+  return c
+}
+const PLAIN = { border: undefined, shade: undefined }
+const BARE = { ...PLAIN, ...Object.fromEntries(['color', 'filter', 'lut', 'grade', 'chroma', 'cutout', 'brush', 'smooth', 'mask', 'round'].map((k) => [k, undefined])) }
+function drawMatte(ctx, W, H, project, place, frames, time, extra, clip) {
+  const frame = frames.get(place.clip.id)
+  const { matte, person, ...base } = place.clip // eslint-disable-line no-unused-vars
+  const solid = { ...base, solid: true, fit: base.fit === 'blur' ? 'contain' : base.fit }
+  const paint = (target, values, from = frames) => drawPicture(target, W, H, project, { ...place, clip: { ...solid, ...values } }, from, time, extra)
+  const at = clip.hold ? 0 : sourceAt(place, time)
+  const mix = clip.hold || clip.reverse ? 0 : between(frame, clip, at, sourceAt(place, time + 1 / (project.fps ?? 30)) - at)
+  const stencil = (n, core) => { const c = sheet(n, W, H); paint(c, BARE, new Map([[place.clip.id, stencilOf(frame, mix, core)]])); return c.canvas }
+  const cut = sheet(0, W, H)
+  paint(cut, person ? { ...PLAIN, color: person.color, filter: person.filter, lut: person.lut, grade: person.grade } : PLAIN)
+  if (!person) {
+    // Sobre otro fondo, el borde del pelo traería el color del de antes: se tiñe con el de dentro.
+    const inside = sheet(2, W, H)
+    inside.drawImage(cut.canvas, 0, 0)
+    inside.globalCompositeOperation = 'destination-in'
+    inside.drawImage(stencil(1, true), 0, 0)
+    cut.filter = `blur(${(Math.max(W, H) * 0.004).toFixed(1)}px)`
+    for (let i = 0; i < 4; i++) cut.drawImage(inside.canvas, 0, 0)
+    cut.filter = 'none'
+    cut.drawImage(inside.canvas, 0, 0)
+  }
+  cut.globalCompositeOperation = 'destination-in'
+  cut.drawImage(stencil(1), 0, 0)
+  const alpha = (clip.opacity ?? 1) * motion(clip, time - place.start, lengthOf(place.clip)).alpha
+  ctx.save()
+  if (person && ctx.globalAlpha * alpha > 0.999) drawPicture(ctx, W, H, project, { ...place, clip: base }, frames, time, extra)
+  else if (person) {
+    // Medio transparente: primero se juntan los dos y luego se mezcla el resultado.
+    const both = sheet(2, W, H)
+    paint(both, { fit: base.fit })
+    both.drawImage(cut.canvas, 0, 0)
+    ctx.globalAlpha *= alpha
+    ctx.drawImage(both.canvas, 0, 0)
+    ctx.restore()
+    return
+  }
+  ctx.globalAlpha *= alpha
+  ctx.drawImage(cut.canvas, 0, 0)
+  ctx.restore()
+}
+
 /** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
 function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   let frame = frames.get(place.clip.id)
@@ -98,6 +152,7 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   if (place.clip.blend) { drawBlended(ctx, W, H, project, place, frames, time); return }
   const clip = resolve(place.clip, keyTime(place, time))
   if (clip.mask && clip.maskSoft > 0.002) { drawSoft(ctx, W, H, project, place, frames, time, extra, clip); return }
+  if (clip.matte && frame.matte) { drawMatte(ctx, W, H, project, place, frames, time, extra, clip); return }
   const pose = motion(clip, time - place.start, lengthOf(place.clip))
   const size = croppedSize(clip, frame)
   const box = boxOf(clip, size.width, size.height, W, H)
@@ -110,7 +165,7 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   const graded = applyLut(cropped(frame, clip), clip, w, h, look)
   ctx.save()
   if (extra !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(extra, extra); ctx.translate(-W / 2, -H / 2) }
-  ctx.globalAlpha *= (clip.opacity ?? 1) * pose.alpha
+  if (!clip.solid) ctx.globalAlpha *= (clip.opacity ?? 1) * pose.alpha // `solid`: la opacidad la pone quien lo ha pedido
   if (clip.fit === 'blur') drawBackdrop(ctx, W, H, clip, graded)
   ctx.translate(box.x + pose.dx * W, box.y + pose.dy * H)
   ctx.rotate((box.angle + pose.angle) * RAD)
@@ -520,7 +575,8 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     for (const text of behind) drawText(ctx, W, H, text, time - text.at)
     // Encima, otra vez el vídeo, pero solo las personas.
     const place = seen.at(-1)
-    drawPicture(ctx, W, H, project, { ...place, clip: { ...place.clip, cutout: true, fit: place.clip.fit === 'blur' ? 'contain' : place.clip.fit } }, frames, time)
+    const { person: look, ...clip } = place.clip
+    drawPicture(ctx, W, H, project, { ...place, clip: { ...clip, ...look, cutout: frames.get(clip.id)?.matte ? clip.cutout : true, fit: clip.fit === 'blur' ? 'contain' : clip.fit } }, frames, time)
   }
   for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, project, place, frames, time)
   for (const effect of shownEffects(project)) if (time >= effect.at && time < effect.at + effect.duration) drawLayer(ctx, W, H, effect, time - effect.at)

@@ -117,12 +117,12 @@ module.exports = ({ binary, folder, tell }) => {
         throw error
       } finally { clearTimeout(timer); jobs.delete(job) }
     },
-    /** Borra lo escuchado hace más de un mes. */
-    async tidy(store) {
+    /** Borra lo que nadie ha usado en ese tiempo. */
+    async tidy(store, days = 30) {
       for (const name of await fsp.readdir(store).catch(() => [])) {
         const file = path.join(store, name)
         const stat = await fsp.stat(file).catch(() => null)
-        if (stat && Date.now() - stat.mtimeMs > 30 * 864e5) await fsp.rm(file, { force: true }).catch(() => {})
+        if (stat && Date.now() - stat.mtimeMs > days * 864e5) await fsp.rm(file, { force: true }).catch(() => {})
       }
     },
     /** Para uno o, sin `id`, todos. */

@@ -163,6 +163,6 @@ export function ownNest(project, id) {
   const { item } = find(project, id) ?? {}
   if (!isNest(project, item)) return project
   const key = `nest-${newId()}`
-  const swap = (i) => (i.id === id ? { ...i, media: key } : i)
+  const swap = (i) => (i.id === id ? { ...i, media: key, matte: undefined, person: undefined } : i)
   return { ...project, media: { ...project.media, [key]: { ...project.media[item.media] } }, clips: project.clips.map(swap), overlays: project.overlays.map(swap) }
 }

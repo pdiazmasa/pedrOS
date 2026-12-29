@@ -137,7 +137,7 @@ function textureOf({ gl, textures }, id) {
 
 /** Deja listas las LUT que usa el proyecto. Devuelve si había alguna nueva. */
 export async function loadLuts(project) {
-  const ids = new Set([...project.clips, ...project.overlays, ...project.effects].map((c) => c.lut?.id).filter(Boolean))
+  const ids = new Set([...project.clips, ...project.overlays, ...project.effects].flatMap((c) => [c.lut?.id, c.person?.lut?.id]).filter(Boolean))
   let fresh = false
   for (const id of ids) {
     if (tables.has(id) || failed.has(id)) continue
@@ -158,7 +158,7 @@ export async function loadLuts(project) {
 export async function requireLuts(project) {
   await loadLuts(project)
   for (const { lut, ...clip } of [...project.clips, ...project.overlays, ...project.effects]) {
-    if (lut && !tables.has(lut.id)) throw failed.get(lut.id) ?? new Error('Falta una LUT.')
+    for (const one of [lut, clip.person?.lut]) if (one && !tables.has(one.id)) throw failed.get(one.id) ?? new Error('Falta una LUT.')
     if (transparent(clip) && !ready()) throw new Error('Este ordenador no puede quitar el fondo.')
   }
 }

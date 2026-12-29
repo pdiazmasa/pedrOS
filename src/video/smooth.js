@@ -65,18 +65,24 @@ function pairOf(id, frame) {
   return pair
 }
 
+/** Cuánto se ha avanzado, de 0 a 1, hacia el fotograma siguiente. 0 si no hay que inventar nada. */
+export function between({ at, next }, { smooth: mode }, time, step) {
+  if (!mode || !next || at === undefined) return 0
+  const gap = next.at - at
+  const f = (time - at) / gap
+  return gap <= 0 || gap > 0.5 || step > gap * 0.9 || f < 0.03 ? 0 : Math.min(1, f)
+}
 /**
  * La imagen que tocaría en `time` (segundo del original), entre `frame` y `frame.next`.
  * `step`: segundos del original que pasan de una imagen a otra del montaje. Si hay fotogramas de sobra, no se inventa ninguno.
  */
-export function smooth(frame, { id, smooth: mode }, time, step, width) {
+export function smooth(frame, clip, time, step, width) {
+  const { id, smooth: mode } = clip
   const { next } = frame
-  if (!mode || !next || frame.at === undefined) return frame
-  const gap = next.at - frame.at
-  const f = (time - frame.at) / gap
-  if (gap <= 0 || gap > 0.5 || step > gap * 0.9 || f < 0.03) return frame
+  const f = between(frame, clip, time, step)
+  if (!f) return frame
   if (f > 0.97) return { ...next, next: undefined }
-  const at = frame.at + f * gap
+  const at = frame.at + f * (next.at - frame.at)
   const scale = Math.min(1, width / frame.width)
   const [w, h] = [Math.max(2, Math.round(frame.width * scale)), Math.max(2, Math.round(frame.height * scale))]
   const flow = mode === 'flow'

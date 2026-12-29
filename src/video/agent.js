@@ -5,10 +5,10 @@ import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { importFiles, original } from './library'
-import { addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
+import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { textOf } from './papers'
-import { animationOf, placeAnimation } from './remote'
+import { animationOf, operate, placeAnimation } from './remote'
 import { replicate } from './replica'
 import { review } from './review'
 import { addFolder, foldersOf, putIn } from './shelf'
@@ -16,6 +16,8 @@ import { captionsOf, speak, VOICES } from './speak'
 import { createProject, renameProject } from './store'
 import { addLessons, guideFor, loadStyles, saveStyle, styleOfProject, STYLES } from './styles'
 import { styleOf, sync, wordsOf } from './tasks'
+import { covers, cutClip, maskAt, matteState, newMatte, tryMark } from './matte'
+import { frameOf, originalOf } from './frame'
 import { followMask, followZone } from './zone'
 
 const r2 = (n) => Math.round(n * 100) / 100
@@ -79,6 +81,38 @@ export const SOLO = {
     if (!place?.clip.mask) throw new Error(`«${id}» no tiene máscara`)
     const [next, lost] = await followMask(before, id, tiempo ?? place.start, (p) => say(`Siguiendo con la máscara · ${Math.round(p * 100)} %`))
     return { ...(lost !== null && { perdida_en: r2(lost), nota: 'Desde ahí no la sigue: pon claves a mano.' }), ...done(before, live.current.edit(() => next)) }
+  },
+  /** `puntos`: [[x, y, sí], …] sobre el fotograma del montaje en `tiempo`. Sin puntos ni recuadro, todas las personas. */
+  async recortar({ id, tiempo, puntos = [], recuadro, parte = false, corregir = false, color, fondo }, { live, say, signal, done }) {
+    const before = live.current.project
+    const place = placeOf(before, id)
+    const media = place && before.media[place.clip.media]
+    if (media?.kind !== 'video') throw new Error(`«${id}» no es un clip de vídeo`)
+    const time = Math.max(place.start, Math.min(tiempo ?? place.start + 0.02, place.end - 0.04))
+    const at = place.clip.hold ? place.clip.in : sourceAt(place, time)
+    const [a, b] = FORMATS[before.format]
+    const box = frameOf(before, id, time)
+    const inside = (x, y) => { if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) throw new Error('los puntos van de 0 a 1'); return originalOf(box, x, y, a / b).map((v) => Math.min(1, Math.max(0, v))) }
+    const points = puntos.map(([x, y, yes = 1]) => [...inside(x, y), yes ? 1 : 0])
+    const corners = recuadro && [inside(recuadro[0], recuadro[1]), inside(recuadro[2], recuadro[3])]
+    const frame = corners && [0, 1].map((i) => Math.min(corners[0][i], corners[1][i])).concat([0, 1].map((i) => Math.max(corners[0][i], corners[1][i])))
+    let marks = []
+    if (points.length || frame) {
+      say('Mirando el fotograma')
+      if (corregir && !(matteState(place.clip) === 'ready' && covers(place.clip))) throw new Error('no hay un recorte que corregir')
+      const { mask } = await tryMark(place.clip, media, at, { points, box: frame || null, prior: corregir ? await maskAt(place.clip, at) : null, whole: !parte })
+      marks = [...(corregir ? place.clip.matte.marks ?? [] : []).filter((m) => Math.abs(m.t - at) > 0.02), { t: at, mask }]
+    }
+    const clip = { ...place.clip, matte: newMatte(place.clip, media, marks) }
+    const { color: tone, filter, lut, grade } = clip
+    const person = color || fondo ? { ...(clip.person ?? JSON.parse(JSON.stringify({ color: tone, filter, lut, grade }))), ...color } : clip.person
+    const paint = (project) => (color || fondo ? operate(project, [{ op: 'cambiar', id, valores: { ...fondo, person } }], live.current.files) : project)
+    await paint(before) // si algún valor no vale, mejor saberlo antes de empezar
+    await cutClip(clip, media, say, signal)
+    const now = live.current.project
+    if (!find(now, id)) throw new Error('el usuario ha quitado ese clip')
+    const next = await paint(update(now, id, { matte: clip.matte, person }))
+    return { nota: 'Comprueba el borde con ver_fotogramas en dos o tres instantes. Si se cuela algo o falta, corrígelo ahí con corregir:true y un punto.', ...done(now, live.current.edit(() => next)) }
   },
   async leer_en_voz_alta({ texto, voz = 'alba', velocidad = 1, idioma = 'es', tiempo = 0, subtitulos = false }, { live, say, done }) {
     if (typeof texto !== 'string' || !texto.trim()) throw new Error('falta «texto»')

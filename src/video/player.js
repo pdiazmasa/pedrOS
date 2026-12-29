@@ -7,6 +7,7 @@ import { loadLuts } from './lut'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt } from './model'
 import { fontsOf, loadFonts } from './fonts'
 import { loadCutout } from './cutout'
+import { loadMattes, MatteReader, onMattes } from './matte'
 import { gather, innerOf, planOf } from './nest'
 import { drawFrame, paintInner, widthOf } from './render'
 import { meterOn } from './meter'
@@ -21,6 +22,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** `at`: segundo del original. `next`: el fotograma siguiente, si se sabe. */
 /** `clear`: tiene partes transparentes. */
+export const withMatte = (frame, matte) => { if (frame && matte) frame.matte = matte; return frame }
 export const drawable = (canvas, at, next, media, clear = false) => ({ at, next, media, width: canvas.width, height: canvas.height, image: clear || canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
 /** Fotogramas ya reducidos al tamaño en que se ven: en 4K cada uno ocuparía 33 MB. */
 function sinkOf(video, poolSize, project, clip, short) {
@@ -72,8 +74,14 @@ export async function framesAt(project, layers, time, rough = false, cache = new
         frame = { source, width: sink.wanted, both, canvas: read[0]?.canvas, at: read[0]?.timestamp, next: read[1] && drawable(read[1].canvas, read[1].timestamp) }
       }
       if (!frame.canvas) continue
+      if (place.clip.matte && frame.cut !== place.clip.matte.id) {
+        const reader = new MatteReader(place.clip, sink.wanted)
+        Object.assign(frame, { cut: reader.info ? place.clip.matte.id : null, matte: await reader.get(frame.at) })
+        if (frame.next) withMatte(frame.next, await reader.get(frame.next.at))
+        reader.close()
+      }
       cache.set(key, frame)
-      frames.set(place.clip.id, drawable(frame.canvas, frame.at, frame.next, place.clip.media, project.media[place.clip.media].alpha))
+      frames.set(place.clip.id, withMatte(drawable(frame.canvas, frame.at, frame.next, place.clip.media, project.media[place.clip.media].alpha), place.clip.matte && frame.matte))
     } catch (e) {
       console.error('Fotograma:', e)
     }
@@ -104,11 +112,13 @@ class Reader {
     if (!source?.video || this.closed) return
     if (clip.hold) {
       const frame = await sinkOf(source.video, 1, this.project, clip, this.short).getCanvas(clip.in)
+      if (frame && clip.matte) { this.mattes = new MatteReader(clip); frame.matte = await this.mattes.get(frame.timestamp) }
       if (frame) this.queue.push(frame)
       return
     }
     this.back = Boolean(clip.reverse)
     const sink = sinkOf(source.video, QUEUE + 3, this.project, clip, this.short)
+    if (clip.matte) this.mattes = new MatteReader(clip, sink.wanted, QUEUE + 4, this.back)
     let start = from
     while (start !== null) {
       const at = start
@@ -117,6 +127,7 @@ class Reader {
         if (this.closed) return
         // Si no da abasto, salta hasta donde va el sonido en vez de quedarse cada vez más atrás.
         if (!this.back && this.wanted - frame.timestamp > LATE) { start = Math.min(this.wanted + 0.2, clip.out - 0.02); this.skips = (this.skips ?? 0) + 1; break }
+        if (this.mattes) frame.matte = await this.mattes.get(frame.timestamp)
         this.queue.push(frame)
         if (this.queue.length >= QUEUE) await new Promise((resolve) => { this.wake = resolve })
       }
@@ -131,12 +142,12 @@ class Reader {
     while (this.queue.length && (!this.current || due())) this.current = this.queue.shift()
     if (this.queue.length < QUEUE) { this.wake?.(); this.wake = null }
     const [next] = this.queue
-    return this.current && drawable(this.current.canvas, this.current.timestamp, next && drawable(next.canvas, next.timestamp), this.media, this.project.media[this.media]?.alpha)
+    return this.current && withMatte(drawable(this.current.canvas, this.current.timestamp, next && withMatte(drawable(next.canvas, next.timestamp), next.matte), this.media, this.project.media[this.media]?.alpha), this.current.matte)
   }
 
   ready() { return this.queue.length > 0 || Boolean(this.current) }
 
-  close() { this.closed = true; this.wake?.() }
+  close() { this.closed = true; this.mattes?.close(); this.wake?.() }
 }
 
 /** Abre los clips que tocan o están a punto, y cierra los que ya han pasado. */
@@ -196,6 +207,7 @@ export class Player {
     this.readers = new Map()
     this.cache = new Map() // fotogramas del instante quieto
     this.short = viewSize()
+    this.forget = onMattes((made) => { if (made && this.project && !this.playing) this.seek(this.time) })
   }
 
   setProject(project) {
@@ -203,7 +215,7 @@ export class Player {
     this.places = layout(project)
     this.layers = [...this.places, ...layoutOverlays(project)]
     const everything = gather(project)
-    for (const load of [loadLuts, loadPaths, loadCutout]) load(everything).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
+    for (const load of [loadLuts, loadPaths, loadCutout, loadMattes]) load(everything).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
     const fonts = fontsOf(everything).join()
     if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(everything).then(() => { if (!this.playing) this.seek(this.time) }) }
     this.captions = placeCaptions(project)
@@ -336,5 +348,5 @@ export class Player {
     if (this.auto && this.short !== viewSize()) this.resize(viewSize())
   }
 
-  close() { this.closed = true; clearTimeout(this.settle); this.pause(); this.halt(); this.audio?.close() }
+  close() { this.closed = true; this.forget(); clearTimeout(this.settle); this.pause(); this.halt(); this.audio?.close() }
 }

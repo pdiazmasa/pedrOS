@@ -40,7 +40,7 @@ export async function placePairs(project, videos, bring, { time } = {}) {
     next = made
     const here = ['clips', 'overlays'].flatMap((l) => next[l].filter((i) => i.media === id && !i.hold))
     // El subproyecto dura lo mismo que el vídeo: los cortes que ya hubiera siguen valiendo.
-    if (here.length) for (const item of here) next = update(next, item.id, { media: nestId, reverse: undefined, stable: undefined, smooth: undefined, cutout: undefined, gain: undefined })
+    if (here.length) for (const item of here) next = update(next, item.id, { media: nestId, reverse: undefined, stable: undefined, smooth: undefined, cutout: undefined, matte: undefined, person: undefined, gain: undefined })
     else {
       const { id: key, ...media } = { id: nestId, ...next.media[nestId] }
       next = addMedia(next, [{ id: key, ...media, kind: 'video' }], { time, main: time !== undefined })

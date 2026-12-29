@@ -14,7 +14,7 @@ export { lengthOf, speedOf } from './speed'
  * media:  { [id]: { name, size, modified, kind: 'video' | 'audio' | 'image' | 'lut', duration, width, height, fps } }
  * clips:  [{ id, media, at, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
  *           speed? | curve? (speed.js), pitch?, hold?, angle?, opacity?, flip?: true, turn?: 90 | 180 | 270, color?, filter?, lut?: { id, amount },
- *           chroma?: { color, range, soft }, cutout?: true, brush?: [{ erase, size, points }] (cutout.js), stable?: 'low' | 'mid' | 'high' (steady.js),
+ *           chroma?: { color, range, soft }, cutout?: true, matte?, person? (matte.js), brush?: [{ erase, size, points }] (cutout.js), stable?: 'low' | 'mid' | 'high' (steady.js),
  *           smooth?: 'mix' | 'flow' (smooth.js), enter?, exit? (animate.js), keys? (keys.js), fadeIn?, fade?, gain?, denoise? }]
  *         `speed`: 2 = el doble de rápido. `hold`: imagen congelada en `in` durante esos segundos.  `color` y `filter`: ver look.js.
  *         `lut`: 'vlog', 'slog3' o el id de un archivo .cube. Una foto es un clip con `hold`.
@@ -260,7 +260,7 @@ export function rippleDelete(project, ids) {
 export function usedMedia(project, cameras = false) {
   const used = new Set()
   const look = (p) => {
-    for (const id of [...p.clips, ...p.audio, ...p.overlays, ...p.effects].flatMap((i) => [i.media, i.lut?.id])) {
+    for (const id of [...p.clips, ...p.audio, ...p.overlays, ...p.effects].flatMap((i) => [i.media, i.lut?.id, i.person?.lut?.id])) {
       if (!id || used.has(id)) continue
       used.add(id)
       const media = project.media[id]
@@ -276,7 +276,7 @@ export function dropMedia(whole, ids) {
   const nests = Object.entries(whole.media).filter(([, m]) => m.kind === 'nest').map(([id, m]) => { const { media, ...inner } = dropMedia({ ...m.project, media: {} }, ids); return [id, { ...m, project: inner }] }) // eslint-disable-line no-unused-vars
   const project = nests.length ? { ...whole, media: { ...whole.media, ...Object.fromEntries(nests) } } : whole
   const keep = (i) => !ids.includes(i.media)
-  const clean = (i) => (ids.includes(i.lut?.id) ? { ...i, lut: undefined } : i)
+  const clean = (i) => (ids.includes(i.lut?.id) || ids.includes(i.person?.lut?.id) ? { ...i, ...(ids.includes(i.lut?.id) && { lut: undefined }), ...(ids.includes(i.person?.lut?.id) && { person: { ...i.person, lut: undefined } }) } : i)
   return {
     ...project,
     clips: project.clips.filter(keep).map(clean), audio: project.audio.filter(keep), overlays: project.overlays.filter(keep).map(clean), effects: project.effects.map(clean),
@@ -538,7 +538,7 @@ export function pasteLook(project, source, ids) {
 export function swapMedia(project, id, { id: key, ...media }) {
   const { item } = find(project, id)
   const next = { ...project, media: { ...project.media, [key]: media } }
-  const values = { media: key, markers: undefined, brush: undefined }
+  const values = { media: key, markers: undefined, brush: undefined, matte: undefined, person: undefined }
   if (media.kind === 'video' && !item.hold) { const length = Math.min(item.out - item.in, media.duration); Object.assign(values, { in: 0, out: round(length), curve: undefined, gain: undefined }) }
   return update(next, id, values)
 }
@@ -590,6 +590,16 @@ export function toOverlay(project, id, at, track) {
     ...(image ? { duration: hold } : { in: from, out: hold ? round(from + hold) : out }),
   }
   return { ...project, clips: project.clips.filter((c) => c.id !== id), overlays: [...project.overlays, overlay] }
+}
+/** Lo recortado con precisión, en una capa aparte encima del clip entero. Devuelve [proyecto, id de la capa]. */
+export function splitMatte(project, id) {
+  const { list, item } = find(project, id)
+  if (!item.matte) return [project, null]
+  const top = list === 'clips' ? toOverlay(project, id, layout(project).find((p) => p.clip.id === id).start).overlays.find((o) => o.id === id) : item
+  const { person, fadeIn, fade, ...rest } = top // eslint-disable-line no-unused-vars
+  const layer = { ...rest, ...person, id: newId(), volume: 0, group: undefined, track: Math.max(-1, ...project.overlays.map((o) => o.track ?? 0)) + 1 }
+  const plain = update(project, id, { matte: undefined, person: undefined })
+  return [{ ...plain, overlays: [...plain.overlays, layer] }, layer.id]
 }
 export function toClip(project, id, time) {
   const item = project.overlays.find((o) => o.id === id)

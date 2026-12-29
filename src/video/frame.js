@@ -21,6 +21,23 @@ export function frameOf(project, id, time) {
   return { item, x: box.x / W, y: box.y / H, w: box.w / W, h: box.h / H, angle: box.angle }
 }
 
+/** De un punto del visor (0-1) al punto del vídeo que cae ahí, sin contar lo recortado por los lados. `box`: de `frameOf`. `ratio`: ancho partido por alto del visor. */
+export function insideOf(box, x, y, ratio) {
+  const { turn = 0, flip } = box.item
+  const spin = (a, b, degrees) => { const r = (degrees * Math.PI) / 180; return [a * Math.cos(r) - b * Math.sin(r), a * Math.sin(r) + b * Math.cos(r)] }
+  let [a, b] = spin((x - box.x) * ratio, y - box.y, -box.angle)
+  if (flip) a = -a
+  ;[a, b] = spin(a, b, -turn)
+  const [w, h] = turn % 180 ? [box.h, box.w * ratio] : [box.w * ratio, box.h]
+  return [a / w + 0.5, b / h + 0.5]
+}
+/** Lo mismo, pero en el original entero. */
+export function originalOf(box, x, y, ratio) {
+  const { l, t, r, b } = box.item.crop ?? { l: 0, t: 0, r: 0, b: 0 }
+  const [u, v] = insideOf(box, x, y, ratio)
+  return [l + u * (1 - l - r), t + v * (1 - t - b)]
+}
+
 /** Lo que hay bajo un punto del visor, de arriba abajo. */
 export function pickAt(project, time, x, y) {
   const [a, b] = FORMATS[project.format]

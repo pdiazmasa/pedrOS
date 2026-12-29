@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { frameOf } from './frame'
+import { frameOf, insideOf } from './frame'
 import { update } from './model'
 import { useTime } from './useTime'
 
@@ -12,17 +12,12 @@ export default function Brush({ project, id, clock, brush, edit, endGroup }) {
   const time = useTime(clock)
   const box = frameOf(project, id, time)
   if (!box) return null
-  const { turn = 0, flip } = box.item
 
   /** Del ratón al punto del vídeo original, de 0 a 1. */
   function pointAt(event) {
     const view = event.currentTarget.getBoundingClientRect()
-    const spin = (x, y, degrees) => { const r = (degrees * Math.PI) / 180; return [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)] }
-    let [x, y] = spin(event.clientX - view.left - box.x * view.width, event.clientY - view.top - box.y * view.height, -box.angle)
-    if (flip) x = -x
-    ;[x, y] = spin(x, y, -turn)
-    const [w, h] = turn % 180 ? [box.h * view.height, box.w * view.width] : [box.w * view.width, box.h * view.height]
-    return { point: [x / w + 0.5, y / h + 0.5].map((v) => Math.round(v * 1e4) / 1e4), width: w }
+    const width = box.item.turn % 180 ? box.h * view.height : box.w * view.width
+    return { point: insideOf(box, (event.clientX - view.left) / view.width, (event.clientY - view.top) / view.height, view.width / view.height).map((v) => Math.round(v * 1e4) / 1e4), width }
   }
   const save = () => { const { before, value, key } = stroke.current; edit((p) => update(p, id, { brush: [...before, { ...value, points: [...value.points] }] }), key) }
   function down(event) {

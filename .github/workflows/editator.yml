@@ -64,6 +64,27 @@ jobs:
           cp ../../ff/x/*/LICENSE.txt ffmpeg/
           ls -la ffmpeg
           ffmpeg/ffmpeg.exe -hide_banner -encoders | grep -i 264
+      - uses: actions/cache@v4
+        id: recorte
+        with:
+          path: desktop/recorte
+          key: recorte-${{ hashFiles('desktop/modelos/exportar.py') }}
+      - name: Modelo para recortar
+        if: steps.recorte.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+        run: |
+          # SAM 2.1 (Meta, Apache 2.0), pasado a un formato que corre en la gráfica sin instalar nada.
+          mkdir -p ../../sam && cd ../../sam
+          curl -fsSL -o code.tar.gz "$(curl -fsSL https://pypi.org/pypi/sam2/1.1.0/json | python -c "import json,sys;print(next(u['url'] for u in json.load(sys.stdin)['urls'] if u['filename'].endswith('.tar.gz')))")"
+          curl -fsSL -o small.pt https://github.com/ultralytics/assets/releases/download/v8.3.0/sam2.1_s.pt
+          echo "7e0ea252d43c10d853e3acfce0b5770ac683c30481bd6de311300e9d44f45b74 *code.tar.gz" > sums; echo "60f9e43f1307be192eef341437e02c40f32cd61cf36a97a203a0998a2952873a *small.pt" >> sums; sha256sum -c sums
+          tar xzf code.tar.gz
+          pip install -q torch==2.16.0 torchvision==0.29.2 onnx==1.24.0 onnxruntime==1.29.0 onnxscript==0.7.2 hydra-core iopath tqdm pillow
+          cd - && python modelos/exportar.py ../../sam/sam2-1.1.0 ../../sam/small.pt recorte
+          cp ../../sam/sam2-1.1.0/LICENSE recorte/LICENSE.txt
+          ls -la recorte
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-artifact@v4

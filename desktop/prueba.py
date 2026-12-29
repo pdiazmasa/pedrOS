@@ -91,6 +91,29 @@ with sync_playwright() as p:
     spoken = page.evaluate("f => editator.speak(f, 'Voz - Prueba', [{ text: 'Hoy hacemos magia en la calle.', gap: 0.4 }, { text: 'Coge una carta.', gap: 0 }], { voice: 6, speed: 1, language: 'es' })", folder)
     print('narrador', round(time.time() - began, 1), 's', spoken['marks'], spoken['file']['size'])
     assert os.path.exists(spoken['file']['path']) and spoken['file']['size'] > 100000 and spoken['marks'][1][1] > 1.5
+    # Recorte de precisión: un clic en un cuadro que se mueve, y el recorte tiene que ir con él.
+    moving = os.path.join(folder, 'mueve.mp4')
+    subprocess.run([engine, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=s=640x360:r=10:d=0.8:c0=0x204060:c1=0x80a0c0:speed=0.01', '-f', 'lavfi', '-i', 'color=0xd03020:s=120x120:r=10:d=0.8', '-filter_complex', "[0][1]overlay=x='100+200*t':y=110,format=yuv420p", '-c:v', 'h264_mf', '-b:v', '8M', moving], check=True)
+    start = time.time()
+    spot = page.evaluate('''async (f) => { const seen = new Set(); editator.onCutting((v) => seen.add(v.stage)); const r = await editator.markCut(f, { time: 0.3, points: [[(160 + 60) / 640, 170 / 360, 1]], width: 640, height: 360 });
+      const got = r.alpha; let [n, inside] = [0, 0]; for (let i = 0; i < got.length; i++) if (got[i] > 127) { n++; const [x, y] = [i % r.width, Math.floor(i / r.width)]; if (x >= 160 && x < 280 && y >= 110 && y < 230) inside++ }
+      return { size: [r.width, r.height], engine: r.engine, n, inside, mask: r.mask, seen: [...seen] } }''', moving)
+    print('marcar', round(time.time() - start, 1), 's', {k: v for k, v in spot.items() if k != 'mask'})
+    assert spot['inside'] > 0.95 * 14400 and spot['n'] < 1.06 * 14400
+    start = time.time()
+    done = page.evaluate("([f, m]) => editator.cut('0123456789abcdef', f, { from: 0, to: 1, fps: 10, marks: [{ t: 0.3, mask: m }], width: 640, height: 360 })", [moving, spot['mask']])
+    matte = page.evaluate("editator.matte('0123456789abcdef')")
+    print('recorte', round(time.time() - start, 1), 's', done, matte['times'])
+    gray = subprocess.run([engine, '-v', 'error', '-i', matte['path'], '-vf', 'scale=640:360,format=gray', '-f', 'rawvideo', '-'], capture_output=True, check=True).stdout
+    shares = []
+    for n, at in enumerate(matte['times']):
+        left = round(100 + 200 * at)
+        frame = gray[n * 230400:(n + 1) * 230400]
+        inside = sum(v > 127 for y in range(110, 230) for v in frame[y * 640 + left:y * 640 + left + 120])
+        shares.append(round(inside / (14400 + sum(v > 127 for v in frame) - inside), 3))
+    print('coincidencia por fotograma', shares)
+    assert len(shares) >= 8 and min(shares) > 0.93
+    page.evaluate('editator.stopCut()')
     print('chat', page.evaluate('editator.chatState()'), '| drive', page.evaluate('editator.driveFolder()'))
     # El botón «Instalar» del chat tiene que abrir de verdad el instalador de Claude Code.
     if not page.evaluate('editator.chatState()')['installed']:

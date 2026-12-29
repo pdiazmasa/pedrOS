@@ -38,6 +38,7 @@ const resource = (...names) => path.join(app.isPackaged ? process.resourcesPath 
 const send = (name, value) => window?.webContents.send(`editator:${name}`, value)
 const proxies = () => path.join(app.getPath('userData'), 'proxies')
 const heard = () => path.join(app.getPath('userData'), 'oidos')
+const mattes = () => path.join(app.getPath('userData'), 'recortes')
 let blocker = null // mientras se trabaja en algo largo
 const video = require('./video.cjs')({ binary: resource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'), get folder() { return proxies() }, tell: (value) => send('proxy', value) })
 const chat = require('./chat.cjs')({
@@ -61,7 +62,7 @@ function allow(target) {
 }
 async function check(target) {
   if (typeof target !== 'string' || !path.isAbsolute(target)) throw new Error('Ruta no válida.')
-  const inside = (file) => [...permissions(), proxies()].some((root) => {
+  const inside = (file) => [...permissions(), proxies(), mattes()].some((root) => {
     const relative = path.relative(root, file)
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
   })
@@ -240,6 +241,43 @@ function speak(parts, { voice, speed, language }, out) {
   })
 }
 
+/* ── Recortar personas y objetos (recortar.cjs) ── */
+const EDGE = { url: 'https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx', sha256: '88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828', size: 14975696 }
+let cutter = null // { child, waiting, count, timer }
+/** Pide algo al proceso que recorta. Se queda abierto un rato: marcar con varios clics contesta al momento. */
+function askCutter(what) {
+  if (!cutter) {
+    const child = fork(path.join(__dirname, 'recortar.cjs'), { windowsHide: true, serialization: 'advanced', stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    const own = { child, waiting: new Map(), count: 0, timer: null, log: '' }
+    cutter = own
+    try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch { /* sin permiso: se queda como está */ }
+    child.stderr.on('data', (chunk) => { own.log = (own.log + chunk).slice(-3000) })
+    child.on('message', (message) => {
+      if (message.stage) { send('cutting', message); return }
+      if (!message.id) { console.log('Recorte:', message.engine ?? message.note); if (message.engine) own.engine = message.engine; return }
+      const [resolve, reject] = own.waiting.get(message.id)
+      own.waiting.delete(message.id)
+      if (message.error) reject(new Error(message.error)); else resolve({ ...message.result, engine: own.engine })
+      if (!own.waiting.size) own.timer = setTimeout(() => child.kill(), 180000)
+    })
+    child.on('error', (error) => { own.log = error.message })
+    child.on('close', () => {
+      clearTimeout(own.timer)
+      if (cutter === own) cutter = null
+      if (own.waiting.size && !own.stopped) console.error('Recorte:', own.log)
+      for (const [, reject] of own.waiting.values()) reject(new Error(own.stopped ? 'Cancelado' : 'El recorte se ha cerrado solo. Puede que falte memoria: cierra otros programas e inténtalo otra vez.'))
+    })
+    child.send({ start: { models: resource('recorte'), edge: EDGE, store: path.join(app.getPath('userData'), 'modelos', 'recorte'), ffmpeg: resource('ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg') } })
+  }
+  const own = cutter
+  clearTimeout(own.timer)
+  return new Promise((resolve, reject) => { const id = ++own.count; own.waiting.set(id, [resolve, reject]); own.child.send({ id, ...what }) })
+}
+const unit = (v) => typeof v === 'number' && v >= 0 && v <= 1
+const isMask = (runs) => Array.isArray(runs) && runs.length < 20000 && runs.every((n) => Number.isInteger(n) && n >= 0) && runs.reduce((a, b) => a + b, 0) === 65536
+const isSize = ({ width, height }) => [width, height].every((v) => Number.isFinite(v) && v >= 16 && v <= 16384)
+const matteFile = (id, ext = 'mp4') => { if (!/^[0-9a-f]{12,40}$/.test(id)) throw new Error('Recorte no válido.'); return path.join(mattes(), `${id}.${ext}`) }
+
 /* ── Claude: el complemento (claude/server/index.js) habla con el editor por un canal local de Windows ── */
 const connectionFile = () => path.join(app.getPath('userData'), 'conexion.json')
 const questions = new Map() // peticiones que está atendiendo el editor
@@ -311,6 +349,31 @@ const actions = {
   },
   /** El sonido de un archivo, en 16 bits y a 8 kHz. */
   async listen(_, id, file) { return video.listen(id, await check(file), heard()) },
+  /** Qué se recortaría en un fotograma con esos clics: { mask, alpha, width, height }. */
+  async markCut(_, file, { time, points = [], box = null, prior = null, whole = true, ...size }) {
+    if (!(time >= 0) || !isSize(size) || points.length > 60 || !points.every((p) => unit(p[0]) && unit(p[1])) || (box && !(box.length === 4 && box.every(unit))) || (prior && !isMask(prior))) throw new Error('Marca no válida.')
+    return askCutter({ mark: { file: await check(file), time, points, box, prior, whole, width: size.width, height: size.height } })
+  },
+  /** Recorta el clip entero. Sin `marks`, a todas las personas. Deja un vídeo en grises y los instantes de sus fotogramas. */
+  async cut(_, id, file, { from, to, fps, marks = [], ...size }) {
+    if (!(from >= 0 && to > from && to - from < 3600 && fps > 0 && fps <= 480) || !isSize(size) || marks.length > 40 || !marks.every((m) => m.t >= 0 && isMask(m.mask))) throw new Error('Recorte no válido.')
+    const [out, times] = [matteFile(id), matteFile(id, 'json')]
+    await fsp.mkdir(mattes(), { recursive: true })
+    const plain = await check(file)
+    const option = await video.pick()
+    const work = (encoder) => askCutter({ cut: { file: plain, from, to, fps, marks, width: size.width, height: size.height, out, times, encoder } })
+    return work(option)
+  },
+  async stopCut() { if (cutter) { cutter.stopped = true; cutter.child.kill() } },
+  /** Un recorte ya hecho, o null si no está en este ordenador. */
+  async matte(_, id) {
+    const file = matteFile(id)
+    const stat = await fsp.stat(file).catch(() => null)
+    const info = stat && await fsp.readFile(matteFile(id, 'json'), 'utf8').then(JSON.parse, () => null)
+    if (!info) return null
+    for (const one of [file, matteFile(id, 'json')]) fsp.utimes(one, new Date(), new Date()).catch(() => {}) // se borran los que nadie usa en meses
+    return { ...info, path: file, size: stat.size }
+  },
   /** Que el ordenador no se duerma mientras se trabaja. */
   async awake(_, on) {
     if (on && blocker === null) blocker = powerSaveBlocker.start('prevent-app-suspension')
@@ -624,6 +687,7 @@ function update() {
 
 app.whenReady().then(() => {
   video.tidy(heard())
+  video.tidy(mattes(), 120)
   // Proxies a medias de un cierre inesperado.
   for (const name of fs.existsSync(proxies()) ? fs.readdirSync(proxies()) : []) if (name.endsWith('.tmp.mp4')) fs.rmSync(path.join(proxies(), name), { force: true })
   app.setAppUserModelId('es.pedros.editator')
@@ -638,6 +702,7 @@ app.on('before-quit', () => {
   listening?.child?.kill()
   video.stop()
   chat.stop()
+  cutter?.child.kill()
   fs.rmSync(connectionFile(), { force: true })
   for (const { temporary } of exportsOpen.values()) fs.rmSync(temporary, { force: true })
 })

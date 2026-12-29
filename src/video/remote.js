@@ -20,6 +20,7 @@ import { keyTime } from './keys'
 import { full, importFiles, notesOf, PEAKS, picture, preview, statusOf, waveform } from './library'
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
+import { loadMattes, matteState } from './matte'
 import {
   BLENDS, FORMATS, TIMED, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
 } from './model'
@@ -107,6 +108,8 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
 - {op:"seguir_mascara", id, tiempo}  La máscara de ese elemento sigue lo que tiene dentro en «tiempo».
+- {op:"recortar", id, tiempo?, puntos?:[[x, y, 1|0], …], recuadro?:[x1, y1, x2, y2], parte?:false, corregir?:false, color?:{color, filter, lut, grade}, fondo?:{color, filter, lut, grade}}  Recorte de precisión de una persona u objeto en todo el clip, con pelo y dedos. x e y, de 0 a 1 sobre el fotograma del montaje en «tiempo» (mira antes con ver_fotogramas): 1 = esto sí, 0 = esto no. Sin puntos ni recuadro: todas las personas; con varias, un recuadro alrededor de la que toque es lo más seguro. parte:true coge solo la parte que hay bajo el punto.
+  Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
 
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id, palabras?:true}  - {op:"estilo", archivo}
@@ -148,7 +151,7 @@ En vídeo vertical deja libre el 15 % de arriba y el 20 % de abajo, que las rede
 /** El montaje, resumido. `files`: archivos disponibles [{ id, kind, file }]. */
 export function describe(project, name, files) {
   const title = (item) => project.media[item.media]?.name
-  const rest = ({ id, media, ...values }) => ({ id, archivo: title({ media }), ...values })  
+  const rest = ({ id, media, matte, ...values }) => ({ id, archivo: title({ media }), ...values, ...(matte && { recorte: { ready: 'listo', missing: 'hay que repetirlo' }[matteState({ matte })] ?? 'sin abrir' }) })  
   const known = new Map(files.map((f) => [f.id, { id: f.id, nombre: f.file.name, tipo: f.kind, ...(isMade(f.file) && { exportado: true }) }]))
   for (const [id, m] of Object.entries(project.media)) if (m.kind !== 'nest') known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
   return {
@@ -194,7 +197,7 @@ async function sourceOf(project, file) {
   } else {
     if (!total) throw new Error('El montaje está vacío.')
     const everything = gather(project)
-    await Promise.all([loadFonts(everything), loadLuts(everything), loadCutout(everything)])
+    await Promise.all([loadFonts(everything), loadLuts(everything), loadCutout(everything), loadMattes(everything)])
     const size = frameSize(project.format, 720)
     const canvas = new OffscreenCanvas(size.width, size.height)
     const context = canvas.getContext('2d', { alpha: false })
@@ -324,6 +327,8 @@ PLACE.grade = shape({
 })
 Object.assign(PLACE, { mask: one(...MASKS.map((m) => m.id)), maskX: number(-1, 2), maskY: number(-1, 2), maskSize: number(0, 3), maskTall: number(0.02, 40), maskAngle: number(-360, 360), maskSoft: number(0, 1), maskRound: number(0, 0.5), maskInvert: bool })
 Object.assign(PLACE, { round: number(0, 0.5), shade: number(0, 1), border: shape({ color: hex, width: number(0.001, 0.1) }, ['color', 'width']) })
+PLACE.person = shape({ color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade })
+PLACE.matte = () => false // solo se puede quitar
 const side = number(0, 0.9)
 PLACE.crop = (v) => shape({ l: side, t: side, r: side, b: side }, ['l', 't', 'r', 'b'])(v) && v.l + v.r < 0.96 && v.t + v.b < 0.96
 const VIDEO = { stable: one(...LEVELS.map((l) => l.id)), smooth: one('mix', 'flow'), cutout: bool }
@@ -380,11 +385,13 @@ async function bring(project, id, files) {
 }
 /** Una LUT puede ser un archivo sin importar todavía. */
 async function withLut(project, values, files) {
-  const id = values?.lut?.id
-  if (!id || LOGS.some((l) => l.id === id) || project.media[id]) return project
-  const { id: key, ...media } = await bring(project, id, files)
-  if (media.kind !== 'lut') throw new Error('ese archivo no es una LUT')
-  return { ...project, media: { ...project.media, [key]: media } }
+  for (const id of [values?.lut?.id, values?.person?.lut?.id]) {
+    if (!id || LOGS.some((l) => l.id === id) || project.media[id]) continue
+    const { id: key, ...media } = await bring(project, id, files)
+    if (media.kind !== 'lut') throw new Error('ese archivo no es una LUT')
+    project = { ...project, media: { ...project.media, [key]: media } }
+  }
+  return project
 }
 
 const OPS = {

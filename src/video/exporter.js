@@ -4,11 +4,12 @@ import { full, picture } from './library'
 import { framesBackwards } from './backwards'
 import { requireCutout } from './cutout'
 import { requireLuts } from './lut'
+import { MatteReader, requireMattes } from './matte'
 import { AAC, ensureAac, pickEncoder } from './media'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
 import { requireEffects } from './effects'
 import { loadFonts } from './fonts'
-import { drawable } from './player'
+import { drawable, withMatte } from './player'
 import { scheduleSound } from './sound'
 import { gather, innerOf, planOf } from './nest'
 import { drawFrame, paintInner, widthOf } from './render'
@@ -49,6 +50,19 @@ async function* clearAt(video, times, media) {
   for await (const frame of new CanvasSink(video, { alpha: true, poolSize: 2 }).canvasesAtTimestamps(times)) yield frame && drawable(frame.canvas, frame.timestamp, undefined, media, true)
 }
 
+/** Los mismos fotogramas, cada uno con su recorte. */
+function cutAt(read, clip) {
+  const mattes = new MatteReader(clip, Infinity, clip.reverse ? 12 : 3, clip.reverse)
+  return {
+    async next() {
+      const found = await read.next()
+      if (found.value) { withMatte(found.value, await mattes.get(found.value.at)); if (found.value.next) withMatte(found.value.next, await mattes.get(found.value.next.at)) }
+      return found
+    },
+    return: () => { mattes.close(); return read.return() },
+  }
+}
+
 async function* reversedAt(video, times, clip, media, width) {
   times = [...times]
   const frames = framesBackwards(video, Math.round(Math.min(media.width, Math.max(16, width))), times[0], clip.in, media.fps)
@@ -82,7 +96,9 @@ async function stillFrames(project, layers, time, short, opened) {
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.push(source)
     const frame = await new CanvasSink(source.video, { alpha: Boolean(alpha) }).getCanvas(sourceAt(place, time))
-    if (frame) frames.set(id, drawable(frame.canvas, frame.timestamp, undefined, media, alpha))
+    const cut = place.clip.matte && new MatteReader(place.clip)
+    if (frame) frames.set(id, withMatte(drawable(frame.canvas, frame.timestamp, undefined, media, alpha), cut && await cut.get(frame.timestamp)))
+    cut?.close()
   }
   return frames
 }
@@ -95,7 +111,7 @@ export async function exportStill(project, time) {
   const opened = []
   const everything = gather(project)
   try {
-    await Promise.all([loadFonts(everything), requireLuts(everything), requireCutout(everything), loadPaths(everything, new AbortController().signal)])
+    await Promise.all([loadFonts(everything), requireLuts(everything), requireCutout(everything), requireMattes(everything), loadPaths(everything, new AbortController().signal)])
     const frames = await stillFrames(project, [...places, ...layoutOverlays(project)], time, short, opened)
     drawFrame(canvas.getContext('2d', { alpha: false }), width, height, project, time, frames, places)
     return await canvas.convertToBlob({ type: 'image/png' })
@@ -129,9 +145,10 @@ function follow({ project, layers }, { short, total, clock, sources }) {
     })()
     const { video: track } = opened.get(clip.media)
     const media = project.media[clip.media]
-    if (media.alpha) return clearAt(track, times, clip.media)
-    if (clip.reverse) return reversedAt(track, times, clip, media, widthOf(clip, media, width, height))
-    return (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media)
+    const read = media.alpha ? clearAt(track, times, clip.media)
+      : clip.reverse ? reversedAt(track, times, clip, media, widthOf(clip, media, width, height))
+        : (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media)
+    return clip.matte ? cutAt(read, clip) : read
   }
   return {
     async take(n) {
@@ -179,6 +196,7 @@ async function prepareLook(everything, signal) {
   await loadFonts(everything)
   await requireLuts(everything)
   await requireCutout(everything)
+  await requireMattes(everything)
   requireSmooth(everything)
   requireEffects(everything)
   await loadPaths(everything, signal)
