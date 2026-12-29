@@ -248,6 +248,23 @@ html:has(dialog[open]) {
 }
 
 /* Barra de los ajustes del editor: fina, con el tramo cambiado en color y una marca en el valor sin tocar. */
+/* Barras de desplazamiento finas y oscuras. */
+.studio *:not([role=tablist]) { scrollbar-width: thin; scrollbar-color: hsl(var(--foreground) / .22) transparent; }
+/* Fila entera como barra: el dibujo lo pone el componente y esto recoge el ratón. */
+.level { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.level::-webkit-slider-runnable-track { height: 100%; }
+.level::-webkit-slider-thumb { appearance: none; width: 1px; height: 100%; }
+.level::-moz-range-thumb { width: 1px; height: 100%; border: 0; }
+.swatch { appearance: none; width: 28px; height: 28px; flex-shrink: 0; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.swatch::-webkit-color-swatch { border: 2px solid hsl(var(--foreground) / .25); border-radius: 50%; }
+.swatch:hover::-webkit-color-swatch { border-color: hsl(var(--foreground) / .5); }
+.studio select:not([multiple]) {
+  appearance: none; padding-right: 1.5rem; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398989d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 9 5-5 5 5M7 15l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .45rem center; background-size: .75rem;
+}
+.studio select option, .studio select optgroup { background: hsl(var(--surface-elevated)); color: hsl(var(--foreground)); }
 .bar { --h: 3px; appearance: none; display: block; width: 100%; height: 18px; background: transparent; cursor: pointer; outline: none; }
 .bar::-webkit-slider-runnable-track {
   height: var(--h); border-radius: 9px;

@@ -8,8 +8,8 @@ import { useTime } from './useTime'
 
 const text = (v, digits) => String(Math.round(v * 10 ** digits) / 10 ** digits).replace('.', ',')
 
-/** Número: se arrastra a los lados para cambiarlo, o se pulsa para escribirlo. */
-export function Num({ label, value, min = -Infinity, max = Infinity, step = 1, digits = 0, suffix = '', onChange, onEnd }) {
+/** Número: se arrastra a los lados para cambiarlo, o se pulsa para escribirlo. `onSlide(x)`: dentro de una barra, arrastrarlo es arrastrar la barra. */
+export function Num({ label, value, min = -Infinity, max = Infinity, step = 1, digits = 0, suffix = '', onChange, onEnd, onSlide }) {
   const [draft, setDraft] = useState(null)
   const input = useRef(null)
   const drag = useRef(null)
@@ -31,6 +31,7 @@ export function Num({ label, value, min = -Infinity, max = Infinity, step = 1, d
     const far = event.clientX - d.x
     if (!d.moved && Math.abs(far) < 3) return
     d.moved = true
+    if (onSlide) { onSlide(event.clientX); return }
     // Con Mayús, fino; el recorrido entero, unos 300 px.
     const rate = Number.isFinite(max - min) ? Math.max(step / 4, (max - min) / 300) : step
     const next = d.value + far * rate * (event.shiftKey ? 0.1 : 1)
@@ -44,7 +45,7 @@ export function Num({ label, value, min = -Infinity, max = Infinity, step = 1, d
     else input.current.focus()
   }
   return (
-    <span onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} title="Arrastra a los lados o pulsa para escribir" className="flex h-6 min-w-0 cursor-ew-resize touch-none items-center rounded bg-surface-elevated px-1.5 text-xs tabular-nums ring-inset hover:ring-1 hover:ring-border focus-within:cursor-text focus-within:bg-background focus-within:ring-1 focus-within:ring-link">
+    <span onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} title="Arrastra a los lados o pulsa para escribir" className="flex h-6 min-w-0 cursor-ew-resize touch-none items-center rounded-md px-1.5 text-[13px] tabular-nums transition-colors hover:bg-foreground/[.1] focus-within:cursor-text focus-within:bg-background focus-within:ring-1 focus-within:ring-link">
       <input
         ref={input}
         aria-label={label}
@@ -59,16 +60,17 @@ export function Num({ label, value, min = -Infinity, max = Infinity, step = 1, d
         }}
         className="w-9 min-w-0 flex-1 cursor-[inherit] bg-transparent text-right outline-none"
       />
-      {suffix && <span className="pointer-events-none pl-0.5 text-muted-foreground">{suffix}</span>}
+      {suffix && <span className="pointer-events-none text-muted-foreground">{suffix.length > 0 && suffix !== '°' ? `\u202f${suffix}` : suffix}</span>}
     </span>
   )
 }
 
 /**
- * Barra a todo el ancho con su valor encima. `scale`: por cuánto se multiplica el valor para enseñarlo (100 para los porcentajes).
- * `rest`: valor sin tocar; se marca en la barra, el color sale de ahí, y el doble clic vuelve a él. `log`: para lo que va por veces (escala, velocidad).
+ * Una fila que es toda ella la barra: se arrastra por cualquier sitio. En azul, lo que has cambiado. `scale`: por cuánto se multiplica el valor para enseñarlo (100 para los porcentajes).
+ * `rest`: valor sin tocar; el relleno sale de ahí y el doble clic vuelve a él. `log`: para lo que va por veces (escala, velocidad).
  */
 export function Slider({ label, value, min = 0, max = 1, step = 0.01, scale = 100, digits = 0, suffix = '%', rest = min < 0 ? 0 : undefined, log = false, onChange, onEnd, children }) {
+  const bar = useRef(null)
   const toBar = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min))
   const fromBar = (p) => { const v = log ? min * (max / min) ** p : min + p * (max - min); return clamp(Math.round(v / step) * step, min, max) }
   const at = clamp(toBar(clamp(value, min, max)), 0, 1)
@@ -80,27 +82,32 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, scale = 10
     onChange(rest !== undefined && Math.abs(p - zero) < 0.018 ? rest : fromBar(p))
   }
   return (
-    <div className="group/slider py-1">
-      <div className="flex h-6 items-center gap-1.5">
-        <span onDoubleClick={reset} className={`min-w-0 truncate text-xs ${changed ? 'text-foreground' : 'text-foreground-secondary'}`}>{label}</span>
-        {changed && <button type="button" aria-label={`Quitar el cambio: ${label}`} title="Volver al valor inicial" onClick={reset} className="p-0.5 text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover/slider:opacity-100"><RotateCcw className="h-3 w-3" /></button>}
-        <span className="ml-auto w-[3.75rem] shrink-0"><Num label={`${label}, valor`} value={value * scale} min={min * scale} max={max * scale} step={step * scale} digits={digits} suffix={suffix} onChange={(v) => onChange(v / scale)} onEnd={onEnd} /></span>
-        {children}
+    <div className="group/slider flex items-center gap-1 py-[3px]">
+      <div ref={bar} className="relative h-8 min-w-0 flex-1 overflow-hidden rounded-lg bg-foreground/[.07] transition-colors hover:bg-foreground/[.1] has-[.level:focus-visible]:ring-2 has-[.level:focus-visible]:ring-link">
+        <span aria-hidden="true" className={`absolute inset-y-0 ${changed ? 'bg-link/35' : 'bg-foreground/[.1]'}`} style={{ left: `${Math.min(at, zero) * 100}%`, width: `${Math.abs(at - zero) * 100}%` }} />
+        {zero > 0.01 && zero < 0.99 && <span aria-hidden="true" className="absolute bottom-0 h-1.5 w-px bg-foreground/40" style={{ left: `${zero * 100}%` }} />}
+        <span aria-hidden="true" className={`absolute top-1/2 h-4 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-[height,background-color] group-hover/slider:h-5 ${changed ? 'bg-link' : 'bg-foreground/35 group-hover/slider:bg-foreground/70'}`} style={{ left: `clamp(4px, ${at * 100}%, 100% - 4px)` }} />
+        <input
+          type="range" aria-label={label} min="0" max="1" step="0.001" value={at} aria-valuetext={`${text(value * scale, digits)}${suffix}`}
+          onChange={(e) => slide(Number(e.target.value))} onPointerUp={onEnd} onDoubleClick={reset}
+          onKeyDown={(e) => { const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (way) { e.preventDefault(); onChange(clamp(value + way * step * (e.shiftKey ? 10 : 1), min, max)) } }}
+          onKeyUp={onEnd}
+          className="level"
+        />
+        <span className={`pointer-events-none absolute inset-y-0 left-3 flex max-w-[60%] items-center text-[13px] ${changed ? 'text-foreground' : 'text-foreground-secondary'}`}><span className="truncate">{label}</span></span>
+        <span className="absolute inset-y-0 right-1 flex items-center">
+          {changed && <button type="button" aria-label={`Quitar el cambio: ${label}`} title="Volver al valor inicial" onClick={reset} className="p-1 text-foreground-secondary opacity-0 hover:text-foreground focus:opacity-100 group-hover/slider:opacity-100"><RotateCcw className="h-3 w-3" /></button>}
+          <Num label={`${label}, valor`} value={value * scale} min={min * scale} max={max * scale} step={step * scale} digits={digits} suffix={suffix} onChange={(v) => onChange(v / scale)} onEnd={onEnd} onSlide={(x) => { const box = bar.current.getBoundingClientRect(); slide(clamp((x - box.left) / box.width, 0, 1)) }} />
+        </span>
       </div>
-      <input
-        type="range" aria-label={label} min="0" max="1" step="0.001" value={at} aria-valuetext={`${text(value * scale, digits)}${suffix}`}
-        onChange={(e) => slide(Number(e.target.value))} onPointerUp={onEnd} onDoubleClick={reset}
-        onKeyDown={(e) => { const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (way) { e.preventDefault(); onChange(clamp(value + way * step * (e.shiftKey ? 10 : 1), min, max)) } }}
-        onKeyUp={onEnd}
-        className="bar" style={{ '--from': zero > 0.99 ? 0 : Math.min(at, zero), '--to': zero > 0.99 ? at : Math.max(at, zero), '--zero': zero, '--mark': zero > 0.01 && zero < 0.99 ? 1 : 0 }}
-      />
+      {children}
     </div>
   )
 }
 
 export function Toggle({ label, checked, disabled, onChange, children }) {
   return (
-    <label className={`flex min-h-9 items-center justify-between gap-3 text-xs ${disabled ? 'opacity-50' : ''}`}>
+    <label className={`flex min-h-9 items-center justify-between gap-3 text-[13px] text-foreground-secondary ${disabled ? 'opacity-50' : ''}`}>
       <span>{label}{children}</span>
       <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="relative h-4 w-7 shrink-0 cursor-pointer appearance-none rounded-full bg-border transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-3 before:w-3 before:rounded-full before:bg-[#fff] before:transition-transform checked:bg-primary checked:before:translate-x-3" />
     </label>
@@ -113,15 +120,15 @@ export function Group({ title, children }) {
   const [open, setOpen] = useState(!closed.has(title))
   const flip = () => { if (open) closed.add(title); else closed.delete(title); setOpen(!open) }
   return (
-    <section className="border-t border-border/70 py-2 first-of-type:border-0 first-of-type:pt-0">
-      <h3><button type="button" aria-expanded={open} onClick={flip} className="flex h-7 w-full items-center gap-1 text-left text-[13px] font-semibold"><ChevronDown className={`-ml-1 h-3.5 w-3.5 text-muted-foreground transition-transform ${open ? '' : '-rotate-90'}`} />{title}</button></h3>
+    <section className="border-t border-border/70 pt-2 first-of-type:border-0 first-of-type:pt-0">
+      <h3><button type="button" aria-expanded={open} onClick={flip} className="group/title flex h-8 w-full items-center justify-between text-left text-[13px] font-semibold">{title}<ChevronDown className={`h-3.5 w-3.5 text-muted-foreground transition-transform group-hover/title:text-foreground ${open ? '' : '-rotate-90'}`} /></button></h3>
       {open && <div className="pt-1">{children}</div>}
     </section>
   )
 }
 
 export function Color({ label, value, onChange, onEnd }) {
-  return <input type="color" aria-label={label} title={label} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onEnd} className="h-7 w-8 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0.5" />
+  return <input type="color" aria-label={label} title={label} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onEnd} className="swatch" />
 }
 
 /** Rombo de fotograma clave de uno o varios ajustes, con flechas para ir de uno a otro. */
@@ -143,7 +150,7 @@ export function Key({ project, id, props, clock, edit, onSeek }) {
   }
   const arrow = 'text-muted-foreground hover:text-foreground'
   return (
-    <span className="flex w-9 shrink-0 items-center justify-end">
+    <span className={`flex shrink-0 items-center justify-end ${has ? 'w-9' : 'w-6'}`}>
       {has && <button type="button" aria-label="Clave anterior" onClick={() => jump(-1)} className={arrow}><ChevronLeft className="h-3 w-3" /></button>}
       <button type="button" aria-label="Fotograma clave" aria-pressed={on} title="Poner o quitar un fotograma clave aquí" onClick={() => edit((p) => toggleKey(p, id, props, clock.get()))} className={on ? 'text-link' : has ? 'text-foreground' : arrow}><Diamond className={`h-3.5 w-3.5 ${on ? 'fill-current' : ''}`} /></button>
       {has && <button type="button" aria-label="Clave siguiente" onClick={() => jump(1)} className={arrow}><ChevronRight className="h-3 w-3" /></button>}
@@ -155,4 +162,44 @@ export function Key({ project, id, props, clock, edit, onSeek }) {
 export function Prop({ context, prop, ...options }) {
   const [value, set] = useProp(context, prop)
   return <Slider value={value} onChange={set} onEnd={context.endGroup} {...options}><Key {...context} props={[prop]} /></Slider>
+}
+
+/** Casilla con una letra delante, para X e Y. */
+export const Cell = ({ name, children }) => <span className="flex h-8 min-w-0 flex-1 items-center justify-between rounded-lg bg-foreground/[.07] pl-3 pr-1 text-[13px] text-foreground-secondary transition-colors hover:bg-foreground/[.1]">{name}{children}</span>
+/** Fila con el nombre a la izquierda y un campo a la derecha. */
+export const Row = ({ label, children }) => <div className="flex items-center gap-2 py-[3px]"><span className="w-20 shrink-0 pl-3 text-[13px] text-foreground-secondary">{label}</span><span className="min-w-0 flex-1">{children}</span></div>
+
+/**
+ * Acciones de un toque, con su icono. `items`: [{ icon, label, short?, on?, run }]. `run` puede tardar y devolver un aviso:
+ * mientras, lo dice (`busy`); si falla, explica por qué.
+ */
+export function Actions({ items }) {
+  const [state, setState] = useState(null) // { label, text, working }
+  async function start({ label, busy, run }) {
+    if (!busy) { setState(null); run(); return }
+    setState({ label, text: busy, working: true })
+    try {
+      const said = await run()
+      setState(said ? { label, text: said } : null)
+    } catch (e) {
+      console.error(`${label}:`, e)
+      setState({ label, text: e.message })
+    }
+  }
+  return (
+    <>
+      <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-1.5">
+        {items.filter(Boolean).map((item) => {
+          const Shape = item.icon
+          const working = state?.working && state.label === item.label
+          return (
+            <button key={item.label} type="button" aria-label={item.label} title={item.label} aria-pressed={item.on} disabled={state?.working} onClick={() => start(item)} className={`flex h-14 min-w-0 flex-col items-center justify-center gap-1.5 rounded-lg px-1 text-[11px] leading-none transition-colors ${item.on ? 'bg-link/20 text-link' : 'text-foreground-secondary hover:bg-foreground/[.08] hover:text-foreground'} ${working ? 'animate-pulse text-link' : 'disabled:opacity-40'}`}>
+              <Shape className="h-[18px] w-[18px]" strokeWidth={1.5} /><span className="max-w-full truncate">{item.short ?? item.label}</span>
+            </button>
+          )
+        })}
+      </div>
+      {state && <p role="status" className="pt-1 text-center text-xs text-muted-foreground">{state.text}</p>}
+    </>
+  )
 }

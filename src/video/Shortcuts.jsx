@@ -1,7 +1,7 @@
 import { Sheet } from '../components/ui'
 
 const LIST = [
-  ['Reproducir', [['Espacio', 'Reproducir o pausar'], ['← →', 'Un fotograma'], ['↑ ↓', 'Corte anterior o siguiente'], ['Inicio / Fin', 'Ir al principio o al final'], ['F11', 'Pantalla completa']]],
+  ['Reproducir', [['Espacio', 'Reproducir o pausar'], ['← →', 'Un fotograma'], ['↑ ↓', 'Corte anterior o siguiente'], ['Inicio / Fin', 'Ir al principio o al final'], ['Ctrl+rueda', 'Zoom en el visor (con el ratón encima)'], ['Ctrl+0', 'Ajustar al visor'], ['F11', 'Pantalla completa']]],
   ['Cortar', [['S', 'Cortar en el cabezal'], ['B', 'Cuchilla'], ['A', 'Seleccionar'], ['Q', 'Quitar lo de la izquierda'], ['W', 'Quitar lo de la derecha'], ['Supr', 'Borrar'], ['Mayús+Supr', 'Borrar y cerrar el hueco']]],
   ['Editar', [['Ctrl+Z / Ctrl+Y', 'Deshacer y rehacer'], ['Ctrl+C / Ctrl+V', 'Copiar y pegar'], ['Ctrl+D', 'Duplicar'], ['Ctrl+A', 'Elegir todo'], ['Ctrl+G', 'Agrupar'], ['Ctrl+Mayús+G', 'Desagrupar'], ['Ctrl+Alt+C / V', 'Copiar y pegar el aspecto']]],
   ['Línea de tiempo', [['M', 'Marcador'], ['I / O', 'Principio y final de la franja'], ['Ctrl+rueda', 'Acercar y alejar'], ['Mayús+Z', 'Ver todo'], ['Botón derecho', 'Más acciones']]],

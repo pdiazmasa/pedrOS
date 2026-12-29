@@ -63,7 +63,7 @@ export default function SpeedPanel({ item, video, set, endGroup }) {
       ) : (
         <>
           <div className="grid grid-cols-6 gap-1">
-            {SPEEDS.map((v) => <button key={v} type="button" aria-pressed={speedOf(item) === v} onClick={() => set({ speed: v === 1 ? undefined : v })} className={`h-7 rounded text-xs tabular-nums ${speedOf(item) === v ? 'bg-primary font-semibold text-primary-foreground' : 'bg-surface-elevated hover:bg-border'}`}>{comma(v)}×</button>)}
+            {SPEEDS.map((v) => <button key={v} type="button" aria-pressed={speedOf(item) === v} onClick={() => set({ speed: v === 1 ? undefined : v })} className={`h-7 rounded-full text-xs tabular-nums ${speedOf(item) === v ? 'bg-primary font-semibold text-primary-foreground' : 'bg-foreground/[.07] hover:bg-foreground/[.15]'}`}>{comma(v)}×</button>)}
           </div>
           <Slider label="Velocidad" log rest={1} value={speedOf(item)} min={SLOWEST} max={FASTEST} step={0.05} scale={1} digits={2} suffix="×" onChange={(v) => set({ speed: v === 1 ? undefined : v }, 'speed')} onEnd={endGroup} />
         </>

@@ -20,9 +20,10 @@ import { exportStill } from './exporter'
 import { Player } from './player'
 import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
-import { Color, Toggle } from './controls'
+import { Color, Row, Toggle } from './controls'
 import Brush from './Brush'
 import Shortcuts from './Shortcuts'
+import Stage, { ZoomBar } from './Stage'
 import Together from './Together'
 import Handles from './Handles'
 import { renameProject, useProject } from './store'
@@ -621,16 +622,15 @@ export default function Editor() {
     },
     viewer: {
       title: 'Reproductor',
+      bar: <><span className="text-sm">Reproductor</span><ZoomBar /></>,
       body: (
         <div ref={viewer} className="flex min-h-0 flex-1 flex-col bg-surface">
-          <div className="flex h-[42vh] items-center justify-center overflow-hidden p-2 [container-type:size] lg:h-auto lg:min-h-0 lg:flex-1">
-            <div className="relative" style={{ aspectRatio: `${ratio[0]} / ${ratio[1]}`, width: `min(100cqw - 1rem, (100cqh - 1rem) * ${ratio[0] / ratio[1]})` }}>
+          <Stage ratio={ratio[0] / ratio[1]}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
               {found && !brush && !playing && ['clips', 'texts', 'overlays', 'captions'].includes(found.list) && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
-            </div>
-          </div>
+          </Stage>
           <div className="@container shrink-0 border-t border-border/60">
             <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
               <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap"><Elapsed clock={clock} fps={project.fps ?? 30} /><span className="text-xs tabular-nums text-muted-foreground @max-[26rem]:hidden">/ {timecode(duration, project.fps ?? 30)}</span></span>
@@ -668,7 +668,7 @@ export default function Editor() {
               <p className="col-span-2 text-xs text-muted-foreground">Copiar el aspecto de un elemento: Ctrl+Alt+C. Pegarlo en los elegidos: Ctrl+Alt+V.</p>
             </div>
           ) : (
-            <div className="space-y-2.5 text-xs">
+            <div className="text-[13px]">
               {[
                 ['Nombre', <input key="n" aria-label="Nombre del proyecto" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} className={FIELD} />],
                 ['Formato', <select key="f" aria-label="Relación de aspecto" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className={FIELD}>{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>],
@@ -679,7 +679,7 @@ export default function Editor() {
                 ...(canChat ? [['Gráfica', <select key="g" aria-label="Tarjeta gráfica" title="Al cambiarla se reinicia Editeitor" value={machine?.fast === false ? 'auto' : 'fast'} onChange={(e) => disk.setGpu(e.target.value)} className={FIELD}><option value="fast">La más potente</option><option value="auto">La que elija Windows</option></select>]] : []),
                 ['Proxies', <Toggle key="p" label={proxies.total ? `${proxies.done} de ${proxies.total} listos` : 'Al añadir vídeos en 4K'} checked={view.proxy} onChange={(proxy) => setView({ proxy })} />],
                 ['Duración', <span key="d" className="tabular-nums">{minutes(duration)}</span>],
-              ].map(([label, control]) => <div key={label} className="flex min-h-8 items-center gap-2"><span className="w-20 shrink-0 text-muted-foreground">{label}</span><span className="min-w-0 flex-1">{control}</span></div>)}
+              ].map(([label, control]) => <Row key={label} label={label}>{control}</Row>)}
             </div>
           )}
         </div>
@@ -717,7 +717,7 @@ export default function Editor() {
           <Icon icon={Magnet} label="Imán" title="Pegarse a cortes y marcadores" active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />
           <Icon icon={ZoomOut} label="Alejar" title="Alejar (Ctrl + rueda)" onClick={() => zoomTo(scale / 1.5)} />
-          <input type="range" aria-label="Zoom" min={Math.log(1.5)} max={Math.log(MAX_ZOOM)} step="0.01" value={Math.log(scale)} onChange={(e) => zoomTo(Math.exp(Number(e.target.value)))} className="w-24 shrink-0 accent-foreground max-lg:hidden" />
+          <input type="range" aria-label="Zoom" min={Math.log(1.5)} max={Math.log(MAX_ZOOM)} step="0.01" value={Math.log(scale)} onChange={(e) => zoomTo(Math.exp(Number(e.target.value)))} className="bar !w-24 shrink-0 max-lg:hidden" style={{ '--from': 0, '--to': (Math.log(scale) - Math.log(1.5)) / (Math.log(MAX_ZOOM) - Math.log(1.5)), '--zero': 0, '--mark': 0 }} />
           <Icon icon={ZoomIn} label="Acercar" title="Acercar (Ctrl + rueda)" onClick={() => zoomTo(scale * 1.5)} />
         </div>
       ),
