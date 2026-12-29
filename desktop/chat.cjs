@@ -23,8 +23,10 @@ function find() {
 /** Una ventana de PowerShell a la vista, para que se vea lo que pasa. */
 function terminal(command) {
   // El título va entre comillas: si no, `start` lo toma por el programa y abre la app de Claude. La orden va codificada para que cmd no la toque.
+  // Si el programa se abrió desde PowerShell 7, sus módulos no valen para este y `irm` no existiría.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'))
   const code = Buffer.from(command, 'utf16le').toString('base64')
-  spawn('cmd.exe', ['/d', '/s', '/c', `"start "Claude Code" powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -EncodedCommand ${code}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).unref()
+  spawn('cmd.exe', ['/d', '/s', '/c', `"start "Claude Code" powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -EncodedCommand ${code}"`], { env, windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).unref()
 }
 
 module.exports = ({ folder, server, tell }) => {
