@@ -112,6 +112,7 @@ export default function ChatPanel({ chat, ask = '', range, chosen, onClose, onSt
               m.role === 'user' ? <div key={i} className="ml-6 whitespace-pre-wrap rounded-lg bg-surface-elevated px-3 py-2">{m.text}</div>
                 : m.role === 'job' ? <div key={i} className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs ${m.failed ? 'bg-[#ff9f0a]/15 text-[#ffc56b]' : 'bg-[#30d158]/15 text-[#7ee2a8]'}`}>{m.failed ? <X className="h-3.5 w-3.5 shrink-0" /> : <Check className="h-3.5 w-3.5 shrink-0" />}{m.text}</div>
                 : m.role === 'tool' ? <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">{m.done ? m.failed ? <X className="h-3.5 w-3.5 shrink-0 text-red-400" /> : <Check className="h-3.5 w-3.5 shrink-0 text-[#7ee2a8]" /> : <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin" />}<span className="min-w-0 truncate">{m.agent ? '↳ ' : ''}{m.summary || TOOLS[m.name] || m.name}</span></div>
+                  : m.role === 'cost' ? <p key={i} className="text-xs text-muted-foreground">{m.text}</p>
                   : m.role === 'error' ? <div key={i} role="alert" className="rounded-md bg-red-500/15 px-3 py-2 text-red-300">{m.text}</div>
                     : <div key={i}><Text>{m.text}</Text></div>
             ))}

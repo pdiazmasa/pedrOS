@@ -493,19 +493,3 @@ export function drawDoodle(ctx, side, item, time) {
   else doodleOf(item).draw(p, t, last, String(item.text ?? '').slice(0, 40))
   ctx.restore()
 }
-
-/* ── Para no repetir: con qué estilo se hicieron los últimos vídeos ── */
-const PAST = 'editator-estilos-dibujos'
-const past = () => { try { return JSON.parse(localStorage.getItem(PAST)) ?? [] } catch { return [] } }
-export function noteLook(project, name, drawing) {
-  try { localStorage.setItem(PAST, JSON.stringify([...past().filter((p) => p.id !== project), { ...past().find((p) => p.id === project), id: project, name, ...drawing }].slice(-8))) } catch { /* sin espacio */ }
-}
-/** Cómo es el título con el que empieza un vídeo, en pocas palabras. */
-export function openingOf({ texts }) {
-  const first = texts.filter((t) => !t.shape && t.at < 6).sort((a, b) => b.size - a.size)[0]
-  if (!first) return undefined
-  const how = first.window ? 'letras con el vídeo dentro' : first.behind ? 'letras por detrás de algo' : first.angle ? 'letras giradas' : 'letras'
-  return [how, first.font, first.window ? null : first.color].filter(Boolean).join(' · ')
-}
-export const otherOpenings = (project) => past().filter((p) => p.id !== project && p.title).map((p) => `${p.name}: ${p.title}`)
-export const otherLooks = (project) => past().filter((p) => p.id !== project && p.look).map(({ name, look, main, ink }) => [name, look, main, ink].filter(Boolean).join(' · '))

@@ -471,7 +471,7 @@ export const croppedSize = ({ crop }, { width, height }) => (crop ? { width: wid
 function coverSize(project, { width, height }, turn, inside) {
   const [W, H] = FORMATS[project.format]
   const ratio = (H / W) * (turn % 180 ? height / width : width / height)
-  return inside ? Math.min(1, ratio) : Math.max(1, ratio)
+  return inside && inside !== 'cover' ? Math.min(1, ratio) : Math.max(1, ratio)
 }
 
 /** `main`: los vídeos y las fotos van a la pista de abajo en `time`; `over`: encima. Si no, los vídeos van al final (o delante del clip `index`) y las fotos, encima. */

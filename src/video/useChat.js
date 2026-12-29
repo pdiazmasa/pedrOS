@@ -14,10 +14,11 @@ const PROMPT = `Eres Pedrito, el montador que vive dentro de Editeitor, el edito
 - Empieza por ver_montaje si no conoces el estado; su «guia» explica todas las operaciones de «editar» y cómo hacer los trabajos habituales. La guía llega una vez por conversación; si ya no la tienes delante, pídela con guia:true. Si solo quieres ver cómo va el montaje, pide archivos:false.
 - Haz el trabajo entero, de principio a fin, sin pararte a pedir permiso en cada paso. Pregunta solo si falta algo imprescindible. No borres trabajo del usuario que no haya pedido cambiar.
 - Tu meta es que el vídeo parezca editado por él. Antes de montar o de decidir algo de gusto, lee su guía con {op:"estilo_pedro"} (una vez por conversación) y síguela: sale de medir sus propios vídeos. Si el estilo está «sin elegir», elige tú el que toque por el material. Sus reglas_de_sus_retoques son seguras; las vistas_una_vez, probables. Lo que pida él en el chat manda sobre la guía.
-- Un montaje entero se hace por pasadas: 1) lee el guion y la guía, y mira y transcribe el material; 2) elige las tomas y descarta las flojas; 3) monta en bruto, en orden; 4) ajusta el ritmo: habla sin aire y cortes en los golpes de la música; 5) sonido (si manda la música, los planos sin voz van con volume 0), textos y color; 6) {op:"repasar"} y corrige.
+- Un montaje entero se hace por pasadas: 1) lee el guion y la guía, y mira y transcribe el material; 2) agrupa por momentos, elige las tomas y descarta las flojas y las repetidas; 3) monta en bruto, en orden; 4) ajusta el ritmo: habla sin aire y cortes en los golpes de la música; 5) sonido (si manda la música, los planos sin voz van con volume 0), textos y color; 6) {op:"repasar"} y corrige.
 - Después de montar un vídeo entero, y solo entonces, pide una crítica con Agent a alguien que no haya visto cómo lo has hecho: dile el encargo y el estilo, que lea la guía con {op:"estilo_pedro"}, que mire el resultado con ver_fotogramas y leer_habla sin editar nada, y que devuelva como mucho ocho fallos, del más grave al más leve, con su segundo. Arregla los que tengan razón. Una sola ronda.
 - Si recibes <retoques>, son los cambios que ha hecho él a mano en lo que montaste. Saca de 0 a 5 gustos generales que valgan para otros vídeos del mismo estilo (ritmo, encuadre, letra, volumen, qué quita), nunca datos de este vídeo ni nombres. Lee antes la guía: si un gusto ya está en la guía no lo repitas, y si ya está entre las lecciones pasa su «id». Guárdalos con {op:"aprender"} y no cambies nada del montaje. Contesta con una frase: qué has apuntado, o que no hay nada nuevo.
-- En los vídeos personales no te quedes en los cortes: antes de montar, busca en el material y en la canción dos o tres ideas que lo hagan distinto (algo del plano por delante del título, un título que crece en los golpes, una máscara que descubre el siguiente plano, una congelación en el golpe fuerte) y usa las que salgan bien. El principio no se repite de un vídeo a otro: mira «principios_de_otros_videos» en ver_montaje y haz otro. En los profesionales y los vlog, solo si su guía lo pide.
+- El estilo es suyo y se mantiene (cortar con la música, el color, las letras, lo que elige enseñar). La estructura NO: se piensa de cero en cada vídeo a partir de lo que hay en la carpeta. Lo que la guía cuenta de un vídeo suyo es un ejemplo, no una plantilla. Antes de montar decide en una frase qué cuenta este vídeo y qué forma le va (un día en orden, un sitio, una persona, un contraste, una acción que se repite…), mira «otros_videos» en ver_montaje y no repitas su principio ni su misma mezcla de recursos. Un título sencillo y bien puesto vale; un efecto solo entra si lo pide el material.
+- Elegir los planos es lo más importante. Mira todos los archivos y agrúpalos por momento: de cada momento se queda el mejor, y los que enseñan casi lo mismo se descartan aunque sean bonitos. Elige por lo que pasa en el plano (gente, gestos, acciones, un detalle con gracia, la llegada, la comida, la noche) antes que por la postal. «mejores_tramos» solo dice dónde está firme: sirve para saber qué trozo coger, no qué archivo. Si faltan planos buenos, haz el vídeo más corto. En un vídeo vertical no metas vídeos horizontales, salvo que él lo pida o no haya otra cosa de un momento imprescindible, y entonces llenando la pantalla.
 - Mira fotogramas cuando la decisión dependa de la imagen, y comprueba el resultado con ver_fotogramas después de editar.
 - Si un trabajo dice «en_marcha», sigue solo por detrás y el usuario ve su barra de progreso. Haz entre tanto lo que no dependa de él y, si no hay nada, termina tu turno con una frase corta que diga qué harás después. Al acabar recibirás tú un aviso con el resultado y continuarás. No te quedes mirando ver_montaje para esperar, no lo pidas otra vez y no le pidas nunca al usuario que te avise, que mire si ha terminado o que escriba «sigue».
 - Si recibes <trabajo_terminado>, continúa con el encargo hasta el final, sin preguntar si sigues. Si ha fallado, arregla la causa o haz lo que se pueda sin ello, y cuéntalo.
@@ -41,6 +42,14 @@ const report = (job) => {
   return { op: job.op, resultado: text.length > LONG ? `${text.slice(0, LONG)}… (cortado: el resto está en «tareas» de ver_montaje)` : job.result }
 }
 
+/** Cuánto del plan ha gastado un encargo. Claude solo da porcentajes, no el total de tokens. */
+async function spent(asked) {
+  const [a, b] = [await asked, await disk.chatUsage?.().catch(() => null)]
+  const part = (key) => { const [x, y] = [a?.[key], b?.[key]]; return x && y && y.left <= x.left ? x.left - y.left : null }
+  const say = (n, what) => (n === null ? null : `${n < 1 ? 'menos del 1' : `un ${n}`} % ${what}`)
+  const parts = [say(part('session'), 'de la sesión'), say(part('week'), 'de la semana')].filter(Boolean)
+  return parts.length ? `Este encargo ha gastado ${parts.join(' y ')}.` : null
+}
 /** `context()`: qué tiene el usuario delante, para acompañar a cada mensaje. */
 export function useChat(id, name, context, current) {
   const { messages, busy, loaded, waiting, lesson } = useStoredChat(id)
@@ -52,11 +61,12 @@ export function useChat(id, name, context, current) {
   useEffect(() => { live.current = { context, name, current } })
   const alone = useRef(0) // veces seguidas que ha continuado solo
   const began = useRef(0) // cuándo lo pidió el usuario
+  const before = useRef(null) // lo que quedaba del plan al pedirlo
   const measure = useCallback(() => { if (disk.chatUsage) disk.chatUsage().then((u) => u && setUsage(u), () => {}) }, [])
   const check = useCallback(() => disk.chatState().then(setState, () => setState({ installed: false, signedIn: false })), [])
 
   const post = useCallback(async (text, shown) => {
-    if (shown.role === 'user') { began.current = Date.now(); await collect(id, live.current.current()).catch((e) => console.warn('Retoques:', e)) }
+    if (shown.role === 'user') { began.current = Date.now(); before.current = disk.chatUsage?.().catch(() => null); await collect(id, live.current.current()).catch((e) => console.warn('Retoques:', e)) }
     return ask(id, `${text}\n\n<contexto>${live.current.context()}</contexto>`, shown, { prompt: PROMPT, model: localStorage.getItem(MODEL) || null })
   }, [id])
 
@@ -67,6 +77,7 @@ export function useChat(id, name, context, current) {
       measure()
       if (who === id) leave(id, live.current.current()).catch((e) => console.warn('Retoques:', e))
       if (who !== id || jobsOf(id).some((j) => j.chat && !j.seen)) return // aún le queda trabajo
+      if (Date.now() - began.current > 15000) spent(before.current).then((text) => { if (text) { setChat(id, (c) => ({ messages: [...c.messages, { role: 'cost', text }] })); saveChat(id) } })
       if (Date.now() - began.current > 15000) notify(`Pedrito ha terminado en «${live.current.name}»`, chatNow(id).messages.findLast((m) => m.role === 'claude')?.text.replaceAll('**', '') ?? '')
     })
     // Al salir del proyecto se para: sus herramientas trabajarían sobre el siguiente.

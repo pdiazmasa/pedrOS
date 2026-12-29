@@ -8,6 +8,7 @@ import { transcribeFile } from './speech'
 const [W, H] = [160, 90]
 const PAIR = 0.1 // s entre los dos fotogramas con que se mide el movimiento
 const r2 = (n) => Math.round(n * 100) / 100
+const r4 = (n) => Math.round(n * 1e4) / 1e4 // con dos decimales, al minuto ya no cae en el golpe
 
 /** Luz de cada punto, y su suma por filas y por columnas. */
 function read(context) {
@@ -92,7 +93,7 @@ async function hearSong(id) {
   const { beats, bar, bpm, steady, turns, end } = await hearMusic(media)
   if (!steady || duration < 15) return { duration, music: false }
   const say = (up) => turns.filter((t) => t.up === up).map((t) => r2(t.at))
-  return { duration, music: { golpes_por_minuto: r2(bpm), dura: { 1: r2(60 / bpm), 2: r2(120 / bpm), 4: r2(240 / bpm) }, primer_compas: r2(beats[bar]), sube: say(true), baja: say(false), suena_hasta: end } }
+  return { duration, music: { golpes_por_minuto: r2(bpm), dura: { 1: r4(60 / bpm), 2: r4(120 / bpm), 4: r4(240 / bpm) }, primer_compas: r4(beats[bar]), sube: say(true), baja: say(false), suena_hasta: end } }
 }
 
 /** Junta palabras en frases: [[inicio, fin, texto], …]. */

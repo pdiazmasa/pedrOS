@@ -23,7 +23,7 @@ const RAD = Math.PI / 180
 export function boxOf(item, width, height, W, H) {
   const [w, h] = item.turn % 180 ? [height, width] : [width, height]
   if (item.size !== undefined) return { x: item.x * W, y: item.y * H, w: item.size * W, h: (item.size * W * h) / w, angle: item.angle ?? 0 }
-  const scale = (item.fit ? Math.min(W / w, H / h) : Math.max(W / w, H / h)) * (item.zoom ?? 1)
+  const scale = (item.fit && item.fit !== 'cover' ? Math.min(W / w, H / h) : Math.max(W / w, H / h)) * (item.zoom ?? 1)
   return { x: W * (0.5 + (item.x ?? 0)), y: H * (0.5 + (item.y ?? 0)), w: w * scale, h: h * scale, angle: item.angle ?? 0 }
 }
 /** Ancho del original que hace falta para dibujarlo sin perder detalle, contando sus fotogramas clave. */

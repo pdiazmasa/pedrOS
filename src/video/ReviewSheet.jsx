@@ -23,6 +23,7 @@ export default function ReviewSheet({ project, onSeek, onMute, onClose }) {
     r.cortes_en_el_golpe && [`Cortes en el golpe de la música: ${r.cortes_en_el_golpe}.`, (r.fuera_del_golpe ?? []).map((c) => c.en)],
     [r.huecos_negros.length ? `${count(r.huecos_negros.length, 'hueco negro', 'huecos negros')}.` : 'Sin huecos negros.', r.huecos_negros.map(([a]) => a)],
     [r.tomas_repetidas.length ? `${count(r.tomas_repetidas.length, 'trozo repetido', 'trozos repetidos')}.` : 'Sin trozos repetidos.', r.tomas_repetidas.map((t) => t.en[1])],
+    r.horizontales_con_negro && [`${count(r.horizontales_con_negro.length, 'plano horizontal', 'planos horizontales')} con negro arriba y abajo.`, r.horizontales_con_negro.map((c) => c.en)],
     r.sin_transcribir && [`Sin escuchar todavía: ${r.sin_transcribir.join(', ')}. En esos no se sabe si se habla.`],
   ].filter(Boolean)
   return (

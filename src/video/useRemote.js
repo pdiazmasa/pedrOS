@@ -5,7 +5,7 @@ import { SOLO } from './agent'
 import { chatNow, setChat } from './chats'
 import { disk } from './disk'
 import { finishStudy } from './catalog'
-import { noteLook, openingOf, otherLooks, otherOpenings } from './doodles'
+import { notePast, otherLooks, otherVideos } from './past'
 import { touch } from './learn'
 import { jobsFor, jobsOf, markSeen, startJob } from './jobs'
 import { canTranscribe, stopTranscribing } from './speech'
@@ -42,8 +42,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
     function done(before, after, { resumen, agente }) {
       if (chatNow(id).busy || jobsOf(id).some((j) => j.chat && !j.done)) touch(id)
       live.current = { ...live.current, project: after }
-      if (after.drawing !== before.drawing && after.drawing) noteLook(id, live.current.name, after.drawing)
-      if (after.texts !== before.texts) noteLook(id, live.current.name, { title: openingOf(after) })
+      notePast(id, live.current.name, after)
       const text = String(resumen ?? '').slice(0, 120)
       const name = String(agente ?? 'Pedrito').slice(0, 24)
       setSaid(agente ? `${name}: ${text}` : text)
@@ -87,7 +86,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
         const again = print && known && archivos !== true && busy && chatNow(id).filed === print
         if (busy) setChat(id, { ...(!known && { guided: session }), ...(print && { filed: print }) })
         if (busy) markSeen(id)
-        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(print && { archivos: again ? 'Los mismos que ya te di en esta conversación. Si no los ves, pide archivos:true.' : all }), dibujos: { estilo: live.current.project.drawing?.look ?? 'sin elegir', en_otros_videos: otherLooks(id) }, principios_de_otros_videos: otherOpenings(id), ...(tareas.length && { tareas }), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { equipo: await health(live.current.project), guia: guide() }) }
+        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(print && { archivos: again ? 'Los mismos que ya te di en esta conversación. Si no los ves, pide archivos:true.' : all }), dibujos: { estilo: live.current.project.drawing?.look ?? 'sin elegir', en_otros_videos: otherLooks(id) }, otros_videos: otherVideos(id), ...(tareas.length && { tareas }), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { equipo: await health(live.current.project), guia: guide() }) }
       },
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()

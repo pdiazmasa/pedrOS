@@ -1,7 +1,7 @@
 /** Repaso de un montaje con números: ritmo, golpes de la música, huecos, tomas repetidas, volúmenes y subtítulos. No gasta nada de Claude. */
 import { findBeats } from './beats'
 import { notesOf, preview } from './library'
-import { captionText, durationOf, layout, lengthOf } from './model'
+import { FORMATS, captionText, durationOf, layout, lengthOf } from './model'
 import { isNest } from './nest'
 import { sourceFrom } from './speed'
 import { wordsOf } from './tasks'
@@ -53,6 +53,11 @@ export async function review(project) {
     if (p.start - end > 0.04) gaps.push([r2(end), r2(p.start)])
     end = Math.max(end, p.end)
   }
+  const [w, h] = FORMATS[project.format] ?? [16, 9]
+  const lying = places.filter(({ clip }) => {
+    const m = project.media[clip.media]
+    return h > w && m?.width > m?.height && (clip.fit === 'contain' || clip.fit === 'blur') && (clip.zoom ?? 1) < 1.5 && !clip.turn && !clip.angle
+  })
   const twice = []
   const used = [...project.clips, ...project.overlays].filter((i) => i.out > i.in && !i.hold && !isNest(project, i))
   for (const [n, a] of used.entries()) for (const b of used.slice(n + 1)) if (a.media === b.media && Math.min(a.out, b.out) - Math.max(a.in, b.in) > 0.2 && Math.abs(a.at - b.at) > 0.1) twice.push({ archivo: project.media[a.media].name, en: [r2(a.at), r2(b.at)] })
@@ -66,6 +71,7 @@ export async function review(project) {
     ...(cuts.length && { cortes_en_el_golpe: `${Math.round((100 * (cuts.length - off.length)) / cuts.length)} %`, ...(off.length && { fuera_del_golpe: off.slice(0, 25) }) }),
     ...(unheard.size && { sin_transcribir: [...unheard].map((m) => project.media[m].name), aviso: 'Transcríbelos y repite: de esos clips no se sabe si se habla.' }),
     ...(noisy.length && { suenan_bajo_la_cancion: { cuantos: noisy.length, clips: noisy.map((p) => p.clip.id), nota: 'Llevan el ruido de la cámara debajo de la música. Si no se quiere oír, {op:"cambiar", ids:[…] o "clips", valores:{volume:0}}.' } }),
+    ...(lying.length && { horizontales_con_negro: lying.map((p) => ({ id: p.clip.id, en: r2(p.start) })), aviso_horizontales: 'Un plano horizontal suelto en un vídeo vertical, con negro arriba y abajo, no tiene sentido. Cámbialo por uno vertical o, si es imprescindible, valores:{fit:"cover"}, que llena la pantalla.' }),
     huecos_negros: gaps, tomas_repetidas: twice.slice(0, 20), musica: music,
     ...(project.captions.length && { subtitulos: { cuantos: project.captions.length, dura_mediana: middle(project.captions.map((c) => c.duration)), palabras_mediana: middle(project.captions.map((c) => c.words.length)), mas_largo: Math.max(...project.captions.map((c) => captionText(c).length)) } }),
     nota: 'Compara cada cifra con la guía de su estilo. Un hueco negro o una toma repetida pueden ser queridos; un corte sin habla fuera del golpe casi nunca.',

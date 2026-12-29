@@ -76,6 +76,9 @@ export async function shotAt(file) {
       }
     }
   } catch (e) { console.warn('Fecha:', file.name, e) }
+  // Los móviles lo ponen en el nombre (20250731_084826, IMG_20250731_084826): vale más que la fecha del archivo, que cambia al copiarlo.
+  const named = /(?:^|\D)(20\d\d)-?([01]\d)-?([0-3]\d)[ _T-]?([0-2]\d)[-.:]?([0-5]\d)[-.:]?([0-5]\d)/.exec(file.name)
+  if (named) { const [, y, m, d, h, min, s] = named.map(Number); return Date.UTC(y, m - 1, d, h, min, s) }
   return file.modified ?? file.lastModified ?? null
 }
 /** Orden de los nombres como los lee una persona: «Nueva grabación 9» va antes que «Nueva grabación 10». */
