@@ -43,6 +43,11 @@ async function* singlesAt(sink, times, media) {
   } finally { now?.close() }
 }
 
+/** Con partes transparentes: la lectura normal las perdería. */
+async function* clearAt(video, times, media) {
+  for await (const frame of new CanvasSink(video, { alpha: true, poolSize: 2 }).canvasesAtTimestamps(times)) yield frame && drawable(frame.canvas, frame.timestamp, undefined, media, true)
+}
+
 async function* reversedAt(video, times, clip, media, width) {
   times = [...times]
   const frames = framesBackwards(video, Math.round(Math.min(media.width, Math.max(16, width))), times[0], clip.in, media.fps)
@@ -71,8 +76,8 @@ export async function exportStill(project, time) {
       const source = await full(place.clip.media, 'video')
       if (!source) throw new Error(`Falta el archivo ${name}.`)
       opened.push(source)
-      const frame = await new CanvasSink(source.video).getCanvas(sourceAt(place, time))
-      if (frame) frames.set(place.clip.id, drawable(frame.canvas, frame.timestamp, undefined, place.clip.media))
+      const frame = await new CanvasSink(source.video, { alpha: Boolean(project.media[place.clip.media].alpha) }).getCanvas(sourceAt(place, time))
+      if (frame) frames.set(place.clip.id, drawable(frame.canvas, frame.timestamp, undefined, place.clip.media, project.media[place.clip.media].alpha))
     }
     drawFrame(canvas.getContext('2d', { alpha: false }), width, height, project, time, frames, places)
     return await canvas.convertToBlob({ type: 'image/png' })
@@ -155,7 +160,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
               for (let n = first; n / fps < place.end; n++) yield Math.min(sourceAt(place, n / fps), clip.out)
             })()
             const { video: track } = opened.get(clip.media)
-            readers.set(clip.id, clip.reverse ? reversedAt(track, times, clip, project.media[clip.media], widthOf(clip, project.media[clip.media], width, height)) : (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media))
+            readers.set(clip.id, project.media[clip.media].alpha ? clearAt(track, times, clip.media) : clip.reverse ? reversedAt(track, times, clip, project.media[clip.media], widthOf(clip, project.media[clip.media], width, height)) : (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media))
           }
           const { value } = await readers.get(clip.id).next()
           if (value) frames.set(clip.id, value)

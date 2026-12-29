@@ -200,7 +200,7 @@ export async function importFiles(picked) {
     } else {
       const video = await openVideo(file)
       if (!video.decodable && !canProxy) throw new Error(`Este navegador no puede leer ${file.name}.`)
-      items.push({ ...base, kind: 'video', duration: video.duration, width: video.width, height: video.height, fps: video.info.fps })
+      items.push({ ...base, kind: 'video', duration: video.duration, width: video.width, height: video.height, fps: video.info.fps, ...((await video.track.canBeTransparent()) && { alpha: true }) })
     }
     await keep(id, file, handle)
   }
@@ -260,13 +260,15 @@ const LANES = disk?.version >= 6 ? 2 : 1 // el programa hace dos proxies a la ve
 
 /** Deja listo cada archivo: si falta la copia y está el original, la crea por detrás. */
 export async function prepare(media) {
-  for (const [id, { kind }] of Object.entries(media)) {
+  for (const [id, { kind, alpha }] of Object.entries(media)) {
     const now = status.get(id)
     if (now?.ready === 'copy' || now?.progress !== undefined || (now?.ready && originals.has(id))) continue
     if (await readCopy(id)) { setStatus(id, { ready: 'copy' }); continue }
     const file = await original(id, kind)
     if (!file) { setStatus(id, { missing: true, locked: Boolean(await recall(`handle:${id}`)) }); continue }
-    if (kind !== 'video') {
+    if (alpha) {
+      setStatus(id, { ready: 'original' }) // un proxy perdería lo transparente
+    } else if (kind !== 'video') {
       setStatus(id, { ready: 'original' })
       if (!disk) saveCopy(id, file).then(() => setStatus(id, { ready: 'copy' })).catch((e) => console.warn('Archivo sin guardar:', e))
     } else if (canPick() && !(await heavy(file)) && (await fast(file))) {

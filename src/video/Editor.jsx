@@ -58,6 +58,7 @@ function Elapsed({ clock, fps }) {
   return <span className="text-[13px] font-semibold tabular-nums text-link">{useTime(clock, (t) => timecode(t, fps))}</span>
 }
 
+const MARK = 'Elementos copiados en Editeitor'
 /** Botones que dependen de si hay un clip en el cabezal. */
 function Under({ clock, places, children }) {
   return children(useTime(clock, (time) => places.some((p) => time > p.start && time < p.end)))
@@ -85,6 +86,7 @@ export default function Editor() {
   const [tab, setTab] = useState('video') // pestaña del panel izquierdo
   const [section, setSection] = useState('image') // ajustes del clip
   const copied = useRef(null)
+  const shared = useRef(false) // la copia también está anotada en el portapapeles
   const [folder, setFolder] = useState(null) // carpeta del proyecto (solo en el programa)
   const [files, setFiles] = useState([]) // lo que hay en esa carpeta
   const [others, setOthers] = useState([]) // importado de otros sitios
@@ -205,7 +207,12 @@ export default function Editor() {
     edit((p) => selected.reduce((next, key) => { if (!find(next, key)) return next; const [after, copy] = duplicate(next, key); copies.push(copy); return after }, p))
     if (copies.length) setSelected(copies)
   }, [edit, selected])
-  const copyItem = useCallback(() => { const items = chosen; if (items.length) copied.current = items }, [chosen])
+  const copyItem = useCallback(() => { if (!chosen.length) return
+    copied.current = chosen
+    shared.current = false
+    // Se deja una marca en el portapapeles: si luego copias otra cosa fuera, se pega esa.
+    navigator.clipboard?.writeText(MARK).then(() => { shared.current = true }, () => {})
+  }, [chosen])
   const pasteItem = useCallback(() => {
     if (!copied.current) return
     const copies = []
@@ -239,11 +246,14 @@ export default function Editor() {
     setSelected([])
   }, [edit, selected])
   const [help, setHelp] = useState(false)
+  const paster = useRef(null)
   useEffect(() => {
     const onKey = (event) => {
       if (exporting || event.target.closest?.('input:not([type=range]), textarea, dialog')) return
       const key = event.key.toLowerCase()
       const command = event.ctrlKey || event.metaKey
+      // Un texto marcado con el ratón se copia como en cualquier sitio, y lo que viene de fuera lo recoge `onPaste`.
+      if (command && !event.altKey && ((key === 'c' && String(getSelection()).trim()) || (key === 'v' && (!copied.current || shared.current)))) return
       const actions = command && event.altKey ? { c: copyLook, v: putLook } : command
         ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
         : { ' ': toggle, s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
@@ -251,8 +261,19 @@ export default function Editor() {
       event.preventDefault()
       actions[key]()
     }
+    /** Pegar algo copiado en otro programa: un texto se pone en el vídeo; una foto o un archivo se añade. */
+    const onPaste = (event) => {
+      if (exporting || event.target.closest?.('input, textarea, dialog')) return
+      const text = event.clipboardData.getData('text/plain').trim()
+      if (text === MARK) pasteItem()
+      else if (event.clipboardData.files.length) paster.current.files(event.clipboardData)
+      else if (text) paster.current.text(text.slice(0, 500))
+      else return
+      event.preventDefault()
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('paste', onPaste)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
   }, [markRange, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, side, step, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
@@ -286,7 +307,7 @@ export default function Editor() {
   const [common, setCommon] = useState([]) // archivos para todos los proyectos
   useEffect(() => { commonFiles().then(setCommon) }, [])
   const available = useMemo(() => [...new Map([...common.filter((f) => !f.file.missing), ...others, ...files].map((f) => [f.id, f])).values()], [common, files, others])
-  const { said, visit } = useRemote({ id, project, name, files: available, edit, maker })
+  const { said, visit } = useRemote({ id, project, name, files: available, folder, edit, maker })
 
   // Chat con Claude
   const [chatting, setChatting] = useState(false)
@@ -538,6 +559,7 @@ export default function Editor() {
 
   const used = useMemo(() => new Set(project ? Object.keys(usedMedia(project)) : []), [project])
   const saveName = () => { if (name.trim()) renameProject(id, name.trim()).catch(() => setError('No se ha podido guardar el nombre.')) }
+  useEffect(() => { paster.current = { files: (data) => dropFiles(data, {}), text: (text) => { const [next, key] = addText(project, clock.get(), { text }); edit(() => next); setSelected([key]) } } })
   const newText = (style) => { const [next, textId] = addText(project, clock.get(), TEXT_STYLES.find((t) => t.id === style)?.values); edit(() => next); setSelected([textId]) }
   const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, size: 0.25, color: '#ffffff' }); edit(() => next); setSelected([textId]) }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }

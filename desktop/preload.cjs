@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 const call = (name) => (...args) => ipcRenderer.invoke(`editator:${name}`, ...args)
 const names = ['pickFolder', 'pickFiles', 'list', 'stat', 'read', 'saveProject', 'findProject', 'startExport', 'writeExport', 'endExport', 'show', 'pending', 'transcribe', 'stopTranscribing', 'answer', 'connectClaude',
-  'makeProxy', 'stopProxy', 'dropProxy', 'machine', 'setGpu', 'chatState', 'chatInstall', 'chatSignIn', 'chatSend', 'chatStop', 'driveFolder', 'saveFile', 'exportProject', 'pickProject']
+  'makeProxy', 'stopProxy', 'dropProxy', 'machine', 'setGpu', 'chatState', 'chatUsage', 'chatInstall', 'chatSignIn', 'chatSend', 'chatStop', 'driveFolder', 'saveFile', 'exportProject', 'pickProject']
 
 const on = (name) => (listener) => {
   const handler = (_, value) => listener(value)
@@ -11,7 +11,7 @@ const on = (name) => (listener) => {
 }
 
 contextBridge.exposeInMainWorld('editator', {
-  version: 6,
+  version: 7,
   ...Object.fromEntries(names.map((name) => [name, call(name)])),
   // Solo los archivos que el usuario arrastra de verdad tienen ruta; uno creado por la página, no.
   dropped: (files) => ipcRenderer.invoke('editator:dropped', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),

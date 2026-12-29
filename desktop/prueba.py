@@ -86,6 +86,9 @@ with sync_playwright() as p:
             time.sleep(3)
         print('instalar Claude Code', page.evaluate('editator.chatState()'), round(time.time() - start), 's')
         assert page.evaluate('editator.chatState()')['installed']
+    start = time.time()
+    print('uso sin cuenta', page.evaluate('editator.chatUsage()'), round(time.time() - start, 1), 's')
+    assert time.time() - start < 20
     # El complemento también tiene que funcionar sin Node, ejecutado por el propio programa: así lo usa el chat.
     alone = subprocess.run([app, os.path.join(os.path.dirname(app), 'resources', 'claude', 'server', 'index.js')], input=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}) + '\n', capture_output=True, encoding='utf8', env={**os.environ, 'ELECTRON_RUN_AS_NODE': '1'}, timeout=60)
     print('complemento sin Node', len(json.loads(alone.stdout)['result']['tools']))

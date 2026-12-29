@@ -16,8 +16,7 @@ import { full, importFiles, notesOf, PEAKS, picture, preview, statusOf, waveform
 import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import {
-  addEffect, addMedia, addText, BLENDS, buildCaptions, captionText, addCaption, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, FORMATS, frameSize, freeze, layout, layoutOverlays, lengthOf, moveClip,
-  placeCaptions, placeOf, placeWords, splitAt, putTransition, remove, settle, split, styleCaptions, tidy, toClip, toggleMarker, toOverlay, TRANSITIONS, update, updateClips, usedMedia, writeCaption,
+  BLENDS, FORMATS, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, frameSize, freeze, importMedia, layout, layoutOverlays, lengthOf, moveClip, placeCaptions, placeOf, placeWords, putTransition, remove, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
 } from './model'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
@@ -82,6 +81,8 @@ Operaciones para «editar» (en orden):
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity o volume. Sin puntos, los quita.
+- {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Va sola, sin otras operaciones. Explicación completa: ver_montaje la da en «guia_animacion».
+- {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…).
 - {op:"borrar", id}  Deja el hueco.   - {op:"cerrar_huecos"}  Junta los clips.
@@ -105,7 +106,7 @@ export function describe(project, name, files) {
   const title = (item) => project.media[item.media]?.name
   const rest = ({ id, media, ...values }) => ({ id, archivo: title({ media }), ...values })  
   const known = new Map(files.map((f) => [f.id, { id: f.id, nombre: f.file.name, tipo: f.kind }]))
-  for (const [id, m] of Object.entries(project.media)) known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true })
+  for (const [id, m] of Object.entries(project.media)) known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
   return {
     proyecto: { nombre: name, formato: project.format, fps: project.fps ?? 30, duracion: r2(durationOf(project)) },
     clips: layout(project).map(({ clip, start, end }) => ({ inicio: r2(start), fin: r2(end), ...rest(clip) })),
@@ -119,6 +120,15 @@ export function describe(project, name, files) {
   }
 }
 export const guide = () => GUIDE
+export const ANIMATION_GUIDE = `«codigo» es JavaScript que define function dibujar(ctx, t): pinta en un lienzo 2D el fotograma del segundo t (de 0 a duracion). Tienes las constantes ancho, alto y duracion, y u con ayudas: u.clamp, u.lerp, u.ease.{in,out,inOut,back,elastic,bounce}, u.tramo(t, desde, hasta, curva) (avance 0-1), u.random(semilla) (devuelve un generador), y u.svg(texto) (promesa de una imagen). Si defines async function preparar(), se espera antes de empezar: ahí van u.svg y lo que cueste calcular.
+Reglas:
+- El fotograma depende solo de t: nada de Math.random, Date, setTimeout ni acumular estado entre llamadas. No hay red ni archivos.
+- Trabaja en proporción a ancho y alto. ctx llega limpio en cada fotograma. Usa Path2D con trazados SVG, ctx.save/restore, degradados, sombras y ctx.filter.
+- Calidad de estudio: piensa antes la escena (qué se ve, desde dónde, de dónde viene la luz, 3-5 colores) y dibuja formas reconocibles con curvas, volumen (luz, sombra, sombra de contacto), detalles y profundidad (fondo, medio y primer plano). Una mano tiene palma, muñeca y cinco dedos con sus falanges, uñas y pulgar en ángulo; hazla con una función que reciba la flexión de cada dedo.
+- Movimiento creíble: anticipación, arcos, desfase entre partes, entradas y salidas suaves, y algo vivo siempre (respiración, cámara lenta, partículas). Lo que se toca responde: si un dedo baja, su tecla se hunde a la vez.
+- Vídeo entero: fondo completo. Para ponerla encima de un vídeo: transparente:true y capa:true.
+- Después de crearla, mírala con ver_fotogramas y archivo:"idArchivo" con unos 9 tiempos. Corrige lo que no se reconozca o se vea pobre con «sustituye» y vuelve a mirar: al menos una pasada de mejora.
+Duración 0.5-60 s. letras: nombres de la lista «Letras»; dentro se usan con ctx.font = "700 80px Anton".`
 
 const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 
@@ -220,6 +230,17 @@ export async function health(project) {
 }
 
 /** Operaciones que miran archivos y no tocan el montaje. */
+export const isAnimation = (o) => o?.op === 'animacion' || o?.op === 'leer_animacion'
+/** Comprueba una petición de animación y devuelve lo que hace falta para dibujarla. */
+export function animationOf(project, o) {
+  if (typeof o.codigo !== 'string' || !o.codigo.includes('dibujar') || o.codigo.length > 120000) throw new Error('falta «codigo», con la función dibujar(ctx, t)')
+  if (!number(0.5, 60)(o.duracion)) throw new Error('«duracion» va de 0.5 a 60 segundos')
+  if (o.sustituye !== undefined && !project.media[o.sustituye]?.code) throw new Error('«sustituye» tiene que ser el id de archivo de una animación')
+  const size = frameSize(project.format, Math.min(1080, project.short ?? 1080))
+  const side = (v, own) => (number(64, 3840)(v) ? Math.round(v / 2) * 2 : own)
+  return { code: o.codigo, duration: o.duracion, fps: number(12, 60)(o.fps) ? o.fps : Math.min(30, project.fps ?? 30), width: side(o.ancho, size.width), height: side(o.alto, size.height), transparent: Boolean(o.transparente), fonts: Array.isArray(o.letras) ? o.letras.slice(0, 6).map(String) : [] }
+}
+
 export const isStudy = (o) => o?.op === 'analizar' || o?.op === 'transcribir'
 export async function startStudy(operations, files) {
   let count = 0
@@ -431,6 +452,22 @@ const OPS = {
 }
 
 /** Aplica las operaciones en orden. Si una falla, no cambia nada y dice cuál. */
+/** Pone en el montaje lo que se acaba de crear, o cambia la versión anterior por la nueva. */
+export async function placeAnimation(project, item, { tiempo, capa, transparente, sustituye }) {
+  const next = importMedia(project, [item])
+  if (sustituye) {
+    const swapped = ['clips', 'overlays'].flatMap((l) => next[l].filter((i) => i.media === sustituye)).reduce((p, i) => {
+      const whole = i.out - i.in > project.media[sustituye].duration - 0.05
+      const q = swapMedia(p, i.id, item)
+      return whole ? update(q, i.id, { out: item.duration }) : q
+    }, next)
+    const { [sustituye]: old, ...media } = swapped.media // eslint-disable-line no-unused-vars
+    return { ...swapped, media }
+  }
+  const over = Boolean(capa ?? transparente)
+  return settle(addMedia(next, [item], { time: when(tiempo, 0), over, main: !over }), project)
+}
+
 export async function operate(project, operations, files) {
   if (!Array.isArray(operations) || !operations.length) throw new Error('Faltan las operaciones.')
   let next = project

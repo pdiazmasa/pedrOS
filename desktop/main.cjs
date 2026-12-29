@@ -296,6 +296,7 @@ const actions = {
   },
   /* Chat */
   async chatState() { return chat.state() },
+  async chatUsage() { return chat.usage() },
   async chatInstall() { chat.install() },
   async chatSignIn() { chat.signIn() },
   async chatSend(_, message) { chat.send(message) },
@@ -500,13 +501,23 @@ function createWindow() {
     const answer = dialog.showMessageBoxSync(window, { type: 'warning', message: 'Se está exportando un vídeo.', buttons: ['Seguir exportando', 'Salir'], defaultId: 0, cancelId: 0 })
     if (answer === 1) event.preventDefault()
   })
+  // Botón derecho sobre un texto: cortar, copiar y pegar, como en cualquier programa.
+  webContents.on('context-menu', (_, { isEditable, selectionText, editFlags }) => {
+    if (!isEditable && !selectionText.trim()) return
+    Menu.buildFromTemplate([
+      ...(isEditable ? [{ role: 'cut', label: 'Cortar', enabled: editFlags.canCut }] : []),
+      { role: 'copy', label: 'Copiar', enabled: editFlags.canCopy },
+      ...(isEditable ? [{ role: 'paste', label: 'Pegar', enabled: editFlags.canPaste }] : []),
+      { type: 'separator' }, { role: 'selectAll', label: 'Seleccionar todo' },
+    ]).popup({ window })
+  })
   webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     if (input.key === 'F5') webContents.reload()
     if (input.key === 'F12') webContents.toggleDevTools()
     if (input.key === 'F11') window.setFullScreen(!window.isFullScreen())
   })
-  webContents.session.setPermissionRequestHandler((_, permission, done, details) => done(['screen-wake-lock', 'fullscreen', 'local-fonts'].includes(permission) || (permission === 'media' && new URL(details.requestingUrl).origin === ORIGIN && details.mediaTypes?.every((t) => t === 'audio')))) // el micrófono, para la voz en off; nunca la cámara
+  webContents.session.setPermissionRequestHandler((_, permission, done, details) => done(['screen-wake-lock', 'fullscreen', 'local-fonts', 'clipboard-sanitized-write'].includes(permission) || (permission === 'media' && new URL(details.requestingUrl).origin === ORIGIN && details.mediaTypes?.every((t) => t === 'audio')))) // el micrófono, para la voz en off; nunca la cámara
   window.loadURL(`${HOME}/video`)
 }
 

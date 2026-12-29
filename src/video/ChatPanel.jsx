@@ -47,6 +47,31 @@ function Setup({ state, onInstall, onSignIn, onCheck }) {
   )
 }
 
+/** Lo que queda del plan. Claude no da el número de tokens, solo qué parte del límite se ha gastado. */
+function Usage({ usage, onRefresh }) {
+  useEffect(() => {
+    onRefresh()
+    const timer = setInterval(onRefresh, 5 * 60000)
+    return () => clearInterval(timer)
+  }, [onRefresh])
+  const parts = [['session', 'Sesión', { hour: '2-digit', minute: '2-digit' }], ['week', 'Semana', { weekday: 'long', hour: '2-digit', minute: '2-digit' }]].filter(([key]) => usage?.[key])
+  if (!parts.length) return null
+  return (
+    <div className="flex gap-4 border-t border-border px-3 py-2">
+      {parts.map(([key, label, when]) => {
+        const { left, resets } = usage[key]
+        const low = left <= 10
+        return (
+          <div key={key} role="meter" aria-label={`Queda de tu plan, ${label.toLowerCase()}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} title={resets ? `Se renueva: ${new Date(resets).toLocaleString('es-ES', when)}` : undefined} className="min-w-0 flex-1 text-[11px]">
+            <p className="flex justify-between text-muted-foreground"><span>{label}</span><span className={`tabular-nums ${low ? 'text-[#ff9f0a]' : 'text-foreground-secondary'}`}>queda {left} %</span></p>
+            <span className="mt-1 block h-1 overflow-hidden rounded-full bg-foreground/[.12]"><span className={`block h-full rounded-full ${low ? 'bg-[#ff9f0a]' : 'bg-link'}`} style={{ width: `${left}%` }} /></span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /** Conversación con Claude al lado del montaje. `chat`: lo que devuelve useChat. */
 export default function ChatPanel({ chat, range, chosen, onClose }) {
   const [text, setText] = useState('')
@@ -70,7 +95,7 @@ export default function ChatPanel({ chat, range, chosen, onClose }) {
       </div>
       {!state ? <p className="p-3 text-sm text-muted-foreground">Buscando Claude…</p> : !ready ? <Setup state={state} onInstall={chat.install} onSignIn={chat.signIn} onCheck={chat.check} /> : (
         <>
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-[13px] leading-snug">
+          <div className="min-h-0 flex-1 select-text space-y-3 overflow-y-auto p-3 text-[13px] leading-snug">
             {!messages.length && (
               <div className="space-y-1.5">
                 <p className="pb-1 text-muted-foreground">Dime qué quieres y lo hago en el montaje. Lo ves al momento y se puede deshacer.</p>
@@ -93,6 +118,7 @@ export default function ChatPanel({ chat, range, chosen, onClose }) {
               {busy ? <Icon icon={Square} label="Parar" onClick={chat.stop} /> : <button type="button" aria-label="Enviar" disabled={!text.trim()} onClick={send} className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground disabled:opacity-35"><ArrowUp className="h-4 w-4" /></button>}
             </div>
           </div>
+          <Usage usage={chat.usage} onRefresh={chat.measure} />
         </>
       )}
     </section>

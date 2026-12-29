@@ -18,14 +18,15 @@ const LATE = 0.35 // s de retraso a partir de los que se salta
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** `at`: segundo del original. `next`: el fotograma siguiente, si se sabe. */
-export const drawable = (canvas, at, next, media) => ({ at, next, media, width: canvas.width, height: canvas.height, image: canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
+/** `clear`: tiene partes transparentes. */
+export const drawable = (canvas, at, next, media, clear = false) => ({ at, next, media, width: canvas.width, height: canvas.height, image: clear || canvas instanceof ImageBitmap, draw: (ctx, ...box) => ctx.drawImage(canvas, ...box) })
 /** Fotogramas ya reducidos al tamaño en que se ven: en 4K cada uno ocuparía 33 MB. */
 function sinkOf(video, poolSize, project, clip, short) {
   const { width: W, height: H } = frameSize(project.format, short)
-  const { width } = project.media[clip.media]
+  const { width, alpha = false } = project.media[clip.media]
   const shown = widthOf(clip, project.media[clip.media], W, H)
   const wanted = Math.max(16, Math.round(Math.min(width, shown)))
-  return Object.assign(new CanvasSink(video, { poolSize, width: wanted }), { wanted })
+  return Object.assign(new CanvasSink(video, { poolSize, width: wanted, alpha }), { wanted })
 }
 
 /** Fotogramas de un instante: { id del clip → imagen }. `layers`: clips y capas, colocados. `rough`: vale el fotograma clave más próximo, mucho más rápido. `cache`: fotogramas de la última vez, por si siguen valiendo. */
@@ -59,7 +60,7 @@ export async function framesAt(project, layers, time, rough = false, cache = new
       }
       if (!frame.canvas) continue
       cache.set(key, frame)
-      frames.set(place.clip.id, drawable(frame.canvas, frame.at, frame.next, place.clip.media))
+      frames.set(place.clip.id, drawable(frame.canvas, frame.at, frame.next, place.clip.media, project.media[place.clip.media].alpha))
     } catch (e) {
       console.error('Fotograma:', e)
     }
@@ -117,7 +118,7 @@ class Reader {
     while (this.queue.length && (!this.current || due())) this.current = this.queue.shift()
     if (this.queue.length < QUEUE) { this.wake?.(); this.wake = null }
     const [next] = this.queue
-    return this.current && drawable(this.current.canvas, this.current.timestamp, next && drawable(next.canvas, next.timestamp), this.media)
+    return this.current && drawable(this.current.canvas, this.current.timestamp, next && drawable(next.canvas, next.timestamp), this.media, this.project.media[this.media]?.alpha)
   }
 
   close() { this.closed = true; this.wake?.() }

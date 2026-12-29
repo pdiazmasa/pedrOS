@@ -23,6 +23,8 @@ export function loadFont(name) {
   }
   return loaded.get(name)
 }
+/** Los archivos de unas letras incluidas: [{ name, weight, bytes }]. */
+export const fontFiles = async (names) => (await Promise.all(names.filter((n) => included.has(n)).map((name) => Promise.all(Object.entries(included.get(name)).map(async ([weight, url]) => ({ name, weight, bytes: await (await fetch(url)).arrayBuffer() })))))).flat()
 export const fontsOf = (project) => [...new Set([BASE, project.captionStyle?.font, ...project.texts.map((t) => t.font)].filter(Boolean))]
 export const loadFonts = (project) => Promise.all((project ? fontsOf(project) : [BASE]).map(loadFont))
 

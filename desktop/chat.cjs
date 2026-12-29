@@ -46,6 +46,41 @@ module.exports = ({ folder, server, tell }) => {
         setTimeout(() => probe.kill(), 15000).unref()
       })
     },
+    /** Cuánto queda del plan, en tanto por ciento: { session, week }. Lo da Claude Code y no gasta nada. */
+    usage() {
+      const file = find()
+      if (!file) return null
+      fs.mkdirSync(folder, { recursive: true })
+      return new Promise((resolve) => {
+        const probe = spawn(file, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--setting-sources', '', '--strict-mcp-config', '--tools', ''], { cwd: folder, windowsHide: true })
+        const timer = setTimeout(() => probe.kill(), 25000)
+        const part = (limit) => (Number.isFinite(limit?.utilization) ? { left: Math.max(0, Math.min(100, Math.round(100 - limit.utilization))), resets: limit.resets_at ?? null } : null)
+        let rest = ''
+        let found = null
+        probe.stdout.setEncoding('utf8')
+        probe.stdout.on('data', (chunk) => {
+          rest += chunk
+          const lines = rest.split('\n')
+          rest = lines.pop()
+          for (const line of lines) {
+            try {
+              const { type, response } = JSON.parse(line)
+              if (type !== 'control_response' || response.request_id !== 'uso') continue
+              const limits = response.response?.rate_limits
+              found = limits ? { session: part(limits.five_hour), week: part(limits.seven_day) } : null
+              probe.stdin.end()
+              setTimeout(() => probe.kill(), 1500).unref()
+            } catch { /* otra línea */ }
+          }
+        })
+        probe.stdin.on('error', () => {})
+        probe.on('error', () => { clearTimeout(timer); resolve(null) })
+        probe.on('close', () => { clearTimeout(timer); resolve(found) })
+        const ask = (id, request) => probe.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: id, request })}\n`)
+        ask('inicio', { subtype: 'initialize' })
+        ask('uso', { subtype: 'get_usage', skip_behaviors: true })
+      })
+    },
     // El instalador oficial de Anthropic y su inicio de sesión: Editeitor no ve tu cuenta ni tu contraseña.
     install() { if (windows) terminal('irm https://claude.ai/install.ps1 | iex; Write-Host "Listo. Vuelve a Editeitor."') },
     signIn() { const file = find(); if (windows && file) terminal(`& '${file.replaceAll("'", "''")}' auth login`) },
