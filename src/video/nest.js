@@ -2,7 +2,7 @@
  * Subproyectos: un montaje dentro de otro. En `media` son { kind: 'nest', name, duration, width, height, fps, project },
  * y `project` es un proyecto normal pero sin `media`: todos comparten los archivos del de fuera.
  */
-import { clamp, compact, durationOf, emptyProject, find, FORMATS, frameSize, layout, layoutOverlays, lengthOf, LISTS, placeCaptions, removeAll, settle, slice } from './model'
+import { clamp, compact, durationOf, emptyProject, find, FORMATS, frameSize, layout, layoutOverlays, lengthOf, LISTS, placeCaptions, removeAll, settle, slice, sourceAt } from './model'
 
 const round = (n) => Math.round(n * 1000) / 1000
 const MIN = 0.2
@@ -53,6 +53,16 @@ export function putInner(project, id, next) {
   out = resized(out)
   for (const [key, m] of Object.entries(out.media)) if (key !== id && m.kind === 'nest' && [...m.project.clips, ...m.project.overlays].some((i) => i.media === id)) out = putInner(out, key, resized(innerOf(out, key)))
   return out
+}
+
+/** Lo que se ve en el segundo `t` del montaje `inner`: { id, kind, time } de un archivo, o null. Primero la pista base; si no hay, lo de más arriba. */
+export function shotAt(inner, media, t) {
+  const inTime = ({ start, end }) => t >= start - 0.001 && t < end
+  const place = layout(inner).findLast(inTime) ?? layoutOverlays(inner).toReversed().find(inTime)
+  const info = place && media[place.clip.media]
+  if (!info) return null
+  const time = info.kind === 'image' ? 0 : sourceAt(place, t)
+  return info.kind === 'nest' ? shotAt(info.project, media, time) : { id: place.clip.media, kind: info.kind, time }
 }
 
 const newId = () => crypto.randomUUID().slice(0, 8)

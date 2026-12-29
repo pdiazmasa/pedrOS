@@ -349,7 +349,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     return (
       <Block
         key={item.id} on={on} item={item} list={list} start={start} length={length} left={left} width={width} top={row.top} height={row.height} px={px} overlap={overlap}
-        info={project.media[item.media]} lost={missing.includes(item.media)} chosen={chosen} alone={chosen && selected.length === 1} cutting={tool === 'cut'} locked={state.locked} hidden={state.hidden}
+        info={project.media[item.media]} all={project.media[item.media]?.kind === 'nest' ? project.media : undefined} lost={missing.includes(item.media)} chosen={chosen} alone={chosen && selected.length === 1} cutting={tool === 'cut'} locked={state.locked} hidden={state.hidden}
         dx={lifted ? moving.dx : null} dy={lifted ? moving.dy : 0} seen0={Math.max(0, sight[0] - left)} seen1={Math.max(0, sight[1] - left)}
       />
     )

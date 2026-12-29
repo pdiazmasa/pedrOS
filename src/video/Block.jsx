@@ -5,7 +5,8 @@ import { keyTimes } from './keys'
 import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
 import { shapeOf } from './shapes'
 import { captionText, clamp, isSticker, lengthOf, markersOf, speedOf, toggleMarker } from './model'
-import { offsetOf } from './speed'
+import { shotAt } from './nest'
+import { offsetOf, sourceFrom } from './speed'
 import { minutes } from './useTime'
 
 const NAME = 15 // tira con el nombre
@@ -31,6 +32,35 @@ const Strip = memo(function Strip({ media, info, from, width, px, speed, height,
   return (
     <span className="absolute inset-x-0 flex overflow-hidden" style={{ top: NAME, height, paddingLeft: first * tile }} aria-hidden="true">
       {slots.map((slot, i) => { const url = near(slot); return url && <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} /> })}
+    </span>
+  )
+})
+
+/** Miniaturas de lo que se ve dentro de un subproyecto. `all`: los archivos del proyecto entero. */
+const NestStrip = memo(function NestStrip({ info, all, item, length, px, height, seen0, seen1 }) {
+  const [images, setImages] = useState({})
+  const width = length * px
+  const tile = Math.max(24, height * (info.width / info.height))
+  const count = Math.ceil(width / tile)
+  const first = clamp(Math.floor(seen0 / tile), 0, count)
+  const step = stepFor(length)
+  const shots = useMemo(() => Array.from({ length: clamp(Math.ceil(seen1 / tile), first, count) - first }, (_, n) => {
+    const at = Math.min(((first + n + 0.5) * tile) / px, length - 0.05) // la última puede asomar por el final
+    const shot = shotAt(info.project, all, item.hold ? item.in : sourceFrom(item, at))
+    if (!shot) return null
+    const time = shot.kind === 'image' ? 0 : clamp(Math.round(shot.time / step), 0, Math.max(0, Math.floor(((all[shot.id].duration ?? 0) - 0.1) / step))) * step
+    return { ...shot, time, key: `${shot.id}/${time}` }
+  }), [all, count, first, info, item, length, px, seen1, step, tile])
+  useEffect(() => {
+    let alive = true
+    for (const { id, kind, time, key } of new Map(shots.filter(Boolean).map((s) => [s.key, s])).values()) (kind === 'image' ? still(id) : thumbnail(id, time)).then((url) => alive && url && setImages((now) => (now[key] ? now : { ...now, [key]: url }))).catch(() => {})
+    return () => { alive = false }
+  }, [shots])
+  // Mientras llega la suya, otra del mismo vídeo.
+  const near = (shot) => images[shot.key] ?? images[Object.keys(images).find((key) => key.startsWith(`${shot.id}/`))]
+  return (
+    <span className="absolute inset-x-0 flex overflow-hidden" style={{ top: NAME, height, paddingLeft: first * tile }} aria-hidden="true">
+      {shots.map((shot, i) => { const url = shot && near(shot); return url ? <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} /> : <span key={i} className="shrink-0" style={{ width: tile }} /> })}
     </span>
   )
 })
@@ -96,12 +126,17 @@ function describe(item, list, info) {
   return [`Encima: ${info.name}`, info.kind === 'image' ? TINT.image : TINT.overlays]
 }
 
-function Film({ item, list, info, lost, length, height, px, overlap, seen0, seen1 }) {
+function Film({ item, list, info, all, lost, length, height, px, overlap, seen0, seen1 }) {
   const wave = list === 'clips' && !item.hold ? 16 : 0
   const film = height - NAME - wave
   const sound = { media: item.media, kind: info.kind, from: item.in, to: item.out, reverse: item.reverse, volume: item.volume * (item.gain ?? 1) }
   const extra = info.kind === 'image' ? list === 'clips' && 'Foto' : item.hold ? 'Congelado' : speedLabel(item)
-  if (info.kind === 'nest') return <><Inside project={info.project} item={item} px={(length * px) / Math.max(0.01, item.out - item.in)} height={height - NAME} /><Name text={info.name} extra={speedLabel(item)} />{overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}</>
+  if (info.kind === 'nest') {
+    // Arriba, lo que se ve; abajo, una raya por elemento. Si dentro no hay imagen, solo las rayas.
+    const seen = info.project.clips.length + info.project.overlays.length > 0
+    const bars = seen ? Math.round(height * 0.2) : height - NAME
+    return <>{seen && <NestStrip info={info} all={all} item={item} length={length} px={px} height={height - NAME - bars} seen0={seen0} seen1={seen1} />}<Inside project={info.project} item={item} px={(length * px) / Math.max(0.01, item.out - item.in)} top={height - bars} height={bars} /><Name text={info.name} extra={speedLabel(item)} />{overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}</>
+  }
   if (list === 'audio') return <><Wave key={`Wave-${lost}`} {...sound} top={NAME} height={film} /><Name text={info.name} extra={extra} /></>
   return (
     <>
@@ -115,11 +150,11 @@ function Film({ item, list, info, lost, length, height, px, overlap, seen0, seen
 }
 
 /** Lo que lleva dentro un subproyecto, en pequeño: una raya por elemento, cada tipo en su fila. */
-const Inside = memo(function Inside({ project, item, px, height }) {
+const Inside = memo(function Inside({ project, item, px, top, height }) {
   const rows = ['captions', 'texts', 'effects', 'overlays', 'clips', 'audio'].filter((l) => project[l].length)
-  const each = Math.min(9, (height - 6) / Math.max(1, rows.length))
+  const each = Math.min(9, (height - 3) / Math.max(1, rows.length))
   return (
-    <span aria-hidden="true" className="absolute inset-x-0 overflow-hidden" style={{ top: NAME + 2, height: height - 4 }}>
+    <span aria-hidden="true" className="absolute inset-x-0 overflow-hidden" style={{ top: top + 2, height: height - 2 }}>
       {rows.flatMap((list, row) => project[list].slice(0, 80).map((i) => <span key={i.id} className="absolute rounded-[2px] bg-[#fff]/45" style={{ left: (i.at - item.in) * px, width: Math.max(2, lengthOf(i) * px - 1), top: row * each, height: Math.max(1, each - 2) }} />))}
     </span>
   )
