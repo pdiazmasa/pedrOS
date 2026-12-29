@@ -1,0 +1,10 @@
+name: Prueba instalar
+on: { push: { branches: [prueba-instalar] } }
+jobs:
+  w:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: node prueba.cjs
