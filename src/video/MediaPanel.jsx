@@ -126,7 +126,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
       )}
       {tab === 'video' && together.length > 1 && (
         <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-xs text-muted-foreground">
-          {together.length <= 5 && <button type="button" disabled={busy} title="A la vez en pantalla, uno encima de otro (en columnas si el vídeo es horizontal), desde el cabezal" onClick={() => { onBands(together); setPicked([]) }} className={`flex-1 ${SECONDARY}`}>Poner en bandas</button>}
+          {(together.length <= 5 || together.length % 3 === 0) && <button type="button" disabled={busy} title={`${together.length > 5 ? 'De tres en tres' : 'A la vez en pantalla'}, uno encima de otro (en columnas si el vídeo es horizontal), desde el cabezal`} onClick={() => { onBands(together); setPicked([]) }} className={`flex-1 ${SECONDARY}`}>Poner en bandas</button>}
           <span title="Seguidos, en el orden en que los has elegido, cambiando con la canción del montaje">Al ritmo, cada</span>
           {[1, 2, 4, 8].map((n) => <button key={n} type="button" disabled={busy} aria-label={n === 1 ? 'Montar al ritmo, cada golpe' : `Montar al ritmo, cada ${n} golpes`} onClick={() => { onBeat(together, n); setPicked([]) }} className={`!px-2.5 ${SECONDARY}`}>{n}</button>)}
           <span>{'golpes'}</span>

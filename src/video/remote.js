@@ -25,9 +25,10 @@ import { loadLuts, LOGS } from './lut'
 import { loadMattes, matteState } from './matte'
 import {
   BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
+  clipsEnd,
 } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
-import { cleanTalk, dropParts, gainOf, placePairs, sortClips, sortFiles, toTheBeat } from './tasks'
+import { cleanTalk, dropParts, gainOf, placePairs, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
 import { drawFrame } from './render'
@@ -75,7 +76,7 @@ Trabajos habituales:
 - Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
-1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
+1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, y el ritmo de cada canción) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
 4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Los planos que no hablan, con volume 0: si no, se cuela el ruido de la cámara. Con voz: duck en la música y normaliza las voces.
@@ -87,7 +88,7 @@ Operaciones para «editar» (en orden):
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
   estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
-- {op:"bandas", archivos:[id o {archivo, desde}, …] (2-5), tiempo, duracion, entrada?:segundos entre una y otra, sonido?:false}  Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. En vídeo vertical es lo mejor para material horizontal: no lo recortes a vertical si se pierde lo que cuenta. Para uno solo, un clip con fit "contain".
+- {op:"bandas", archivos:[id o {archivo, desde}, …], tiempo, duracion, entrada?:segundos entre una y otra, en?:cuántas a la vez (2-5), sonido?:false}  Con más archivos que bandas van por tandas de «duracion» segundos: cada banda cambia cuando le toca. Con entrada de 1 golpe y duracion de 4, cambian en tres golpes y descansan uno. Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. En vídeo vertical es lo mejor para material horizontal: no lo recortes a vertical si se pierde lo que cuenta. Para uno solo, un clip con fit "contain".
 - {op:"cambiar", id, valores}  Con ids:[…] en vez de id, el mismo cambio a varios; ids:"clips", a todos los de la pista principal. Un valor null quita ese ajuste. Campos:
   · clips: at, in, out, hold (solo congelados y fotos: segundos), zoom 0.02-10, x e y (cuánto se aparta del centro, en partes del fotograma), fit "cover"|"contain"|"blur", transition {type, duration, dir?, amount? 0.3-2} (solo si va pegado al anterior)
   · capas: at, duration (imagen) o in/out (vídeo), x e y 0..1 (centro), size 0.02-16 (ancho respecto al fotograma), track (0 = la de abajo)
@@ -363,6 +364,7 @@ export async function startStudy(operations, files) {
   let count = 0
   for (const { op, archivos, idioma = 'es' } of operations) {
     const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video' || (op === 'analizar' && f.kind === 'audio')) : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
+    if (op === 'analizar') await Promise.all((archivos ? wanted : files.filter((f) => f.kind === 'video' || f.kind === 'image')).map((f) => whenOf(f).catch(() => null)))
     count += await study(wanted, op === 'analizar' ? ['look'] : ['listen'], idioma === 'en' ? 'en' : 'es')
   }
   return { en_cola: count, nota: count ? 'Trabaja por detrás; cada archivo se hace una sola vez.' : 'Ya estaba hecho: está en «archivos» de ver_montaje.' }
@@ -486,7 +488,9 @@ const OPS = {
     // «mover» y «posicion» cuentan clips; «tiempo», segundos.
     // Se coloca ya con lo que va a durar: así cabe en un hueco justo sin apartar a los demás.
     const cut = item.kind === 'video' && valores ? clean(FIELDS.clips, Object.fromEntries(Object.entries(valores).filter(([k]) => ['in', 'out', 'hold', 'speed'].includes(k))), REQUIRED.clips) : {}
-    let next = addMedia(project, [{ ...item, take: cut }], { time: when(tiempo, 0), index: posicion, main: item.kind === 'video' && !capa && tiempo !== undefined })
+    // Una foto en la pista principal, sin «tiempo» ni «posicion», va al final, como los vídeos.
+    const last = item.kind === 'image' && capa === false && tiempo === undefined && posicion === undefined
+    let next = addMedia(project, [{ ...item, take: cut }], { time: last ? clipsEnd(project) : when(tiempo, 0), index: posicion, main: item.kind === 'video' && !capa && tiempo !== undefined })
     next = settle(next, project)
     let added = ['clips', 'audio', 'overlays'].flatMap((l) => next[l]).find((i) => !before.has(i.id))
     if (item.kind === 'video' && capa) next = update(toOverlay(next, added.id), added.id, { at: when(tiempo, 0) })
@@ -499,22 +503,27 @@ const OPS = {
     return update(await withLut(next, valores, files), added.item.id, withMask(clean(FIELDS[added.list], valores, REQUIRED[added.list]), added.item, next))
   },
   /** Varios vídeos o fotos a la vez, en bandas que llenan la pantalla. */
-  async bandas(project, { archivos, tiempo, duracion, entrada = 0, sonido = false }, files) {
-    if (!Array.isArray(archivos) || archivos.length < 2 || archivos.length > 5) throw new Error('«archivos» son de 2 a 5: [id o { archivo, desde }, …]')
+  async bandas(project, { archivos, tiempo, duracion, entrada = 0, en, sonido = false }, files) {
+    if (!Array.isArray(archivos) || archivos.length < 2 || archivos.length > 60) throw new Error('«archivos» son de 2 a 60: [id o { archivo, desde }, …]')
+    const n = en ?? (archivos.length <= 5 ? archivos.length : 3)
+    if (!Number.isInteger(n) || n < 2 || n > 5) throw new Error('«en» es cuántas bandas a la vez, de 2 a 5')
+    if (archivos.length % n) throw new Error(`con ${n} bandas, los archivos tienen que ser múltiplo de ${n}: sobran ${archivos.length % n}`)
     if (!number(0.3, 120)(duracion)) throw new Error('falta «duracion», en segundos')
     if (!number(0, 60)(entrada)) throw new Error('«entrada» son los segundos entre una banda y la siguiente')
     const frame = frameSize(project.format, 1080)
     const upright = frame.height > frame.width
-    const n = archivos.length
     const [bw, bh] = upright ? [frame.width, frame.height / n] : [frame.width / n, frame.height]
     const start = when(tiempo)
     const fine = (v) => Math.round(v * 1000) / 1000
     let next = project
-    for (const [i, one] of archivos.entries()) {
+    for (const [k, one] of archivos.entries()) {
+      const [i, round] = [k % n, Math.floor(k / n)]
+      const from = start + round * duracion + i * entrada
       const { archivo, desde = 0 } = typeof one === 'string' ? { archivo: one } : one
       const { id, ...media } = await bring(next, archivo, files)
       if (media.kind !== 'video' && media.kind !== 'image') throw new Error(`«${media.name}» no es un vídeo ni una foto`)
-      const lasts = fine(duracion - i * entrada)
+      // Cada una se queda hasta que la cambia la de la tanda siguiente.
+      const lasts = fine(k + n < archivos.length ? duracion : duracion - i * entrada)
       if (lasts < 0.1) throw new Error('con esa «entrada» la última banda no llega a verse')
       if (media.kind === 'video' && desde + lasts > media.duration + 0.05) throw new Error(`«${media.name}» dura ${r2(media.duration)} s: no llega desde ${desde}`)
       const [shape, wanted] = [media.width / media.height, bw / bh]
@@ -523,7 +532,7 @@ const OPS = {
       const crop = shape > wanted ? { l: extra / 2, r: extra / 2, t: 0, b: 0 } : { l: 0, r: 0, t: extra * 0.4, b: extra * 0.6 }
       const place = { x: upright ? 0.5 : (i + 0.5) / n, y: upright ? (i + 0.5) / n : 0.5, size: bw / frame.width }
       const lapse = media.kind === 'image' ? { duration: lasts } : { in: desde, out: fine(desde + lasts), volume: sonido ? 1 : 0 }
-      next = { ...next, media: { ...next.media, [id]: media }, overlays: [...next.overlays, { id: newId(), media: id, at: fine(start + i * entrada), track: i, ...place, crop, ...lapse }] }
+      next = { ...next, media: { ...next.media, [id]: media }, overlays: [...next.overlays, { id: newId(), media: id, at: fine(from), track: i, ...place, crop, ...lapse }] }
     }
     return settle(next, project)
   },

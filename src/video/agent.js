@@ -5,6 +5,7 @@ import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { hitTimes } from './hits'
+import { ADJUST } from './look'
 import { importFiles, original } from './library'
 import { hushJoints, soundJoints } from './jointSound'
 import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
@@ -85,7 +86,9 @@ export const SOLO = {
     return { ...(lost !== null && { perdida_en: r2(lost), nota: 'Desde ahí no la sigue: pon claves a mano.' }), ...done(before, live.current.edit(() => next)) }
   },
   /** `puntos`: [[x, y, sí], …] sobre el fotograma del montaje en `tiempo`. Sin puntos ni recuadro, todas las personas. */
-  async recortar({ id, tiempo, puntos = [], recuadro, parte = false, corregir = false, color, fondo }, { live, say, signal, done }) {
+  async recortar({ id, tiempo, puntos = [], recuadro, parte = false, corregir = false, color: inner, fondo: outer }, { live, say, signal, done }) {
+    // {contrast: 0.1} a secas también vale: son valores de color.
+    const [color, fondo] = [inner, outer].map((v) => (v && typeof v === 'object' && Object.keys(v).length && Object.keys(v).every((k) => ADJUST.some((a) => a.id === k)) ? { color: v } : v))
     const before = live.current.project
     const place = placeOf(before, id)
     const media = place && before.media[place.clip.media]
