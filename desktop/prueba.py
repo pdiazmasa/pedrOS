@@ -98,7 +98,7 @@ with sync_playwright() as p:
     assert os.path.exists(spoken['file']['path']) and spoken['file']['size'] > 100000 and spoken['marks'][1][1] > 1.5
     # Recorte de precisión: un clic en un cuadro que se mueve, y el recorte tiene que ir con él.
     moving = os.path.join(folder, 'mueve.mp4')
-    subprocess.run([engine, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=s=640x360:r=10:d=0.8:c0=0x204060:c1=0x80a0c0:speed=0.01', '-f', 'lavfi', '-i', 'color=0xd03020:s=120x120:r=10:d=0.8', '-filter_complex', "[0][1]overlay=x='100+200*t':y=110,format=yuv420p", '-c:v', 'h264_mf', '-b:v', '8M', moving], check=True)
+    subprocess.run([engine, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'gradients=s=640x360:r=10:d=0.8:c0=0x204060:c1=0x80a0c0:speed=0.01:seed=14', '-f', 'lavfi', '-i', 'color=0xd03020:s=120x120:r=10:d=0.8', '-filter_complex', "[0][1]overlay=x='100+200*t':y=110,format=yuv420p", '-c:v', 'h264_mf', '-b:v', '8M', moving], check=True)
     start = time.time()
     spot = page.evaluate('''async (f) => { const seen = new Set(); editator.onCutting((v) => seen.add(v.stage)); const r = await editator.markCut(f, { time: 0.3, points: [[(160 + 60) / 640, 170 / 360, 1]], width: 640, height: 360 });
       const got = r.alpha; let [n, inside] = [0, 0]; for (let i = 0; i < got.length; i++) if (got[i] > 127) { n++; const [x, y] = [i % r.width, Math.floor(i / r.width)]; if (x >= 160 && x < 280 && y >= 110 && y < 230) inside++ }

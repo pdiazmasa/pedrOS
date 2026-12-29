@@ -380,7 +380,9 @@ async function mark({ file, time, points = [], box, prior, whole = true, width, 
       const [x, y] = points[0]
       const human = edge.last.data[Math.min(h - 1, (y * h) | 0) * w + Math.min(w - 1, (x * w) | 0)] > 0.5
       which = ious.data[1] >= ious.data[2] ? 1 : 2
-      if (whole && (human || ious.data[3] > ious.data[which])) which = 3
+      // «Entera» solo si el modelo la ve de verdad: el borde fino a veces toma por persona lo que no lo es.
+      const [all, part] = [ious.data[3], ious.data[which]]
+      if (whole && (all > part || (human && all > 0.5 && all > part - 0.35))) which = 3
     }
     logits = maskAt(masks, which)
   }
