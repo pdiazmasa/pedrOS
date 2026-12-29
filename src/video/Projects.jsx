@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, Copy, Film, FolderOpen, Plus, Search, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronLeft, Copy, Film, FolderOpen, Plus, Search, Trash2, Plug } from 'lucide-react'
 import { ErrorNote, LoadError, SAVE_ERROR, Sheet } from '../components/ui'
 import { formatDay, toISO } from '../lib/dates'
 import { useData } from '../lib/useData'
@@ -99,7 +99,7 @@ export default function Projects() {
           <span className="flex-1 text-sm font-semibold">Editator</span>
           <button type="button" onClick={() => ((disk?.version ?? 0) >= 5 ? openFile() : picker.current.click())} className={`flex items-center gap-1.5 ${SECONDARY}`}><FolderOpen className="h-3.5 w-3.5" />Abrir proyecto</button>
           <input ref={picker} type="file" accept=".editator" aria-label="Archivo de proyecto" onChange={(e) => { const [file] = e.target.files; e.target.value = ''; if (file) openFile(file) }} className="hidden" />
-          {canConnect() && <button type="button" onClick={() => { disk.connectClaude().then(() => setConnecting(true), () => setError('No se ha podido abrir el complemento.')) }} className={`flex items-center gap-1.5 ${SECONDARY}`}><Sparkles className="h-3.5 w-3.5" />Conectar con Claude</button>}
+          {canConnect() && <button type="button" onClick={() => { disk.connectClaude().then(() => setConnecting(true), () => setError('No se ha podido abrir el complemento.')) }} className={`flex items-center gap-1.5 ${SECONDARY}`}><Plug className="h-3.5 w-3.5" />Conectar la app de Claude</button>}
         </header>
         <LoadError failed={failed} onRetry={reload} />
         <ErrorNote>{error}</ErrorNote>
@@ -119,7 +119,8 @@ export default function Projects() {
         )}
       </div>
       {connecting && (
-        <Sheet title="Conectar con Claude" onClose={() => setConnecting(false)}>
+        <Sheet title="Conectar la app de Claude" onClose={() => setConnecting(false)}>
+          <p className="mb-3">Esto es para que la app de Claude pueda editar aquí. El chat de Editator no lo necesita: está dentro de cada proyecto, en el botón «Claude» de arriba a la derecha.</p>
           <p className="mb-3">En la ventana de Claude que se abre, pulsa «Instalar».</p>
           <p className="text-muted-foreground">Si no se abre: en la app de Claude ve a Ajustes → Desktop app → Extensions → Advanced settings → Install Extension, y elige «Editator para Claude» en Descargas.</p>
         </Sheet>
