@@ -1,4 +1,5 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
+import { drawShape } from './shapes'
 import { motion } from './animate'
 import { drawEffect, drawLayer } from './effects'
 import { stack } from './fonts'
@@ -173,6 +174,7 @@ let ruler = null
 /** Caja de un texto: { x, y, w, h, angle }. */
 export function textBox(item, W, H) {
   ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
+  if (item.shape) { const w = item.size * Math.min(W, H); return { x: item.x * W, y: item.y * H, w, h: w * (item.tall ?? 1), angle: item.angle ?? 0 } }
   const { w, h, size } = layText(ruler, W, H, item)
   return { x: item.x * W, y: item.y * H, w: w + size * 0.5, h: h + size * 0.2, angle: item.angle ?? 0 }
 }
@@ -186,6 +188,7 @@ export function drawText(ctx, W, H, source, time) {
   ctx.translate(item.x * W + pose.dx * W, item.y * H + pose.dy * H)
   ctx.rotate(((item.angle ?? 0) + pose.angle) * RAD)
   ctx.scale(pose.scale, pose.scale)
+  if (item.shape) { drawShape(ctx, Math.min(W, H), item, pose.letters); ctx.restore(); return }
   const { size, rows, height, w, h } = layText(ctx, W, H, item)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
@@ -475,7 +478,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     }
     ctx.globalAlpha = 1
   }
-  const texts = shownTexts(project).filter((t) => time >= t.at && time < t.at + t.duration && t.text.trim())
+  const texts = shownTexts(project).filter((t) => time >= t.at && time < t.at + t.duration && (t.shape || t.text.trim()))
   const person = seen.length > 0 && project.media[seen.at(-1).clip.media]?.kind !== 'nest'
   const behind = person ? texts.filter((t) => t.behind) : []
   if (behind.length) {

@@ -24,6 +24,7 @@ export { lengthOf, speedOf } from './speed'
  *         `x`/`y`: cuánto se aparta del centro, en partes del fotograma. `gain`: volumen para normalizar. `pitch`: el tono cambia con la velocidad.
  * audio:  [{ id, media, at, in, out, volume, fade, fadeIn?, speed?, duck?: true }]   `at`: segundo del montaje en que empieza.
  *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja cuando hay subtítulos (voz).
+ *         Con `shape` es una forma (shapes.js) en vez de letras.
  * texts:  [{ id, text, at, duration, x, y, size, color, gradient? (segundo color), bend? (curva, de -1 a 1), font?, bold?: false, italic?, stroke?: { color, width }, box?: { color, opacity },
  *           shadow?: { color, blur }, align?, spacing?, line?, angle?, opacity?, enter?, exit?, keys? }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
  * effects: [{ id, type, at, duration, amount?, speed?, color?, filter?, lut? }]   Efecto (effects.js), capa de ajuste (`type: 'adjust'`) o zona tapada (`type: 'zone'`, ver zone.js) sobre todo lo de abajo.
@@ -518,7 +519,7 @@ export function setGroup(project, ids, on) {
 const LOOK = {
   picture: ['color', 'filter', 'lut', 'grade', 'opacity', 'enter', 'exit', 'loop', 'flip', 'chroma', 'cutout', 'stable', 'smooth', 'round', 'border', 'shade'],
   sound: ['volume', 'gain', 'denoise', 'fadeIn', 'fade', 'studio', 'eq'],
-  texts: ['size', 'color', 'font', 'bold', 'italic', 'stroke', 'box', 'shadow', 'align', 'spacing', 'line', 'opacity', 'enter', 'exit', 'loop', 'behind'],
+  texts: ['size', 'color', 'font', 'bold', 'italic', 'stroke', 'box', 'shadow', 'align', 'spacing', 'line', 'opacity', 'enter', 'exit', 'loop', 'behind', 'hollow', 'round'],
 }
 const looks = (list) => (list === 'texts' ? LOOK.texts : list === 'audio' ? LOOK.sound : list === 'effects' ? ['color', 'filter', 'lut', 'grade', 'amount'] : [...LOOK.picture, ...LOOK.sound])
 /** Solo el aspecto de un elemento, para guardarlo. */
@@ -812,6 +813,6 @@ export function tidy(raw) {
     captions: project.captions.filter((i) => i?.words?.length).map((i) => ({ ...i, id: i.id ?? newId(), at: number(i.at, 0, 0), duration: number(i.duration, 2, MIN) })),
     captionStyle: { ...CAPTIONS, ...project.captionStyle },
     effects: (project.effects ?? []).filter((i) => i?.type).map((i) => ({ ...i, id: i.id ?? newId(), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), ...(i.amount !== undefined && { amount: number(i.amount, 1, 0, 1) }) })),
-    texts: project.texts.map((i) => ({ ...i, id: i.id ?? newId(), text: String(i.text ?? ''), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), x: number(i.x, 0.5, 0, 1), y: number(i.y, 0.5, 0, 1), size: number(i.size, 0.09, 0.02, 1.5) })),
+    texts: project.texts.map((i) => ({ ...i, id: i.id ?? newId(), text: String(i.text ?? ''), at: number(i.at, 0, 0), duration: number(i.duration, 3, MIN), x: number(i.x, 0.5, 0, 1), y: number(i.y, 0.5, 0, 1), size: number(i.size, 0.09, 0.02, i.shape ? 4 : 1.5) })),
   })
 }

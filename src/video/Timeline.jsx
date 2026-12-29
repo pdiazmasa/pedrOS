@@ -181,11 +181,14 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     else onDropMedia(id, place)
   }
 
+  /** Lleva el cabezal a donde está el ratón. Con el imán, se pega a cortes, elementos y marcadores; con Alt no. */
+  const scrub = (event) => onSeek(event.altKey ? timeAt(event) : Math.min(duration, snap(timeAt(event), [], false)), true)
+
   /** Ajusta `t` al cabezal, a los cortes, a los marcadores o al principio si está cerca. */
-  function snap(t, skip = []) {
+  function snap(t, skip = [], head = true) {
     if (!magnet) return t
     const items = [...places, ...TIMED.flatMap((l) => project[l].map((i) => ({ clip: i, start: i.at, end: i.at + lengthOf(i) })))].filter((p) => !skip.includes(p.clip.id))
-    const points = [0, clock.get(), ...(project.markers ?? []), ...items.flatMap((p) => [p.start, p.end, ...markersOf(p)])]
+    const points = [0, ...(head ? [clock.get()] : []), ...(project.markers ?? []), ...items.flatMap((p) => [p.start, p.end, ...markersOf(p)])]
     const near = points.reduce((best, p) => (Math.abs(p - t) < Math.abs(best - t) ? p : best), Infinity)
     const caught = Math.abs(near - t) * px < SNAP
     setCaught(caught ? near : null)
@@ -382,8 +385,9 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
             aria-valuemax={Math.round(duration)}
             className="sticky top-0 z-20 cursor-pointer touch-none outline-none border-b border-border bg-surface text-[11px] tabular-nums text-muted-foreground"
             style={{ height: RULER }}
-            onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); onSeek(timeAt(e), true) }}
-            onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(timeAt(e), true) }}
+            onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }}
+            onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e) }}
+            onLostPointerCapture={() => setCaught(null)}
           >
             {Array.from({ length: Math.floor((total + 240 / px) / step) + 1 }, (_, i) => (PAD + i * step * px < sight[0] - 80 || i * step * px > sight[1] ? null : <span key={i} className="pointer-events-none absolute bottom-0 h-3.5 border-l border-muted-foreground/40 pl-1 leading-none" style={{ left: PAD + i * step * px }}>{step < 1 ? `${minutes(i * step)},${Math.round((i * step * 10) % 10)}` : minutes(i * step)}</span>))}
             {(project.markers ?? []).map((t) => <Marker key={t} x={PAD + t * px} label={`Marcador en ${minutes(t)}`} onSeek={() => onSeek(t)} onRemove={() => edit((p) => toggleMarker(p, t))} />)}

@@ -34,6 +34,7 @@ import { useCaptions } from './useCaptions'
 import { canChat, useChat } from './useChat'
 import { useRemote } from './useRemote'
 import JobBar from './JobBar'
+import { newShape } from './shapes'
 import { useJobs } from './jobs'
 import { gallery, takeSound } from './gallery'
 import Guides from './Guides'
@@ -663,6 +664,7 @@ export default function Editor() {
     if (!selected.length) { setError('Elige antes a qué clip se lo pones.'); return }
     edit((p) => pasteLook(p, preset, selected))
   }
+  const newShapeHere = (kind) => { const [next, key] = addText(project, clock.get(), newShape(kind)); edit(() => next); setSelected([key]) }
   const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, ...STICKER }); edit(() => next); setSelected([textId]) }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
   const newFilter = (id) => { const [next, filterId] = addEffect(project, 'filter', clock.get(), { filter: { id, amount: 1 } }); edit(() => next); setSelected([filterId]) }
@@ -694,7 +696,7 @@ export default function Editor() {
     if (kind === 'transition') { edit((p) => setTransition(p, id, time, joint)); setSelected([joint]); setSection('image'); return }
     const [next, key] = kind === 'filter' ? addEffect(project, 'filter', time, { filter: { id, amount: 1 } })
       : kind === 'effect' ? addEffect(project, id, time)
-        : addText(project, time, kind === 'sticker' ? { text: id, ...STICKER } : TEXT_STYLES.find((t) => t.id === id)?.values)
+        : addText(project, time, kind === 'shape' ? newShape(id) : kind === 'sticker' ? { text: id, ...STICKER } : TEXT_STYLES.find((t) => t.id === id)?.values)
     edit(() => next)
     setSelected([key])
   }
@@ -713,7 +715,7 @@ export default function Editor() {
       ...(kind === 'nest' ? [{ label: 'Abrir el subproyecto', icon: FolderOpen, hint: 'Doble clic', onClick: () => enter(key) }, { label: 'Deshacer el subproyecto', icon: Ungroup, onClick: () => unwrap(key) }, null] : []),
       { label: 'Cortar aquí', icon: Scissors, hint: 'S', onClick: cut }, { label: 'Copiar', icon: Copy, hint: 'Ctrl+C', onClick: copyItem }, paste, { label: 'Duplicar', icon: Copy, hint: 'Ctrl+D', onClick: double }, null,
       { label: 'Copiar el aspecto', icon: Paintbrush, hint: 'Ctrl+Alt+C', onClick: copyLook }, { label: 'Pegar el aspecto', icon: Paintbrush, hint: 'Ctrl+Alt+V', disabled: !look.current, onClick: putLook },
-      ...(list !== 'captions' && !isSticker(item) ? [{ label: 'Guardar como preajuste…', icon: Bookmark, onClick: () => setNaming(target) }] : []),
+      ...(list !== 'captions' && !item.shape && !isSticker(item) ? [{ label: 'Guardar como preajuste…', icon: Bookmark, onClick: () => setNaming(target) }] : []),
       ...(moving || list === 'clips' ? [null] : []),
       ...(list === 'clips' && moving ? [{ label: 'Separar el audio', icon: AudioLines, onClick: () => edit((p) => detachAudio(p, key)) }] : []),
       ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
@@ -830,6 +832,7 @@ export default function Editor() {
           onFilter={newFilter}
           onEffect={newEffect}
           onSticker={newSticker}
+          onShape={newShapeHere}
           onSound={(sound) => newSound(sound)}
           onPreset={applyPreset}
           onMulticam={multicam}
@@ -881,10 +884,10 @@ export default function Editor() {
       ),
     },
     settings: {
-      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
+      title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
@@ -941,7 +944,7 @@ export default function Editor() {
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
             {said ? <span className="text-foreground">Pedrito: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
           </span>
-          <Icon icon={Magnet} label="Imán" title="Pegarse a cortes y marcadores" active={magnet} onClick={() => setMagnet(!magnet)} />
+          <Icon icon={Magnet} label="Imán" title="El cabezal y lo que arrastras se pegan a cortes y marcadores. Con Alt, no." active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />
           <Icon icon={ZoomOut} label="Alejar" title="Alejar (Ctrl + rueda)" onClick={() => zoomTo(scale / 1.5)} />
           <input type="range" aria-label="Zoom" min={Math.log(1.5)} max={Math.log(MAX_ZOOM)} step="0.01" value={Math.log(scale)} onChange={(e) => zoomTo(Math.exp(Number(e.target.value)))} className="bar !w-24 shrink-0 max-lg:hidden" style={{ '--from': 0, '--to': (Math.log(scale) - Math.log(1.5)) / (Math.log(MAX_ZOOM) - Math.log(1.5)), '--zero': 0, '--mark': 0 }} />

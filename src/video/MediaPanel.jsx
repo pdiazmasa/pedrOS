@@ -12,6 +12,7 @@ import Sample from './Sample'
 import { dropPreset, usePresets } from './presets'
 import { addFolder, lookIn, putIn } from './shelf'
 import SoundGallery from './SoundGallery'
+import { ShapeGrid } from './ShapePanel'
 import { STICKERS } from './stickers'
 import { StyleSample } from './TextPanel'
 
@@ -88,7 +89,7 @@ function Presets({ list, onUse }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onSound, canSfx, onPreset, onMulticam, onReplica, talk, narrator, tab, children }) {
+export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onReplica, talk, narrator, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -143,6 +144,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
             {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
           </div>
         )}
+        {tab === 'sticker' && <div className="space-y-3"><h2 className="text-sm font-semibold">Formas</h2><ShapeGrid onPick={onShape} extra={(kind) => draggable('shape', kind)} /><h2 className="pt-1 text-sm font-semibold">Emojis</h2></div>}
         {tab === 'sticker' && <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} {...draggable('sticker', s)} onClick={() => onSticker(s)} className="aspect-square rounded text-3xl leading-none hover:bg-surface-elevated">{s}</button>)}</div>}
         {tab === 'effect' && (
           <>

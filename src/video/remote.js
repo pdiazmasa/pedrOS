@@ -8,6 +8,7 @@ import { ANIMATIONS } from './animate'
 import { findBeats } from './beats'
 import { phrases, progress, study } from './catalog'
 import { LOOPS } from './animate'
+import { newShape, SHAPES } from './shapes'
 import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { loadCutout } from './cutout'
 import { disk, isMade } from './disk'
@@ -115,7 +116,9 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"montar_ritmo", musica:idDelAudio, archivos:[ids o {archivo, tramos:[[inicio, fin]]}], cada?:2, desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Con capa:true van por encima, como recursos.
 - {op:"transiciones", tipo, duracion?, ids?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
 - {op:"camaras", id, cortes:[[segundo, cámara], …]}  En un clip multicámara: desde cada segundo del montaje, esa cámara.
-- {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}   - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
+- {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}
+- {op:"forma", forma, contorno?:true, valores?:{at, duration, x, y, size (ancho), tall (alto partido por ancho), color, gradient, stroke {color, width 0.002-0.08}, shadow, round 0-0.5 (esquinas de rect), angle, opacity, …}}  forma: ${SHAPES.map((s) => s.id).join('|')}. ring (rodear), under (subrayar), wave, curl (flecha curva) y corners son trazos para señalar algo: su color va en stroke. Con enter {type:"type"} se dibujan solas.
+- {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
 - {op:"pista", lista:"clips"|"overlays"|"texts"|"captions"|"effects"|"audio", numero?, oculta?, muda?, bloqueada?, volumen?:0-2}
 - {op:"igualar_color", de:id, a:[ids]}  Copia el color de un clip a otros, para que casen planos de cámaras o luces distintas.   - {op:"deslizar", id, segundos}  Cambia qué trozo del original se ve, sin mover el clip ni su duración.
 - {op:"subproyecto", ids:[…], nombre?}  Mete esos elementos en un subproyecto: un solo elemento que se puede mover, animar, acelerar y recortar entero.   - {op:"deshacer_subproyecto", id}  Los deja sueltos otra vez.
@@ -322,7 +325,7 @@ const FIELDS = {
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
-    ...POSE, behind: bool, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 1.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
+    ...POSE, behind: bool, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
   },
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
@@ -506,6 +509,11 @@ const OPS = {
   desagrupar(project, { ids }) { for (const id of ids ?? []) need(project, id); return setGroup(project, ids ?? [], false) },
   duplicar(project, { id }) { need(project, id); const [next, copy] = duplicate(project, id); return ownNest(next, copy) },
   copiar_aspecto(project, { de, a }) { const source = need(project, de); for (const id of a ?? []) need(project, id); return pasteLook(project, source, a ?? []) },
+  forma(project, { forma, contorno, valores = {} }) {
+    if (!SHAPES.some((s) => s.id === forma)) throw new Error(`«forma» es una de: ${SHAPES.map((s) => s.id).join(', ')}`)
+    const [next, id] = addText(project, when(valores.at, 0), newShape(contorno ? `${forma}:hollow` : forma))
+    return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
+  },
   pegatina(project, { emoji, valores = {} }) {
     if (typeof emoji !== 'string' || !emoji || emoji.length > 20) throw new Error('falta «emoji»')
     const [next, id] = addText(project, when(valores.at, 0), { text: emoji, size: 0.25, color: '#ffffff', sticker: true })
