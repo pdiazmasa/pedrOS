@@ -285,12 +285,26 @@ function partsOf(ctx, rows, { by, p, spread }) {
   return list
 }
 
+/** Una plancha de color con las letras huecas: por dentro se ve el vídeo. Con la salida «open» crecen hasta dejarlo entero. */
+function drawWindow(ctx, W, H, item, time) {
+  const plate = sheet(5, W, H)
+  plate.fillStyle = item.window
+  plate.fillRect(0, 0, W, H)
+  plate.globalCompositeOperation = 'destination-out'
+  drawText(plate, W, H, { ...item, window: undefined, hole: true, box: undefined, shadow: undefined, gradient: undefined, stroke: undefined, color: '#ffffff', opacity: 1 }, time)
+  plate.globalCompositeOperation = 'source-over'
+  ctx.save()
+  ctx.globalAlpha *= (resolve(item, time).opacity ?? 1) * (motion(item, time, item.duration).plate ?? 1)
+  ctx.drawImage(plate.canvas, 0, 0)
+  ctx.restore()
+}
 /** Dibuja un texto. `time`: segundos desde que ha aparecido. */
 export function drawText(ctx, W, H, source, time) {
+  if (source.window && !source.shape) { drawWindow(ctx, W, H, source, time); return }
   const item = resolve(source, time)
   const pose = motion(item, time, item.duration)
   ctx.save()
-  ctx.globalAlpha *= (item.opacity ?? 1) * pose.alpha
+  ctx.globalAlpha *= (item.opacity ?? 1) * (item.hole && pose.plate !== undefined ? 1 : pose.alpha)
   ctx.translate(item.x * W + pose.dx * W, item.y * H + pose.dy * H)
   ctx.rotate(((item.angle ?? 0) + pose.angle) * RAD)
   ctx.scale(pose.scale * pose.sx, pose.scale)

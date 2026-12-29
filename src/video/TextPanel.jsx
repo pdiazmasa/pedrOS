@@ -1,6 +1,6 @@
 import { STICKERS } from './stickers'
 import { useEffect, useRef, useState } from 'react'
-import { AlignCenter, AlignLeft, AlignRight, Blend, Bold, ChevronDown, Italic, Star } from 'lucide-react'
+import { AlignCenter, AlignLeft, AlignRight, Blend, Bold, ChevronDown, Film, Italic, Star } from 'lucide-react'
 import { Color, Group, Prop, Slider, Toggle } from './controls'
 import { BASE, favorites, FONTS, loadFont, stack, systemFonts, TEXT_STYLES, toggleFavorite } from './fonts'
 import { FIELD, Icon } from './kit'
@@ -89,6 +89,8 @@ export default function TextPanel({ item, set, context, endGroup }) {
         <Color label="Color" value={item.color ?? '#ffffff'} onChange={(color) => set({ color }, 'color')} onEnd={endGroup} />
         {item.gradient && <Color label="Segundo color" value={item.gradient} onChange={(gradient) => set({ gradient }, 'gradient')} onEnd={endGroup} />}
         <Icon icon={Blend} label="Degradado" active={Boolean(item.gradient)} onClick={() => set({ gradient: item.gradient ? undefined : '#ff2d95' })} />
+        {item.window && <Color label="Fondo alrededor de las letras" value={item.window} onChange={(window) => set({ window }, 'window')} onEnd={endGroup} />}
+        <Icon icon={Film} label="Vídeo dentro de las letras" active={Boolean(item.window)} onClick={() => set(item.window ? { window: undefined, ...(item.exit?.type === 'open' && { exit: undefined }) } : { window: '#000000', exit: item.exit ?? { type: 'open', duration: 0.7 } })} />
         <span className="w-1.5" />
         <Icon icon={Bold} label="Negrita" active={item.bold !== false} onClick={() => set({ bold: item.bold === false ? undefined : false })} />
         <Icon icon={Italic} label="Cursiva" active={Boolean(item.italic)} onClick={() => set({ italic: item.italic ? undefined : true })} />

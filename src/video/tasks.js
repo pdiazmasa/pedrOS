@@ -1,5 +1,5 @@
 /** Trabajos de montaje completos, los que haría un ayudante: casar vídeo y audio, limpiar lo que se dice, ordenar, montar al ritmo. */
-import { findBeats } from './beats'
+import { findBeats, hearMusic, marksOf } from './beats'
 import { notesOf, PEAKS, preview, waveform, writeNotes } from './library'
 import { matchAll } from './match'
 import { addMedia, find, keepParts, layout, lengthOf, remove, rippleDelete, soundtrack, update } from './model'
@@ -179,20 +179,31 @@ export function dropParts(project, id, holes) {
 
 /* ── Al ritmo ── */
 /**
- * Llena la música con tomas, cada una de `every` golpes. `takes`: [{ item (archivo), parts: [[inicio, fin], …] }].
+ * Llena la música con tomas, cada una de `every` golpes (o una lista [[segundo del montaje, golpes], …] para cambiar de ritmo a mitad). `takes`: [{ item (archivo), parts: [[inicio, fin], …] }].
  * `over`: como capa, sobre lo que haya (recursos encima de una voz).
  */
 export async function toTheBeat(project, musicId, takes, { every = 2, from, to, over = false, sound = false }) {
   const { item: music } = find(project, musicId)
-  const beats = (await findBeats(await preview(music.media, project.media[music.media].kind))).filter((b) => b >= music.in - 0.02 && b <= music.out).map((b) => music.at + offsetOf(music, b))
+  const heard = await hearMusic(await preview(music.media, project.media[music.media].kind))
+  if (heard.beats.length < 4) throw new Error('No encuentro un ritmo claro.')
+  const place = (b) => music.at + offsetOf(music, b)
+  const pace = Array.isArray(every) ? (b) => every.findLast(([s]) => s <= place(b) + 0.05)?.[1] ?? every[0][1] : every
   const start = from ?? music.at
   const end = Math.min(to ?? Infinity, music.at + lengthOf(music))
-  const marks = [start, ...beats.filter((b) => b > start + 0.25 && b < end)]
+  const marks = [start]
+  for (const b of marksOf(heard, pace)) {
+    const t = place(b)
+    if (b < music.in - 0.02 || b > music.out || t <= start || t >= end) continue
+    // El primer plano no puede ser un parpadeo: si el compás empieza enseguida, se alarga hasta el siguiente corte.
+    if (marks.length === 1 && t - start < 0.5 * (60 / heard.bpm) * (typeof pace === 'function' ? pace(b) : pace)) continue
+    marks.push(t)
+  }
+  if (end - marks.at(-1) > 0.4) marks.push(end)
   let next = project
   let count = 0
   const spent = new Map()
-  for (let i = 0; i < marks.length - 1; i += every) {
-    const [a, b] = [marks[i], marks[Math.min(i + every, marks.length - 1)]]
+  for (let i = 0; i < marks.length - 1; i++) {
+    const [a, b] = [marks[i], marks[i + 1]]
     const length = b - a
     if (length < 0.2) break
     // La siguiente toma que tenga un trozo sin usar lo bastante largo.
@@ -205,7 +216,7 @@ export async function toTheBeat(project, musicId, takes, { every = 2, from, to, 
         pick = [take, part[0]]; 
         // Con pocas tomas se salta un poco entre trozo y trozo: seguidos no parecerían cortes.
         const skip = takes.length < 3 && part[1] - part[0] > length * 4 ? length * 0.6 : 0
-        spent.set(take.item.id, [...used, [part[0], part[0] + length + skip]])
+        spent.set(take.item.id, [...used, take.item.kind === 'image' ? [0, 60] : [part[0], part[0] + length + skip]]) // una foto, una sola vez
       }
     }
     if (!pick) break
@@ -213,7 +224,9 @@ export async function toTheBeat(project, musicId, takes, { every = 2, from, to, 
     const before = new Set([...next.clips, ...next.overlays].map((c) => c.id))
     next = addMedia(next, [take.item], { time: a, over, main: !over })
     const added = [...next.clips, ...next.overlays].find((c) => !before.has(c.id))
-    next = update(next, added.id, { in: r2(x * 10) / 10, out: Math.round((x + length) * 1000) / 1000, at: Math.round(a * 1000) / 1000, volume: sound ? 1 : 0 })
+    const lasts = Math.round(length * 1000) / 1000
+    const begin = r2(x * 10) / 10
+    next = update(next, added.id, { at: Math.round(a * 1000) / 1000, ...(take.item.kind === 'image' ? { [over ? 'duration' : 'hold']: lasts } : { in: begin, out: Math.round((begin + lasts) * 1000) / 1000, volume: sound ? 1 : 0 }) })
     count++
   }
   if (!count) throw new Error('no hay tomas lo bastante largas para ese ritmo')

@@ -18,7 +18,7 @@ const ORIGIN = new URL(HOME).origin
 const PROJECT = '.editator'
 const VIDEO = ['.mp4', '.mov', '.mkv', '.webm', '.m4v']
 const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac']
-const IMAGE = ['.png', '.jpg', '.jpeg', '.webp']
+const IMAGE = ['.png', '.jpg', '.jpeg', '.webp', '.heic', '.heif']
 const LUT = ['.cube']
 const PAPERS = ['.docx', '.txt', '.md']
 const kindOf = (file) => { const ext = path.extname(file).toLowerCase(); return VIDEO.includes(ext) ? 'video' : AUDIO.includes(ext) ? 'audio' : IMAGE.includes(ext) ? 'image' : LUT.includes(ext) ? 'lut' : null }
@@ -523,6 +523,20 @@ const actions = {
     const stat = await fsp.stat(await check(file)).catch(() => null)
     return stat && { size: stat.size, modified: stat.mtimeMs }
   },
+  /** Una foto que la ventana no sabe leer (las .heic del iPhone), en JPEG. Se convierte una vez. */
+  async photo(_, file) {
+    const source = await check(file)
+    const stat = await fsp.stat(source)
+    const folder = path.join(app.getPath('userData'), 'fotos')
+    const target = path.join(folder, `${crypto.createHash('sha1').update(`${source}|${stat.size}|${stat.mtimeMs}`).digest('hex')}.jpg`)
+    if (!fs.existsSync(target)) {
+      await fsp.mkdir(folder, { recursive: true })
+      const temporary = target.replace('.jpg', `.${process.pid}-${Date.now()}.tmp.jpg`)
+      try { await video.photo(source, temporary); await fsp.rename(temporary, target) } finally { await fsp.rm(temporary, { force: true }) }
+    }
+    fsp.utimes(target, new Date(), new Date()).catch(() => {})
+    return fsp.readFile(target)
+  },
   async read(_, file, start, end) {
     if (!(Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start && end - start <= MAX_READ)) throw new Error('Trozo no válido.')
     const handle = await handleOf(await check(file))
@@ -688,6 +702,7 @@ function update() {
 app.whenReady().then(() => {
   video.tidy(heard())
   video.tidy(mattes(), 120)
+  video.tidy(path.join(app.getPath('userData'), 'fotos'), 60)
   // Proxies a medias de un cierre inesperado.
   for (const name of fs.existsSync(proxies()) ? fs.readdirSync(proxies()) : []) if (name.endsWith('.tmp.mp4')) fs.rmSync(path.join(proxies(), name), { force: true })
   app.setAppUserModelId('es.pedros.editator')

@@ -46,7 +46,7 @@ export function toggleFavorite(name) {
 }
 
 /** Estilos de texto preparados. */
-const none = { stroke: undefined, box: undefined, shadow: undefined, font: undefined, bold: undefined, italic: undefined, gradient: undefined, bend: undefined }
+const none = { stroke: undefined, box: undefined, shadow: undefined, font: undefined, bold: undefined, italic: undefined, gradient: undefined, bend: undefined, window: undefined }
 export const TEXT_STYLES = [
   { id: 'outline', label: 'Borde', values: { ...none, color: '#ffffff', stroke: { color: '#000000', width: 0.16 } } },
   { id: 'plain', label: 'Limpio', values: { ...none, color: '#ffffff' } },
@@ -57,6 +57,7 @@ export const TEXT_STYLES = [
   { id: 'neon', label: 'Neón', values: { ...none, color: '#ffffff', shadow: { color: '#ff2d95', blur: 0.4 }, font: 'Righteous' } },
   { id: 'cinema', label: 'Cine', values: { ...none, color: '#f4ead5', font: 'Cinzel', shadow: { color: '#000000', blur: 0.12 } } },
   { id: 'poster', label: 'Cartel', values: { ...none, color: '#ffffff', font: 'Anton' } },
+  { id: 'window', label: 'Vídeo dentro', values: { ...none, color: '#ffffff', font: 'Archivo Black', window: '#000000', line: 1, exit: { type: 'open', duration: 0.7 } } },
   { id: 'comic', label: 'Cómic', values: { ...none, color: '#ffffff', stroke: { color: '#e01f3d', width: 0.22 }, font: 'Bangers' } },
   { id: 'hand', label: 'A mano', values: { ...none, color: '#ffffff', font: 'Caveat', shadow: { color: '#000000', blur: 0.1 } } },
   { id: 'gold', label: 'Oro', values: { ...none, color: '#fff3b0', gradient: '#c98a1b', font: 'Cinzel', stroke: { color: '#3b2503', width: 0.06 }, shadow: { color: '#000000', blur: 0.15 } } },

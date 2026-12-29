@@ -2,7 +2,7 @@
 export const ANIMATIONS = [
   { id: 'rise', label: 'Subir por líneas', group: 'Títulos', text: true }, { id: 'words', label: 'Palabra a palabra', group: 'Títulos', text: true }, { id: 'letters', label: 'Letra a letra', group: 'Títulos', text: true },
   { id: 'focusing', label: 'Enfocar letras', group: 'Títulos', text: true }, { id: 'track', label: 'Juntar letras', group: 'Títulos', text: true }, { id: 'scramble', label: 'Descifrar', group: 'Títulos', text: true },
-  { id: 'type', label: 'Máquina de escribir', group: 'Títulos', text: true, shape: true },
+  { id: 'open', label: 'Abrirse', group: 'Títulos', text: true }, { id: 'type', label: 'Máquina de escribir', group: 'Títulos', text: true, shape: true },
   { id: 'settle', label: 'Posarse', group: 'De cine' }, { id: 'focus', label: 'Enfocar', group: 'De cine' }, { id: 'reveal', label: 'Descubrir', group: 'De cine' }, { id: 'glide', label: 'Deslizar suave', group: 'De cine' },
   { id: 'neon', label: 'Neón', group: 'De cine' }, { id: 'elastic', label: 'Elástico', group: 'De cine' }, { id: 'flip', label: 'Voltear', group: 'De cine' },
   { id: 'fade', label: 'Aparecer' }, { id: 'left', label: 'Desde la izquierda' }, { id: 'right', label: 'Desde la derecha' }, { id: 'up', label: 'Desde abajo' }, { id: 'down', label: 'Desde arriba' },
@@ -58,6 +58,8 @@ function pose(type, p) {
     case 'words': return parts('word', 1.2, (q) => ({ alpha: quick(q), dy: 0.35 * (1 - soft(q)), blur: 0.12 * (1 - soft(q)) }))
     case 'letters': return parts('letter', 1.6, (q) => ({ dy: 1.15 * (1 - soft(q)) }), true)
     case 'focusing': return parts('letter', 1.4, (q) => ({ alpha: q, blur: 0.3 * (1 - q) ** 2, scale: 1 + 0.25 * (1 - soft(q)) }))
+    // Las letras crecen hasta salirse. En un título con el vídeo dentro, la plancha (`plate`) no se va hasta el final.
+    case 'open': { const go = 1 - p; const plate = 1 - Math.min(1, Math.max(0, (go - 0.6) / 0.4)) ** 2; return { ...STILL, scale: 16 ** (go ** 1.7), alpha: plate, plate } }
     case 'track': return { ...STILL, alpha: Math.min(1, p * 1.6), spacing: left * 0.55, blur: left * 0.006 }
     case 'scramble': return { ...STILL, scramble: p }
     default: return { ...STILL, alpha: p }

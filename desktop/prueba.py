@@ -64,6 +64,11 @@ with sync_playwright() as p:
         print('proxy', name, result, round(time.time() - start, 1), 's')
         assert result['h'] == short and abs(result['d'] - 4) < 0.2 and result['seen'] > 0
     page.evaluate("editator.dropProxy('0123456789ab')")
+    # Fotos que la ventana no lee (las .heic del iPhone) pasan por el motor de vídeo: aquí, con un .png.
+    subprocess.run([engine, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x480', '-frames:v', '1', os.path.join(folder, 'foto.png')], check=True)
+    photo = page.evaluate("async f => { const b = await createImageBitmap(new Blob([await editator.photo(f)])); return [b.width, b.height] }", os.path.join(folder, 'foto.png'))
+    print('foto', photo)
+    assert photo == [640, 480]
     start = time.time()
     both = page.evaluate('''async (f) => { const made = await Promise.all(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((id) => editator.makeProxy(id, f, {}))); await Promise.all(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((id) => editator.dropProxy(id))); return made.map((m) => m.size) }''', os.path.join(folder, 'cámara.mp4'))
     print('dos proxies', both, round(time.time() - start, 1), 's')

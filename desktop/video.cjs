@@ -118,6 +118,8 @@ module.exports = ({ binary, folder, tell }) => {
       } finally { clearTimeout(timer); jobs.delete(job) }
     },
     /** Borra lo que nadie ha usado en ese tiempo. */
+    /** Una foto en JPEG, con su orientación. */
+    photo: (source, target) => run(['-loglevel', 'error', '-y', '-i', source, '-frames:v', '1', '-update', '1', '-q:v', '2', target]),
     async tidy(store, days = 30) {
       for (const name of await fsp.readdir(store).catch(() => [])) {
         const file = path.join(store, name)

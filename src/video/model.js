@@ -57,7 +57,7 @@ export const TRANSITION = 0.5
 
 export const CAPTIONS = { style: 'outline', size: 0.065, y: 0.8, highlight: false }
 export const emptyProject = (format = '9:16') => ({ v: 3, format, fps: null, media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], captions: [], captionStyle: CAPTIONS, markers: [], tracks: {} })
-const newId = () => crypto.randomUUID().slice(0, 8)
+export const newId = () => crypto.randomUUID().slice(0, 8)
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const round = (n) => Math.round(n * 1000) / 1000
 

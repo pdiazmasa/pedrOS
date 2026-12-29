@@ -41,7 +41,13 @@ export async function review(project) {
   const off = cuts.map((t) => ({ en: r2(t), falta: r2(near(t) - t) })).filter((c) => Math.abs(c.falta) > ON)
   const gaps = []
   let end = 0
-  for (const p of places) { if (p.start - end > 0.04 && !project.overlays.some((o) => o.at <= end + 0.04 && o.at + lengthOf(o) >= p.start - 0.04)) gaps.push([r2(end), r2(p.start)]); end = Math.max(end, p.end) }
+  // Lo que tapan las capas, una detrás de otra, no es un hueco.
+  const over = project.overlays.map((o) => [o.at, o.at + lengthOf(o)]).sort((a, b) => a[0] - b[0])
+  for (const p of places) {
+    for (const [from, to] of over) if (from <= end + 0.04 && to > end && from < p.start) end = Math.min(p.start, to)
+    if (p.start - end > 0.04) gaps.push([r2(end), r2(p.start)])
+    end = Math.max(end, p.end)
+  }
   const twice = []
   const used = [...project.clips, ...project.overlays].filter((i) => i.out > i.in && !i.hold && !isNest(project, i))
   for (const [n, a] of used.entries()) for (const b of used.slice(n + 1)) if (a.media === b.media && Math.min(a.out, b.out) - Math.max(a.in, b.in) > 0.2 && Math.abs(a.at - b.at) > 0.1) twice.push({ archivo: project.media[a.media].name, en: [r2(a.at), r2(b.at)] })

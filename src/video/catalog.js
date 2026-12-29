@@ -1,6 +1,7 @@
 /** Qué hay en cada archivo: qué se dice, dónde está más firme y nítido y con qué luz. Se hace una vez y se guarda en el ordenador. */
 import { CanvasSink } from 'mediabunny'
 import { calm } from './background'
+import { hearMusic } from './beats'
 import { notesOf, preview, writeNotes } from './library'
 import { transcribeFile } from './speech'
 
@@ -84,6 +85,16 @@ async function look(id) {
   }
 }
 
+/** Lo que hace falta saber de una canción para montar con ella. Si no lleva un tempo claro (una voz, un ambiente), nada. */
+async function hearSong(id) {
+  const media = await preview(id, 'audio')
+  const duration = r2(await media.audio.computeDuration())
+  const { beats, bar, bpm, steady, turns, end } = await hearMusic(media)
+  if (!steady || duration < 15) return { duration, music: null }
+  const say = (up) => turns.filter((t) => t.up === up).map((t) => r2(t.at))
+  return { duration, music: { golpes_por_minuto: r2(bpm), dura: { 1: r2(60 / bpm), 2: r2(120 / bpm), 4: r2(240 / bpm) }, primer_compas: r2(beats[bar]), sube: say(true), baja: say(false), suena_hasta: end } }
+}
+
 /** Junta palabras en frases: [[inicio, fin, texto], …]. */
 export function phrases(words) {
   const list = []
@@ -120,7 +131,7 @@ export async function study(files, what, language) {
   for (const { id, kind, file } of files) {
     const notes = (await notesOf(id)) ?? {}
     for (const task of what) {
-      const done = task === 'look' ? notes.best || kind !== 'video' : notes.words && notes.language === language
+      const done = task === 'look' ? (kind === 'audio' ? notes.music !== undefined : notes.best || kind !== 'video') : notes.words && notes.language === language
       if (done || kind === 'image' || kind === 'lut' || queue.some((q) => q.id === id && q.task === task)) continue
       queue.push({ id, kind, name: file.name, task, language })
       added++
@@ -137,7 +148,7 @@ async function run() {
     const { id, kind, name, task, language } = working
     try {
       await calm()
-      const values = task === 'look' ? await look(id) : { words: await transcribeFile(id, kind, language), language }
+      const values = task === 'look' ? await (kind === 'audio' ? hearSong(id) : look(id)) : { words: await transcribeFile(id, kind, language), language }
       await writeNotes(id, { ...(await notesOf(id)), ...values })
     } catch (e) {
       console.error('Analizar:', name, e)

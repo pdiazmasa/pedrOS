@@ -164,7 +164,8 @@ export async function card({ id, file, kind }) {
   })
 }
 
-const bitmap = async (file) => createImageBitmap(file instanceof DiskFile ? new Blob([await file.bytes()]) : file)
+const IPHONE = /\.hei[cf]$/i // la ventana no las lee: las convierte el programa
+const bitmap = async (file) => createImageBitmap(file instanceof DiskFile ? new Blob([IPHONE.test(file.name) ? await disk.photo(file.path) : await file.bytes()]) : file)
 function shrink(image, height = 160) {
   const canvas = Object.assign(document.createElement('canvas'), { height, width: Math.max(1, Math.round((height * image.width) / image.height)) })
   canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, height)
@@ -199,7 +200,7 @@ export async function importFiles(picked) {
     if (file.type?.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
       const { duration } = await openAudio(file)
       items.push({ ...base, kind: 'audio', duration })
-    } else if (/\.(png|jpe?g|webp)$/i.test(file.name)) {
+    } else if (/\.(png|jpe?g|webp|hei[cf])$/i.test(file.name)) {
       const { width, height } = await bitmap(file)
       items.push({ ...base, kind: 'image', width, height })
     } else if (/\.cube$/i.test(file.name)) {

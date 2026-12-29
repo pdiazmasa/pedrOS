@@ -5,7 +5,7 @@ import { CHANNELS, HUES, WHEELS } from './grade'
 import { BANDS } from './sound'
 import { CanvasSink } from 'mediabunny'
 import { ANIMATIONS } from './animate'
-import { findBeats } from './beats'
+import { hearMusic, marksOf } from './beats'
 import { phrases, progress, study } from './catalog'
 import { LOOPS } from './animate'
 import { MASK_KEYS, MASKS, newMask, noMask } from './mask'
@@ -22,7 +22,7 @@ import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import { loadMattes, matteState } from './matte'
 import {
-  BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
+  BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
 } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
 import { cleanTalk, dropParts, gainOf, placePairs, sortClips, sortFiles, toTheBeat } from './tasks'
@@ -76,7 +76,7 @@ Para montar desde un guion o una idea:
 1. {op:"analizar"} (dónde está firme y nítido cada vídeo) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
-4. Si hay música, ponla primero, usa «ritmo» y haz caer los cortes en los marcadores. Con voz: duck en la música y normaliza las voces.
+4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Con voz: duck en la música y normaliza las voces.
 5. Monta, pon textos y {op:"subtitulos_de_archivos"} si se habla, y revisa con ver_fotogramas justo antes y después de cada corte.
 Operaciones para «editar» (en orden):
 - {op:"analizar", archivos?:[ids]}   - {op:"transcribir", archivos?:[ids], idioma?:"es"|"en"}  Sin archivos, todos los vídeos.
@@ -84,12 +84,14 @@ Operaciones para «editar» (en orden):
 - {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
+  estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
+- {op:"bandas", archivos:[id o {archivo, desde}, …] (2-5), tiempo, duracion, entrada?:segundos entre una y otra, sonido?:false}  Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. En vídeo vertical es lo mejor para material horizontal: no lo recortes a vertical si se pierde lo que cuenta. Para uno solo, un clip con fit "contain".
 - {op:"cambiar", id, valores}  Un valor null quita ese ajuste. Campos:
   · clips: at, in, out, hold (solo congelados y fotos: segundos), zoom 0.02-10, x e y (cuánto se aparta del centro, en partes del fotograma), fit "cover"|"contain"|"blur", transition {type, duration, dir?, amount? 0.3-2} (solo si va pegado al anterior)
   · capas: at, duration (imagen) o in/out (vídeo), x e y 0..1 (centro), size 0.02-16 (ancho respecto al fotograma), track (0 = la de abajo)
   · clips y capas: angle (grados), opacity 0-1, flip, turn 0|90|180|270, color, filter, lut, chroma {color "#rrggbb", range 0-0.5, soft 0-0.4}
   · clips y capas: round 0-0.5 (esquinas; 0.5 en un cuadrado es un círculo), border {color, width 0.001-0.1}, shade 0-1 (sombra), grade {wheels:{low|mid|high:[x, y, luz]}, curves:{m|r|g|b:[[entrada, salida], …] de 0 a 1}, hues:{red|orange|yellow|green|cyan|blue|purple|pink:[tono, saturación, luz]}} (de -1 a 1; ruedas: x 1 es rojo, 120° verde, 240° azul). También en adjust
-  · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity, gradient "#rrggbb" (segundo color), bend -1..1 (en curva)
+  · textos: text, at, duration, x e y 0..1, size 0.02-1.5, color, font, bold, italic, align "left"|"center"|"right", stroke {color, width 0-0.4}, box {color, opacity}, shadow {color, blur 0-0.8}, spacing, line, angle, opacity, window "#rrggbb", gradient "#rrggbb" (segundo color), bend -1..1 (en curva)
   · clips y capas, máscara (solo se ve lo de dentro; va pegada al elemento y medida en su caja, 0-1): mask ${MASKS.map((m) => m.id).filter((m) => m !== 'free').join('|')} (side: todo lo que hay a un lado de una línea; band: una franja), maskX, maskY (centro), maskSize (ancho), maskTall (alto partido por ancho), maskAngle, maskSoft 0-1 (borde difuminado), maskRound 0-0.5, maskInvert. Con «claves» se mueve o crece: para descubrir un plano sobre otro, ponlo encima con mask side, maskAngle -90 y claves de maskX de 1.02 a -0.02 en 0,36 s
   · clips, capas y textos: enter y exit {type, duration}, con type ${ANIMATIONS.map((a) => a.id).join('|')} (solo en textos: ${ANIMATIONS.filter((a) => a.text).map((a) => a.id).join(', ')}). Títulos de cine: rise (cada línea sube desde detrás de su base), words, letters o focusing, entre 0,8 y 1,2 s; para un rótulo discreto, settle o focus
   · clips y capas de vídeo: stable 'low'|'mid'|'high' (quita el temblor; usa 'mid' si «temblor» pasa de 1), smooth 'mix'|'flow' (cámara lenta fluida; úsalo con speed menor que 1), cutout true (deja solo a las personas)
@@ -118,12 +120,12 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
 - {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
-- {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…).
+- {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…, contando desde el primero de un compás; 0.5: también los medios).
 - {op:"poner_parejas", videos?:[ids], orden?:"fecha"|"nombre"|"dado", tiempo?}  Cada vídeo con su audio, en un subproyecto que dura lo mismo que el vídeo. Si el vídeo ya estaba en el montaje, se cambia ahí mismo con sus cortes.
 - {op:"ordenar", por:"fecha"|"nombre"}  Pone los clips por orden de grabación, seguidos.
 - {op:"limpiar_habla", ids?, silencio?:0.5, muletillas?:true, repeticiones?:true, mas?:["en plan"], acercar?:1.08}  Quita las pausas más largas que «silencio» (menos al principio y al final), muletillas y palabras o frases dichas dos veces seguidas. «mas»: otras muletillas que quitar siempre. «acercar»: zoom en un trozo de cada dos; no lo uses salvo que lo pida su guía. Mira «resultado».
 - {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
-- {op:"montar_ritmo", musica:idDelAudio, archivos:[ids o {archivo, tramos:[[inicio, fin]]}], cada?:2, desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Con capa:true van por encima, como recursos.
+- {op:"montar_ritmo", musica:idDelAudio, archivos:[ids de vídeos y fotos, o {archivo, tramos:[[inicio, fin]]}], cada?:2 (o [[segundo del montaje, golpes], …] para cambiar de ritmo donde la canción sube), desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Los cortes caen en el primer golpe del compás. Van en el orden de la lista: para varios trozos seguidos del mismo archivo, repítelo. Con capa:true van por encima, como recursos.
 - {op:"transiciones", tipo, duracion?, ids?, direccion?, intensidad?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
 - {op:"camaras", id, cortes:[[segundo, cámara], …]}  En un clip multicámara: desde cada segundo del montaje, esa cámara.
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}
@@ -300,9 +302,10 @@ export async function annotate(state) {
   const archivos = await Promise.all(state.archivos.map(async (a) => {
     const notes = await notesOf(a.id)
     if (!notes) return a
-    const { duration, width, height, best, shake, light, cuts, words, mics, when: shot } = notes
+    const { duration, width, height, best, shake, light, cuts, words, mics, music, when: shot } = notes
     return {
-      ...a, ...(duration && { duracion: duration, tamano: `${width}×${height}` }),
+      ...a, ...(duration && { duracion: duration, ...(width && { tamano: `${width}×${height}` }) }),
+      ...(music && { musica: music }),
       ...(best && { mejores_tramos: best, temblor: shake, luz: light, ...(cuts.length && { cambios_de_plano: cuts }) }),
       ...(words && { se_dice: phrases(words) }),
       ...(shot && { grabado: new Date(shot).toISOString().slice(0, 19) }),
@@ -343,7 +346,7 @@ export const isStudy = (o) => o?.op === 'analizar' || o?.op === 'transcribir'
 export async function startStudy(operations, files) {
   let count = 0
   for (const { op, archivos, idioma = 'es' } of operations) {
-    const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video') : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
+    const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video' || (op === 'analizar' && f.kind === 'audio')) : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
     count += await study(wanted, op === 'analizar' ? ['look'] : ['listen'], idioma === 'en' ? 'en' : 'es')
   }
   return { en_cola: count, nota: count ? 'Trabaja por detrás; cada archivo se hace una sola vez.' : 'Ya estaba hecho: está en «archivos» de ver_montaje.' }
@@ -386,7 +389,7 @@ const FIELDS = {
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
-    ...POSE, behind: bool, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
+    ...POSE, behind: bool, window: hex, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
   },
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
@@ -397,6 +400,13 @@ const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', '
 /** Una máscara nueva, con lo que no se haya dicho de ella. */
 const withMask = (values, item, project) => { const { width = 1, height = 1 } = project.media[item.media] ?? {}; return values.mask && !item.mask ? { ...newMask(values.mask, height / width), ...values } : values }
 
+const HINTS = {
+  color: (v) => (typeof v === 'string' ? ': «#rrggbb»' : `: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1`),
+  filter: () => `: {id: ${FILTERS.map((f) => f.id).join('|')}, amount 0-1}`,
+  enter: () => `: {type: ${ANIMATIONS.map((a) => a.id).join('|')}, duration}`,
+  exit: () => `: {type: ${ANIMATIONS.map((a) => a.id).join('|')}, duration}`,
+  loop: () => `: {type: ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3}`,
+}
 /** Repasa los valores antes de guardarlos. `null` quita el ajuste. */
 function clean(fields, values, required = []) {
   if (!values || typeof values !== 'object') throw new Error('faltan «valores»')
@@ -406,7 +416,7 @@ function clean(fields, values, required = []) {
       if (required.includes(key)) throw new Error(`«${key}» no se puede quitar`)
       return [key, undefined]
     }
-    if (!fields[key](value)) throw new Error(`valor no válido en «${key}»`)
+    if (!fields[key](value)) throw new Error(`valor no válido en «${key}»${HINTS[key]?.(value) ?? ''}`)
     return [key, value]
   }))
 }
@@ -460,6 +470,35 @@ const OPS = {
     added = need(next, added.id)
     return update(await withLut(next, valores, files), added.item.id, withMask(clean(FIELDS[added.list], valores, REQUIRED[added.list]), added.item, next))
   },
+  /** Varios vídeos o fotos a la vez, en bandas que llenan la pantalla. */
+  async bandas(project, { archivos, tiempo, duracion, entrada = 0, sonido = false }, files) {
+    if (!Array.isArray(archivos) || archivos.length < 2 || archivos.length > 5) throw new Error('«archivos» son de 2 a 5: [id o { archivo, desde }, …]')
+    if (!number(0.3, 120)(duracion)) throw new Error('falta «duracion», en segundos')
+    if (!number(0, 60)(entrada)) throw new Error('«entrada» son los segundos entre una banda y la siguiente')
+    const frame = frameSize(project.format, 1080)
+    const upright = frame.height > frame.width
+    const n = archivos.length
+    const [bw, bh] = upright ? [frame.width, frame.height / n] : [frame.width / n, frame.height]
+    const start = when(tiempo)
+    const fine = (v) => Math.round(v * 1000) / 1000
+    let next = project
+    for (const [i, one] of archivos.entries()) {
+      const { archivo, desde = 0 } = typeof one === 'string' ? { archivo: one } : one
+      const { id, ...media } = await bring(next, archivo, files)
+      if (media.kind !== 'video' && media.kind !== 'image') throw new Error(`«${media.name}» no es un vídeo ni una foto`)
+      const lasts = fine(duracion - i * entrada)
+      if (lasts < 0.1) throw new Error('con esa «entrada» la última banda no llega a verse')
+      if (media.kind === 'video' && desde + lasts > media.duration + 0.05) throw new Error(`«${media.name}» dura ${r2(media.duration)} s: no llega desde ${desde}`)
+      const [shape, wanted] = [media.width / media.height, bw / bh]
+      const extra = 1 - (shape > wanted ? wanted / shape : shape / wanted)
+      // De alto se quita más de abajo: arriba suelen estar las caras.
+      const crop = shape > wanted ? { l: extra / 2, r: extra / 2, t: 0, b: 0 } : { l: 0, r: 0, t: extra * 0.4, b: extra * 0.6 }
+      const place = { x: upright ? 0.5 : (i + 0.5) / n, y: upright ? (i + 0.5) / n : 0.5, size: bw / frame.width }
+      const lapse = media.kind === 'image' ? { duration: lasts } : { in: desde, out: fine(desde + lasts), volume: sonido ? 1 : 0 }
+      next = { ...next, media: { ...next.media, [id]: media }, overlays: [...next.overlays, { id: newId(), media: id, at: fine(start + i * entrada), track: i, ...place, crop, ...lapse }] }
+    }
+    return settle(next, project)
+  },
   texto(project, { valores, estilo }) {
     const [next, id] = addText(project, 0, TEXT_STYLES.find((t) => t.id === estilo)?.values)
     return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
@@ -494,9 +533,9 @@ const OPS = {
     const { item } = need(project, id)
     const { kind } = project.media[item.media] ?? {}
     if (kind !== 'video' && kind !== 'audio') throw new Error('no tiene sonido')
-    const beats = await findBeats(await preview(item.media, kind))
-    const first = Math.max(0, beats.findIndex((t) => t >= item.in - 0.02))
-    return update(project, id, { markers: beats.filter((_, i) => (i - first) % Math.max(1, Math.round(cada)) === 0) })
+    const heard = await hearMusic(await preview(item.media, kind))
+    if (heard.beats.length < 4) throw new Error('No encuentro un ritmo claro.')
+    return update(project, id, { markers: marksOf(heard, Math.max(0.5, Number(cada) || 1)) })
   },
   async efecto(project, { tipo, tiempo, duracion = 1, valores = {} }, files) {
     const values = clean(FIELDS.effects, { ...valores, type: tipo, at: when(tiempo), duration: duracion }, REQUIRED.effects)
@@ -559,10 +598,12 @@ const OPS = {
     const takes = []
     for (const { archivo, tramos } of asked) {
       const item = await bring(project, archivo, files)
-      if (item.kind !== 'video') throw new Error(`«${item.name}» no es un vídeo`)
-      takes.push({ item, parts: tramos ?? (await notesOf(archivo))?.best ?? [[0, item.duration]] })
+      if (item.kind !== 'video' && item.kind !== 'image') throw new Error(`«${item.name}» no es un vídeo ni una foto`)
+      takes.push({ item, parts: item.kind === 'image' ? [[0, 60]] : tramos ?? (await notesOf(archivo))?.best ?? [[0, item.duration]] })
     }
-    const [next, report] = await toTheBeat(project, musica, takes, { every: Math.max(1, Math.min(32, Math.round(cada))), from: desde, to: hasta, over: Boolean(capa), sound: Boolean(sonido) })
+    const pace = (n) => { if (!(Number(n) >= 0.5)) throw new Error('«cada» son golpes: 0.5, 1, 2, 4… o [[segundo, golpes], …]'); return Number(n) < 1 ? 0.5 : Math.min(32, Math.round(n)) }
+    const every = Array.isArray(cada) ? cada.map(([s, n]) => [Number(s) || 0, pace(n)]).sort((a, b) => a[0] - b[0]) : pace(cada)
+    const [next, report] = await toTheBeat(project, musica, takes, { every, from: desde, to: hasta, over: Boolean(capa), sound: Boolean(sonido) })
     say(report)
     return next
   },
