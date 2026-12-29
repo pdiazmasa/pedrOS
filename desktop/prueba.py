@@ -1,5 +1,5 @@
 """Prueba en Windows el programa ya instalado: que abre, que lee y guarda en una carpeta y que transcribe."""
-import json, os, shutil, subprocess, sys, threading, time, wave, zipfile
+import json, os, shutil, subprocess, sys, tempfile, threading, time, wave, zipfile
 from playwright.sync_api import sync_playwright
 
 app = os.path.join(os.environ['LOCALAPPDATA'], 'Programs', 'editator', 'Editator.exe')
@@ -64,6 +64,19 @@ with sync_playwright() as p:
         print('proxy', name, result, round(time.time() - start, 1), 's')
         assert result['h'] == short and abs(result['d'] - 4) < 0.2 and result['seen'] > 0
     page.evaluate("editator.dropProxy('0123456789ab')")
+    start = time.time()
+    both = page.evaluate('''async (f) => { const made = await Promise.all(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((id) => editator.makeProxy(id, f, {}))); await Promise.all(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((id) => editator.dropProxy(id))); return made.map((m) => m.size) }''', os.path.join(folder, 'cámara.mp4'))
+    print('dos proxies', both, round(time.time() - start, 1), 's')
+    assert min(both) > 10000
+    # Archivos arrastrados desde el Explorador: uno de fuera de la carpeta permitida.
+    outside = os.path.join(tempfile.mkdtemp(), 'suelto.wav')
+    open(outside, 'wb').write(b'RIFF' + bytes(200))
+    page.evaluate("document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'soltar' }))")
+    # Por CDP, para que el archivo llegue con su ruta, como al arrastrarlo.
+    cdp = page.context.new_cdp_session(page)
+    cdp.send('DOM.setFileInputFiles', {'files': [outside], 'objectId': cdp.send('Runtime.evaluate', {'expression': "document.querySelector('#soltar')"})['result']['objectId']})
+    print('soltar', page.evaluate("async () => { const [f] = await editator.dropped([...document.querySelector('#soltar').files]); return [f.name, f.kind, (await editator.read(f.path, 0, 4)).length] }"))
+    assert page.evaluate("async () => (await editator.dropped([new File(['x'], 'C:/Windows/win.ini')])).length") == 0
     print('chat', page.evaluate('editator.chatState()'), '| drive', page.evaluate('editator.driveFolder()'))
     # El complemento también tiene que funcionar sin Node, ejecutado por el propio programa: así lo usa el chat.
     alone = subprocess.run([app, os.path.join(os.path.dirname(app), 'resources', 'claude', 'server', 'index.js')], input=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}) + '\n', capture_output=True, encoding='utf8', env={**os.environ, 'ELECTRON_RUN_AS_NODE': '1'}, timeout=60)

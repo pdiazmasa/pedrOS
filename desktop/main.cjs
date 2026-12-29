@@ -280,7 +280,7 @@ const actions = {
   async stopTranscribing() { listening?.control.abort(); listening?.child?.kill() },
   /* Proxies */
   async makeProxy(_, id, file, options) { return video.make(id, await check(file), options) },
-  async stopProxy() { video.stop() },
+  async stopProxy(_, id) { video.stop(id) },
   async dropProxy(_, id) { await video.drop(id) },
   /** Qué hay en este ordenador, para poder explicar por qué algo va lento. */
   async machine() {

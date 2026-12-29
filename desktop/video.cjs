@@ -13,8 +13,16 @@ const ENCODERS = [
 
 module.exports = ({ binary, folder, tell }) => {
   let encoder = null
-  let current = null // { id, child }
-  let line = Promise.resolve()
+  const jobs = new Set() // { id, child, stopped }
+  // Dos a la vez en un equipo con sitio: leer 4K ocupa el procesador y la gráfica se queda esperando.
+  const lanes = os.cpus().length >= 12 && os.totalmem() > 12e9 ? 2 : 1
+  const waiting = []
+  let busy = 0
+  const turn = async (task) => {
+    if (busy >= lanes) await new Promise((resolve) => waiting.push(resolve))
+    else busy++
+    try { return await task() } finally { if (waiting.length) waiting.shift()(); else busy-- }
+  }
 
   /** Lanza ffmpeg sin quitarle sitio al editor. */
   const run = (args, { onLine, keep } = {}) => new Promise((resolve, reject) => {
@@ -47,10 +55,11 @@ module.exports = ({ binary, folder, tell }) => {
   return {
     pick,
     /** `short`: lado corto. Con `master`, una copia a tamaño completo y mucha calidad, para lo que la ventana no sabe leer. */
-    make(...args) { const next = line.then(() => this.create(...args)); line = next.catch(() => {}); return next }, // de uno en uno
+    make(...args) { return turn(() => this.create(...args)) },
     async create(id, source, { short = 720, master = false } = {}) {
       checkId(id)
-      const job = (current = { id, child: null, stopped: false })
+      const job = { id, child: null, stopped: false }
+      jobs.add(job)
       const target = fileOf(id, master)
       const temporary = `${target}.tmp.mp4`
       try {
@@ -69,13 +78,13 @@ module.exports = ({ binary, folder, tell }) => {
         const size = Math.max(240, Math.min(1080, Math.round(short)))
         const filter = master ? 'format=yuv420p' : `scale='if(gt(iw,ih),-2,${size})':'if(gt(iw,ih),${size},-2)':flags=bilinear,format=yuv420p`
         const rate = master ? ['-b:v', '90M', '-maxrate', '130M', '-bufsize', '180M', '-g', '25'] : ['-b:v', `${Math.round(6 * (size / 720) ** 2)}M`, '-g', '12', '-bf', '0']
-        const convert = (decoder) => run(['-y', ...decoder, '-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-vf', filter, '-fps_mode', 'passthrough', '-c:v', ...option, ...rate, '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000', '-video_track_timescale', '90000', '-movflags', '+faststart', '-progress', 'pipe:1', temporary], { onLine, keep: job })
-        try {
-          await convert(['-hwaccel', 'auto'])
-        } catch (error) {
-          // Hay vídeos que la gráfica no sabe leer: con el procesador.
-          if (job.stopped) throw error
-          await convert([])
+        const convert = (decoder, scaling = filter) => run(['-y', ...decoder, '-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-vf', scaling, '-fps_mode', 'passthrough', '-c:v', ...option, ...rate, '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000', '-video_track_timescale', '90000', '-movflags', '+faststart', '-progress', 'pipe:1', temporary], { onLine, keep: job })
+        // De lo más rápido a lo más compatible. Si la gráfica no sabe leer un vídeo, falla al empezar y se pasa a lo siguiente.
+        const ways = [[['-hwaccel', 'auto']], [[]]]
+        // Con NVIDIA, leer, reducir y codificar sin sacar las imágenes de la tarjeta.
+        if (option[0] === 'h264_nvenc' && !master) ways.unshift([['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'], `scale_cuda='if(gt(iw,ih),-2,${size})':'if(gt(iw,ih),${size},-2)':format=yuv420p`])
+        for (const [n, way] of ways.entries()) {
+          try { await convert(...way); break } catch (error) { if (job.stopped || n === ways.length - 1) throw error }
         }
         await fsp.rename(temporary, target)
         return { path: target, size: (await fsp.stat(target)).size }
@@ -83,11 +92,12 @@ module.exports = ({ binary, folder, tell }) => {
         await fsp.rm(temporary, { force: true }).catch(() => {})
         throw error
       } finally {
-        current = null
+        jobs.delete(job)
       }
     },
-    stop() { if (current) { current.stopped = true; current.child?.kill() } },
-    async drop(id) { checkId(id); if (current?.id === id) this.stop(); for (const master of [false, true]) await fsp.rm(fileOf(id, master), { force: true }).catch(() => {}) },
+    /** Para uno o, sin `id`, todos. */
+    stop(id) { for (const job of jobs) if (!id || job.id === id) { job.stopped = true; job.child?.kill() } },
+    async drop(id) { checkId(id); this.stop(id); for (const master of [false, true]) await fsp.rm(fileOf(id, master), { force: true }).catch(() => {}) },
     available: () => fs.existsSync(binary),
   }
 }

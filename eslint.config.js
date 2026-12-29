@@ -24,6 +24,8 @@ export default defineConfig([
     },
     rules: {
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      // Usar algo antes de definirlo rompe la pantalla al abrirla.
+      'no-use-before-define': ['error', { functions: false, classes: false, variables: false }],
     },
   },
 ])

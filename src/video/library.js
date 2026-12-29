@@ -255,7 +255,8 @@ export async function relink(picked, media) {
 
 /* ── Copias ligeras, de una en una ── */
 const queue = []
-let working = null // { id, control }
+const working = new Map() // id → control
+const LANES = disk?.version >= 6 ? 2 : 1 // el programa hace dos proxies a la vez si el ordenador da para ello
 
 /** Deja listo cada archivo: si falta la copia y está el original, la crea por detrás. */
 export async function prepare(media) {
@@ -315,10 +316,11 @@ async function fast(file) {
 }
 
 async function work() {
-  if (working || !queue.length) return
+  if (working.size >= LANES || !queue.length) return
   const id = queue.shift()
   const control = new AbortController()
-  working = { id, control }
+  working.set(id, control)
+  work()
   try {
     if (canProxy) {
       const off = disk.onProxy((done) => { if (done.id === id) setStatus(id, { ready: 'original', progress: done.progress }) })
@@ -346,7 +348,7 @@ async function work() {
     if (e.name !== 'AbortError') console.error('Copia ligera:', e)
     setStatus(id, { ready: 'original' })
   } finally {
-    working = null
+    working.delete(id)
     work()
   }
 }
@@ -357,7 +359,7 @@ export async function forget(ids) {
   for (const id of ids.filter((i) => !common.has(i))) {
     const index = queue.indexOf(id)
     if (index >= 0) queue.splice(index, 1)
-    if (working?.id === id) { working.control.abort(); if (canProxy) disk.stopProxy().catch(() => {}) }
+    if (working.has(id)) { working.get(id).abort(); if (canProxy) disk.stopProxy(id).catch(() => {}) }
     if (canProxy) disk.dropProxy(id).catch(() => {})
     originals.delete(id); sources.delete(id); status.delete(id); pictures.delete(id); peaks.delete(id)
     await Promise.all([forgetKey(`copy:${id}`), forgetKey(`wave:${id}`), forgetKey(`notas:${id}`), forgetKey(`camino:${id}`), forgetKey(`path:${id}`), forgetKey(`completo:${id}`), forgetKey(`handle:${id}`)]).catch(() => {})
