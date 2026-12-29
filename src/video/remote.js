@@ -18,6 +18,7 @@ import { loadLuts, LOGS } from './lut'
 import {
   BLENDS, FORMATS, TRANSITIONS, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, durationOf, find, frameSize, freeze, importMedia, layout, layoutOverlays, lengthOf, moveClip, placeCaptions, placeOf, placeWords, putTransition, remove, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption,
 } from './model'
+import { gather, isNest, nest, unnest } from './nest'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
 import { drawFrame } from './render'
@@ -85,6 +86,7 @@ Operaciones para «editar» (en orden):
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…).
+- {op:"subproyecto", ids:[…], nombre?}  Mete esos elementos en un subproyecto: un solo elemento que se puede mover, animar, acelerar y recortar entero.   - {op:"deshacer_subproyecto", id}  Los deja sueltos otra vez.
 - {op:"borrar", id}  Deja el hueco.   - {op:"cerrar_huecos"}  Junta los clips.
 - {op:"cortar", tiempo, id?}  Sin id corta el clip que hay ahí.
 - {op:"mover", id, posicion}  Cambia el orden de un clip y los deja todos seguidos.
@@ -106,7 +108,7 @@ export function describe(project, name, files) {
   const title = (item) => project.media[item.media]?.name
   const rest = ({ id, media, ...values }) => ({ id, archivo: title({ media }), ...values })  
   const known = new Map(files.map((f) => [f.id, { id: f.id, nombre: f.file.name, tipo: f.kind }]))
-  for (const [id, m] of Object.entries(project.media)) known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
+  for (const [id, m] of Object.entries(project.media)) if (m.kind !== 'nest') known.set(id, { id, nombre: m.name, tipo: m.kind, ...(m.duration && { duracion: r2(m.duration) }), ...(m.width && { tamano: `${m.width}×${m.height}` }), importado: true, ...(m.code && { animacion: true }) })
   return {
     proyecto: { nombre: name, formato: project.format, fps: project.fps ?? 30, duracion: r2(durationOf(project)) },
     clips: layout(project).map(({ clip, start, end }) => ({ inicio: r2(start), fin: r2(end), ...rest(clip) })),
@@ -148,7 +150,8 @@ async function sourceOf(project, file) {
     }
   } else {
     if (!total) throw new Error('El montaje está vacío.')
-    await Promise.all([loadFonts(project), loadLuts(project), loadCutout(project)])
+    const everything = gather(project)
+    await Promise.all([loadFonts(everything), loadLuts(everything), loadCutout(everything)])
     const size = frameSize(project.format, 720)
     const canvas = new OffscreenCanvas(size.width, size.height)
     const context = canvas.getContext('2d', { alpha: false })
@@ -413,6 +416,15 @@ const OPS = {
     return update(project, id, { color: await autoColor(project, id) })
   },
   cerrar_huecos: (project) => closeGaps(project),
+  subproyecto(project, { ids, nombre }) {
+    if (!Array.isArray(ids) || !ids.length) throw new Error('falta «ids»')
+    for (const id of ids) need(project, id)
+    return nest(project, ids, String(nombre ?? '').slice(0, 60) || undefined)[0]
+  },
+  deshacer_subproyecto(project, { id }) {
+    if (!isNest(project, need(project, id).item)) throw new Error('no es un subproyecto')
+    return unnest(project, id)[0]
+  },
   borrar: (project, { id }) => remove(project, need(project, id).item.id),
   cortar: (project, { tiempo, id }) => split(project, when(tiempo), id && need(project, id).item.id),
   mover(project, { id, posicion }) {

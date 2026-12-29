@@ -44,11 +44,11 @@ function Curve({ points, onChange, onEnd }) {
 }
 
 /** Velocidad de un vídeo o un audio: la misma todo el rato o en curva. */
-export default function SpeedPanel({ item, video, set, endGroup }) {
+export default function SpeedPanel({ item, video, nested, set, endGroup }) {
   const mode = item.curve ? 'curve' : 'steady'
   return (
     <div className="space-y-3">
-      <Segmented label="Velocidad" options={[{ id: 'steady', label: 'Estándar' }, { id: 'curve', label: 'Curva' }]} value={mode} onChange={(next) => next !== mode && set(next === 'curve' ? { curve: toCurve(item, CURVES[0].points), speed: undefined } : { curve: undefined })} />
+      {!nested && <Segmented label="Velocidad" options={[{ id: 'steady', label: 'Estándar' }, { id: 'curve', label: 'Curva' }]} value={mode} onChange={(next) => next !== mode && set(next === 'curve' ? { curve: toCurve(item, CURVES[0].points), speed: undefined } : { curve: undefined })} />}
       {item.curve ? (
         <>
           <div className="grid grid-cols-4 gap-2">

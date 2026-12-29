@@ -16,7 +16,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker }) {
   const [visit, setVisit] = useState(null) // por dónde ha pasado Claude: { key, name, text, ids }
   const line = useRef(Promise.resolve())
   const { start, job } = maker
-  useEffect(() => { live.current = { project, name, files, folder, job } })
+  useEffect(() => { live.current = { project, name, files, folder, job, edit } })
 
   useEffect(() => {
     if (!ready) return undefined
@@ -28,7 +28,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker }) {
       const next = await operate(before, operaciones, live.current.files)
       if (live.current.project !== before) throw new Error('El usuario ha cambiado algo mientras tanto. Vuelve a mirar el montaje.')
       // Al momento, sin esperar a que se pinte: puede llegar otra petición enseguida.
-      return done(before, edit(() => next), { resumen, agente })
+      return done(before, live.current.edit(() => next), { resumen, agente })
     }
     function done(before, after, { resumen, agente }) {
       live.current = { ...live.current, project: after }
@@ -55,7 +55,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker }) {
         const [item] = await importFiles([{ file: await saveAnimation(made, live.current.folder, title) }])
         const before = live.current.project
         const next = await placeAnimation(before, { ...item, code: wanted.code }, o)
-        return { archivo: item.id, ...done(before, edit(() => next), { ...about, resumen: about.resumen || title }) }
+        return { archivo: item.id, ...done(before, live.current.edit(() => next), { ...about, resumen: about.resumen || title }) }
       })()
       const slow = new Promise((resolve) => setTimeout(resolve, 95000, { en_marcha: true, nota: 'Sigue dibujándose. Mira ver_montaje dentro de un minuto; saldrá en «archivos» con «animacion».' }))
       work.catch((e) => { console.warn('Animación:', e); setSaid('La animación ha fallado') })
@@ -94,7 +94,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker }) {
         return { hecho: true }
       },
     })
-  }, [edit, id, navigate, ready, start])
+  }, [id, navigate, ready, start])
   useEffect(() => {
     if (!said) return undefined
     const timer = setTimeout(setSaid, 8000, '')

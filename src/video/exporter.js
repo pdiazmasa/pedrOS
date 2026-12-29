@@ -10,7 +10,8 @@ import { requireEffects } from './effects'
 import { loadFonts } from './fonts'
 import { drawable } from './player'
 import { scheduleSound } from './sound'
-import { drawFrame, widthOf } from './render'
+import { gather, innerOf, planOf } from './nest'
+import { drawFrame, paintInner, widthOf } from './render'
 import { requireSmooth, smoothAll } from './smooth'
 import { loadPaths } from './steady'
 
@@ -60,29 +61,99 @@ async function* reversedAt(video, times, clip, media, width) {
   } finally { await frames.return() }
 }
 
+/** Fotogramas de un instante a tamaño completo. `opened`: los archivos que se abren, para cerrarlos al acabar. */
+async function stillFrames(project, layers, time, short, opened) {
+  const frames = new Map()
+  for (const place of layers) {
+    if (time < place.start || time >= place.end) continue
+    const { media, id } = place.clip
+    const { kind, name, alpha } = project.media[media]
+    if (kind === 'nest') {
+      const plan = planOf(innerOf(project, media))
+      const { width, height } = frameSize(plan.project.format, short)
+      const canvas = new OffscreenCanvas(width, height)
+      const at = sourceAt(place, time)
+      paintInner(canvas, plan, at, await stillFrames(plan.project, plan.layers, at, short, opened), width, height)
+      frames.set(id, drawable(canvas, at, undefined, undefined, true))
+      continue
+    }
+    if (kind === 'image') { const image = await picture(media); if (image) frames.set(id, drawable(image)); continue }
+    const source = await full(media, 'video')
+    if (!source) throw new Error(`Falta el archivo ${name}.`)
+    opened.push(source)
+    const frame = await new CanvasSink(source.video, { alpha: Boolean(alpha) }).getCanvas(sourceAt(place, time))
+    if (frame) frames.set(id, drawable(frame.canvas, frame.timestamp, undefined, media, alpha))
+  }
+  return frames
+}
 /** Un fotograma del montaje, a tamaño completo, en PNG. */
 export async function exportStill(project, time) {
-  const { width, height } = frameSize(project.format, project.short ?? 1080)
+  const short = project.short ?? 1080
+  const { width, height } = frameSize(project.format, short)
   const canvas = new OffscreenCanvas(width, height)
   const places = layout(project)
   const opened = []
-  const frames = new Map()
+  const everything = gather(project)
   try {
-    await Promise.all([loadFonts(project), requireLuts(project), requireCutout(project), loadPaths(project, new AbortController().signal)])
-    for (const place of [...places, ...layoutOverlays(project)]) {
-      if (time < place.start || time >= place.end) continue
-      const { kind, name } = project.media[place.clip.media]
-      if (kind === 'image') { const image = await picture(place.clip.media); if (image) frames.set(place.clip.id, drawable(image)); continue }
-      const source = await full(place.clip.media, 'video')
-      if (!source) throw new Error(`Falta el archivo ${name}.`)
-      opened.push(source)
-      const frame = await new CanvasSink(source.video, { alpha: Boolean(project.media[place.clip.media].alpha) }).getCanvas(sourceAt(place, time))
-      if (frame) frames.set(place.clip.id, drawable(frame.canvas, frame.timestamp, undefined, place.clip.media, project.media[place.clip.media].alpha))
-    }
+    await Promise.all([loadFonts(everything), requireLuts(everything), requireCutout(everything), loadPaths(everything, new AbortController().signal)])
+    const frames = await stillFrames(project, [...places, ...layoutOverlays(project)], time, short, opened)
     drawFrame(canvas.getContext('2d', { alpha: false }), width, height, project, time, frames, places)
     return await canvas.convertToBlob({ type: 'image/png' })
   } finally {
     for (const { input } of opened) input.dispose()
+  }
+}
+
+/**
+ * Da en orden los fotogramas de un montaje. `clock(n)`: segundo del montaje en el fotograma n (dentro de un subproyecto va a su ritmo).
+ * `sources`: { opened, images }. Se pide con `take(n)`, siempre hacia delante.
+ */
+function follow({ project, layers }, { short, total, clock, sources }) {
+  const { opened, images } = sources
+  const { width, height } = frameSize(project.format, short)
+  const readers = new Map() // id de clip → fotogramas en orden, o el subproyecto
+  function start(place, first) {
+    const { clip } = place
+    if (project.media[clip.media].kind === 'nest') {
+      const plan = planOf(innerOf(project, clip.media))
+      const size = frameSize(plan.project.format, short)
+      const canvas = new OffscreenCanvas(size.width, size.height)
+      const inside = follow(plan, { short, total, clock: (n) => sourceAt(place, clock(n)), sources })
+      return {
+        async next(n) { const at = sourceAt(place, clock(n)); paintInner(canvas, plan, at, await inside.take(n), size.width, size.height); return { value: drawable(canvas, at, undefined, undefined, true) } },
+        return: () => inside.close(),
+      }
+    }
+    const times = (function* times() {
+      for (let n = first; n < total && clock(n) < place.end; n++) yield Math.min(sourceAt(place, clock(n)), clip.out)
+    })()
+    const { video: track } = opened.get(clip.media)
+    const media = project.media[clip.media]
+    if (media.alpha) return clearAt(track, times, clip.media)
+    if (clip.reverse) return reversedAt(track, times, clip, media, widthOf(clip, media, width, height))
+    return (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media)
+  }
+  return {
+    async take(n) {
+      const time = clock(n)
+      const frames = new Map()
+      for (const place of layers) {
+        const { clip } = place
+        const inside = time >= place.start && time < place.end
+        if (images.has(clip.media)) {
+          if (inside) frames.set(clip.id, images.get(clip.media))
+        } else if (inside) {
+          if (!readers.has(clip.id)) readers.set(clip.id, start(place, n))
+          const { value } = await readers.get(clip.id).next(n)
+          if (value) frames.set(clip.id, value)
+        } else if (readers.has(clip.id)) {
+          await readers.get(clip.id).return()
+          readers.delete(clip.id)
+        }
+      }
+      return frames
+    },
+    async close() { for (const reader of readers.values()) await reader.return().catch(() => {}) },
   }
 }
 
@@ -96,7 +167,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
   const captions = placeCaptions(project)
   const stop = () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 
-  const layers = [...places, ...layoutOverlays(project)]
+  const everything = gather(project)
   const opened = new Map()
   const images = new Map()
   for (const [id, { kind, name }] of Object.entries(usedMedia(project))) {
@@ -111,12 +182,12 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
     if (!source) throw new Error(`Falta el archivo ${name}.`)
     opened.set(id, source)
   }
-  await loadFonts(project)
-  await requireLuts(project)
-  await requireCutout(project)
-  requireSmooth(project)
-  requireEffects(project)
-  await loadPaths(project, signal)
+  await loadFonts(everything)
+  await requireLuts(everything)
+  await requireCutout(everything)
+  requireSmooth(everything)
+  requireEffects(everything)
+  await loadPaths(everything, signal)
   await ensureAac()
 
   // El sonido se mezcla entero antes: ocupa poco y así no puede desajustarse.
@@ -139,7 +210,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
   const audio = mixed && new AudioBufferSource(AAC)
   if (audio) output.addAudioTrack(audio)
 
-  const readers = new Map() // id de clip → fotogramas en orden
+  const reader = follow({ project, layers: [...places, ...layoutOverlays(project)] }, { short, total, clock: (n) => n / fps, sources: { opened, images } })
   try {
     await output.start()
     const sound = audio ? audio.add(mixed).then(() => audio.close()) : null
@@ -147,28 +218,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
     for (let i = 0; i < total; i++) {
       stop()
       const time = i / fps
-      const frames = new Map()
-      for (const place of layers) {
-        const { clip } = place
-        const inside = time >= place.start && time < place.end
-        if (images.has(clip.media)) {
-          if (inside) frames.set(clip.id, images.get(clip.media))
-        } else if (inside) {
-          if (!readers.has(clip.id)) {
-            const first = i
-            const times = (function* times() {
-              for (let n = first; n / fps < place.end; n++) yield Math.min(sourceAt(place, n / fps), clip.out)
-            })()
-            const { video: track } = opened.get(clip.media)
-            readers.set(clip.id, project.media[clip.media].alpha ? clearAt(track, times, clip.media) : clip.reverse ? reversedAt(track, times, clip, project.media[clip.media], widthOf(clip, project.media[clip.media], width, height)) : (clip.smooth && !clip.hold ? pairsAt : singlesAt)(new VideoSampleSink(track), times, clip.media))
-          }
-          const { value } = await readers.get(clip.id).next()
-          if (value) frames.set(clip.id, value)
-        } else if (readers.has(clip.id)) {
-          await readers.get(clip.id).return()
-          readers.delete(clip.id)
-        }
-      }
+      const frames = await reader.take(i)
       drawFrame(context, width, height, project, time, frames, places, captions)
       await video.add(time, 1 / fps)
       if (i % 10 === 0) onProgress(i / total)
@@ -180,7 +230,7 @@ export async function exportVideo(project, { short, fps = project.fps ?? 30, qua
     await output.cancel().catch(() => {})
     throw e
   } finally {
-    for (const reader of readers.values()) await reader.return().catch(() => {})
+    await reader.close()
     for (const { input } of opened.values()) input.dispose()
   }
 }

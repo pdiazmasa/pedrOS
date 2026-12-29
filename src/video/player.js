@@ -7,7 +7,8 @@ import { loadLuts } from './lut'
 import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt } from './model'
 import { fontsOf, loadFonts } from './fonts'
 import { loadCutout } from './cutout'
-import { drawFrame, widthOf } from './render'
+import { gather, innerOf, planOf } from './nest'
+import { drawFrame, paintInner, widthOf } from './render'
 import { scheduleSound } from './sound'
 import { loadPaths } from './steady'
 import { viewSize } from './view'
@@ -37,6 +38,17 @@ export async function framesAt(project, layers, time, rough = false, cache = new
   for (const place of layers) {
     if (time < place.start || time >= place.end) continue
     try {
+      if (project.media[place.clip.media]?.kind === 'nest') {
+        const plan = planOf(innerOf(project, place.clip.media))
+        const key = `nest|${place.clip.id}`
+        const own = old.get(key) ?? { frames: new Map(), canvas: new OffscreenCanvas(1, 1) }
+        cache.set(key, own)
+        const at = sourceAt(place, time)
+        const { width, height } = frameSize(plan.project.format, short)
+        paintInner(own.canvas, plan, at, await framesAt(plan.project, plan.layers, at, rough, own.frames, short), width, height)
+        frames.set(place.clip.id, drawable(own.canvas, at, undefined, undefined, true))
+        continue
+      }
       if (project.media[place.clip.media]?.kind === 'image') {
         const image = await picture(place.clip.media)
         if (image) frames.set(place.clip.id, drawable(image))
@@ -121,7 +133,55 @@ class Reader {
     return this.current && drawable(this.current.canvas, this.current.timestamp, next && drawable(next.canvas, next.timestamp), this.media, this.project.media[this.media]?.alpha)
   }
 
+  ready() { return this.queue.length > 0 || Boolean(this.current) }
+
   close() { this.closed = true; this.wake?.() }
+}
+
+/** Abre los clips que tocan o están a punto, y cierra los que ya han pasado. */
+function openReaders(readers, layers, time, project, short) {
+  for (const place of layers) {
+    const { clip, start, end } = place
+    const near = time < end && time >= start - AHEAD
+    const reader = readers.get(clip.id)
+    const from = () => sourceAt(place, Math.max(time, start))
+    if (near && !reader) readers.set(clip.id, project.media[clip.media]?.kind === 'nest' ? new NestReader(clip, from(), project, short) : new Reader(clip, from(), project, short))
+    else if (!near && reader) { reader.close(); readers.delete(clip.id) }
+  }
+}
+/** Los fotogramas que tocan en `time`. */
+function takeFrames(readers, layers, time) {
+  const frames = new Map()
+  for (const place of layers) {
+    if (time < place.start || time >= place.end) continue
+    const frame = readers.get(place.clip.id)?.at(sourceAt(place, time))
+    if (frame) frames.set(place.clip.id, frame)
+  }
+  return frames
+}
+const allReady = (readers, layers, time) => layers.every((p) => time < p.start || time >= p.end || readers.get(p.clip.id)?.ready(sourceAt(p, time)))
+
+/** Un subproyecto en marcha: lee sus clips y da el montaje de dentro ya dibujado. */
+class NestReader {
+  constructor(clip, from, project, short) {
+    this.plan = planOf(innerOf(project, clip.media))
+    this.short = short
+    this.readers = new Map()
+    this.canvas = new OffscreenCanvas(1, 1)
+    openReaders(this.readers, this.plan.layers, from, this.plan.project, short)
+  }
+
+  ready(time) { return allReady(this.readers, this.plan.layers, time) }
+
+  at(time) {
+    const { project, layers } = this.plan
+    openReaders(this.readers, layers, time, project, this.short)
+    const { width, height } = frameSize(project.format, this.short)
+    paintInner(this.canvas, this.plan, time, takeFrames(this.readers, layers, time), width, height)
+    return drawable(this.canvas, time, undefined, undefined, true)
+  }
+
+  close() { for (const reader of this.readers.values()) reader.close(); this.readers.clear() }
 }
 
 export class Player {
@@ -141,9 +201,10 @@ export class Player {
     this.project = project
     this.places = layout(project)
     this.layers = [...this.places, ...layoutOverlays(project)]
-    for (const load of [loadLuts, loadPaths, loadCutout]) load(project).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
-    const fonts = fontsOf(project).join()
-    if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(project).then(() => { if (!this.playing) this.seek(this.time) }) }
+    const everything = gather(project)
+    for (const load of [loadLuts, loadPaths, loadCutout]) load(everything).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
+    const fonts = fontsOf(everything).join()
+    if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(everything).then(() => { if (!this.playing) this.seek(this.time) }) }
     this.captions = placeCaptions(project)
     this.duration = durationOf(project)
     const { width, height } = frameSize(project.format, this.short)
@@ -211,7 +272,7 @@ export class Player {
     this.open(start)
     // Se espera al primer fotograma para que no arranque en negro.
     const limit = performance.now() + 1500
-    while (!run.stopped && performance.now() < limit && this.places.some((p) => start >= p.start && start < p.end && !this.readers.get(p.clip.id)?.queue.length)) await wait(10)
+    while (!run.stopped && performance.now() < limit && !allReady(this.readers, this.places, start)) await wait(10)
     if (run.stopped) return
     const origin = this.audio.currentTime + 0.08 - start
     for (const sound of silent ? [] : soundtrack(this.project)) {
@@ -240,30 +301,14 @@ export class Player {
       }
       this.time = time
       this.open(time)
-      const frames = new Map()
-      for (const place of this.layers) {
-        const { clip } = place
-        if (time < place.start || time >= place.end) continue
-        const frame = this.readers.get(clip.id)?.at(sourceAt(place, time))
-        if (frame) frames.set(clip.id, frame)
-      }
-      this.draw(time, frames)
+      this.draw(time, takeFrames(this.readers, this.layers, time))
       this.onTime(time)
       this.frame = requestAnimationFrame(step)
     }
     step()
   }
 
-  /** Abre los clips que tocan o están a punto, y cierra los que ya han pasado. */
-  open(time) {
-    for (const place of this.layers) {
-      const { clip, start, end } = place
-      const near = time < end && time >= start - AHEAD
-      const reader = this.readers.get(clip.id)
-      if (near && !reader) this.readers.set(clip.id, new Reader(clip, sourceAt(place, Math.max(time, start)), this.project, this.short))
-      else if (!near && reader) { reader.close(); this.readers.delete(clip.id) }
-    }
-  }
+  open(time) { openReaders(this.readers, this.layers, time, this.project, this.short) }
 
   halt() {
     if (this.run) {

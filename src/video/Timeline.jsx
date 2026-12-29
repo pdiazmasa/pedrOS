@@ -61,7 +61,7 @@ function TrackHead({ row, state, onChange }) {
   )
 }
 
-export default memo(function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
+export default memo(function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onOpen, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
   const scroller = useRef(null)
   const heads = useRef(null)
   const drag = useRef(null)
@@ -328,7 +328,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
   }
 
   // Lo que usan los bloques: siempre las mismas funciones, para que solo se repinte el que cambia.
-  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, edit })
+  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, open: onOpen, edit })
   const draw = (item, list, start, length, row, overlap = 0) => {
     const chosen = selected.includes(item.id)
     const left = PAD + start * px

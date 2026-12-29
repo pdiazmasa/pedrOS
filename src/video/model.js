@@ -10,6 +10,7 @@ export { lengthOf, speedOf } from './speed'
  * v: 3 (ver `upgrade`)   format: uno de FORMATS   fps, short: fotogramas por segundo y lado corto al exportar
  * markers: [s]   Marcadores de la línea de tiempo. Un clip, audio o capa puede tener los suyos (`markers`, segundos del original).
  * tracks: { 'clips' | 'captions-0' | 'texts-0' | 'overlays-1' | 'audio-0'…: { hidden?, muted?, locked? } }
+ *         Un subproyecto es un archivo más, con `kind: 'nest'` y otro proyecto dentro (nest.js).
  * media:  { [id]: { name, size, modified, kind: 'video' | 'audio' | 'image' | 'lut', duration, width, height, fps } }
  * clips:  [{ id, media, at, in, out, volume, zoom, x, y, fit?: 'contain' | 'blur', transition?: { type, duration },
  *           speed? | curve? (speed.js), pitch?, hold?, angle?, opacity?, flip?: true, turn?: 90 | 180 | 270, color?, filter?, lut?: { id, amount },
@@ -111,7 +112,7 @@ export function durationOf(project) {
   return end([...project.clips, ...project.overlays, ...project.texts]) || end(project.audio)
 }
 
-const LISTS = ['clips', 'audio', 'texts', 'overlays', 'effects', 'captions']
+export const LISTS = ['clips', 'audio', 'texts', 'overlays', 'effects', 'captions']
 export function find(project, id) {
   for (const list of LISTS) {
     const index = project[list].findIndex((i) => i.id === id)
@@ -255,11 +256,21 @@ export function rippleDelete(project, ids) {
 
 /** Archivos que salen en el montaje: { [id]: … }. En `media` puede haber más, importados y sin usar. */
 export function usedMedia(project) {
-  const used = new Set([...project.clips, ...project.audio, ...project.overlays, ...project.effects].flatMap((i) => [i.media, i.lut?.id]))
-  return Object.fromEntries(Object.entries(project.media).filter(([id]) => used.has(id)))
+  const used = new Set()
+  const look = (p) => {
+    for (const id of [...p.clips, ...p.audio, ...p.overlays, ...p.effects].flatMap((i) => [i.media, i.lut?.id])) {
+      if (!id || used.has(id)) continue
+      used.add(id)
+      if (project.media[id]?.kind === 'nest') look(project.media[id].project) // y los de sus subproyectos
+    }
+  }
+  look(project)
+  return Object.fromEntries(Object.entries(project.media).filter(([id, m]) => used.has(id) && m.kind !== 'nest'))
 }
-/** Quita del montaje y de la lista los archivos `ids`. */
-export function dropMedia(project, ids) {
+/** Quita del montaje y de la lista los archivos `ids`, también dentro de los subproyectos. */
+export function dropMedia(whole, ids) {
+  const nests = Object.entries(whole.media).filter(([, m]) => m.kind === 'nest').map(([id, m]) => { const { media, ...inner } = dropMedia({ ...m.project, media: {} }, ids); return [id, { ...m, project: inner }] }) // eslint-disable-line no-unused-vars
+  const project = nests.length ? { ...whole, media: { ...whole.media, ...Object.fromEntries(nests) } } : whole
   const keep = (i) => !ids.includes(i.media)
   const clean = (i) => (ids.includes(i.lut?.id) ? { ...i, lut: undefined } : i)
   return {
@@ -645,7 +656,25 @@ export function soundtrack(project) {
   const clips = places.flatMap(({ clip, start, overlap }, i) => (clip.hold ? [] : [sound(clip, start, { fadeIn: Math.max(overlap, clip.fadeIn ?? 0), fadeOut: Math.max(places[i + 1]?.overlap ?? 0, clip.fade ?? 0) })]))
   const audio = project.audio.filter((a) => a.at < end && !trackState(project, 'audio', a.track).muted).map((a) => sound(a, a.at, { dips: a.duck ? dips : null }))
   const over = project.overlays.filter((o) => o.duration === undefined && o.at < end && !trackState(project, 'overlays', o.track).muted).map((o) => sound(o, o.at))
-  return [...(trackState(project, 'clips').muted ? [] : clips), ...audio, ...over].filter((s) => (s.volume > 0 || s.keys) && s.out > s.in)
+  const all = [...(trackState(project, 'clips').muted ? [] : clips), ...audio, ...over].filter((s) => (s.volume > 0 || s.keys) && s.out > s.in)
+  return all.flatMap((s) => (project.media[s.media]?.kind === 'nest' ? soundsInside(project, s) : [s]))
+}
+/** Lo que suena dentro de un subproyecto, ya colocado en el montaje de fuera. */
+function soundsInside(project, nest) {
+  const rate = nest.speed ?? 1
+  const outside = (t) => round(nest.at + (t - nest.in) / rate)
+  return soundtrack({ ...project.media[nest.media].project, media: project.media }).flatMap((s) => {
+    const [start, end] = [s.at, s.at + lengthOf(s)]
+    const [a, b] = [Math.max(start, nest.in), Math.min(end, nest.out)]
+    if (b - a < 0.02) return []
+    const [from, to] = [sourceFrom(s, a - start), sourceFrom(s, b - start)]
+    return [{
+      ...s, at: outside(a), in: Math.min(from, to), out: Math.max(from, to), volume: s.volume * nest.volume * (nest.gain ?? 1),
+      ...(rate !== 1 && { speed: s.curve ? undefined : (s.speed ?? 1) * rate, curve: s.curve?.map(([t, v]) => [t, v * rate]), pitch: s.pitch || nest.pitch }),
+      fadeIn: Math.max(a === start ? s.fadeIn / rate : 0, a - nest.in < 0.02 ? nest.fadeIn : 0), fadeOut: Math.max(b === end ? s.fadeOut / rate : 0, nest.out - b < 0.02 ? nest.fadeOut : 0),
+      dips: s.dips?.map((d) => ({ at: outside(d.at), end: outside(d.end) })) ?? null,
+    }]
+  })
 }
 
 /** Antes los clips iban siempre seguidos, sin decir dónde empezaban. */
@@ -705,6 +734,12 @@ function separate(project) {
 /** Completa y repasa un proyecto que viene de fuera (la nube, otro ordenador o Claude): nada fuera de rango. */
 export function tidy(raw) {
   const project = upgrade({ ...emptyProject(), v: undefined, ...raw })
+  // Lo de dentro de los subproyectos se repasa igual.
+  for (const [id, m] of Object.entries(project.media)) {
+    if (m.kind !== 'nest') continue
+    const { media, ...inner } = tidy({ ...m.project, media: Object.fromEntries(Object.entries(project.media).map(([key, value]) => [key, value.kind === 'nest' ? { ...value, kind: 'video', project: undefined } : value])) }) // eslint-disable-line no-unused-vars
+    project.media = { ...project.media, [id]: { ...m, project: inner } }
+  }
   const number = (value, fallback, min = -Infinity, max = Infinity) => (Number.isFinite(value) ? clamp(value, min, max) : fallback)
   const common = (i) => ({
     ...i, id: i.id ?? newId(),

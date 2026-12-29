@@ -323,6 +323,14 @@ const SHAPES = {
   },
 }
 
+/** Dibuja un subproyecto en `canvas`, sin fondo. `plan`: ver planOf (nest.js). */
+export function paintInner(canvas, plan, time, frames, W, H) {
+  if (canvas.width !== W || canvas.height !== H) Object.assign(canvas, { width: W, height: H })
+  const ctx = canvas.getContext('2d')
+  ctx.clearRect(0, 0, W, H)
+  drawFrame(ctx, W, H, plan.project, time, frames, plan.places, plan.captions)
+}
+
 /** `frames`: id de clip → { width, height, draw(ctx, x, y, w, h) }. */
 export function drawFrame(ctx, W, H, project, time, frames, places = layout(project), captions = placeCaptions(project)) {
   ctx.globalAlpha = 1
@@ -439,8 +447,9 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
     ctx.globalAlpha = 1
   }
   const texts = shownTexts(project).filter((t) => time >= t.at && time < t.at + t.duration && t.text.trim())
-  const behind = texts.filter((t) => t.behind)
-  if (behind.length && seen.length) {
+  const person = seen.length > 0 && project.media[seen.at(-1).clip.media]?.kind !== 'nest'
+  const behind = person ? texts.filter((t) => t.behind) : []
+  if (behind.length) {
     for (const text of behind) drawText(ctx, W, H, text, time - text.at)
     // Encima, otra vez el vídeo, pero solo las personas.
     const place = seen.at(-1)
@@ -448,7 +457,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   }
   for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, project, place, frames, time)
   for (const effect of shownEffects(project)) if (time >= effect.at && time < effect.at + effect.duration) drawLayer(ctx, W, H, effect, time - effect.at)
-  for (const text of texts) if (!text.behind || !seen.length) drawText(ctx, W, H, text, time - text.at)
+  for (const text of texts) if (!text.behind || !person) drawText(ctx, W, H, text, time - text.at)
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption) drawCaption(ctx, W, H, caption, project.captionStyle, time)
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Ban, BetweenHorizontalStart, Clapperboard, FlipHorizontal2, Layers, Pipette, Replace, Rewind, RotateCcw, RotateCw, ScanFace, Type } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Ban, BetweenHorizontalStart, Clapperboard, FlipHorizontal2, FolderOpen, Layers, Pipette, Replace, Rewind, RotateCcw, RotateCw, ScanFace, Type } from 'lucide-react'
 import { ANIMATIONS, LOOPS } from './animate'
 import { autoColor, findScenes, followPeople } from './assist'
 import { CaptionStyle } from './CaptionsPanel'
@@ -7,7 +7,7 @@ import { ColorLook } from './ColorLook'
 import EffectPanel from './EffectPanel'
 import { Actions, Cell, Color, Group, Key, Num, Prop, Row, Slider, Toggle } from './controls'
 import { FontPicker } from './TextPanel'
-import { FIELD, Icon, SECONDARY, Segmented } from './kit'
+import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import { BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
@@ -23,6 +23,7 @@ const FITS = [{ id: 'cover', label: 'Rellenar' }, { id: 'contain', label: 'Enter
 const TABS = {
   video: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['color', 'Ajuste']],
   image: [['image', 'Foto'], ['motion', 'Animación'], ['color', 'Ajuste']],
+  nest: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['color', 'Ajuste']],
   audio: [['sound', 'Básico'], ['speed', 'Velocidad']],
   text: [['image', 'Texto'], ['motion', 'Animación']],
 }
@@ -141,11 +142,11 @@ function Sound({ item, media, set, context, endGroup, children }) {
       <Prop context={context} prop="volume" label="Volumen" max={2} rest={1} />
       <Slider label="Aparición" rest={0} value={item.fadeIn ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fadeIn: v || undefined }, 'fadeIn')} onEnd={endGroup} />
       <Slider label="Desaparición" rest={0} value={item.fade ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fade: v || undefined }, 'fade')} onEnd={endGroup} />
-      <div className="border-t border-border pt-1">
+      {media.kind !== 'nest' && <div className="border-t border-border pt-1">
         <Toggle label="Normalizar intensidad" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
         <Toggle label="Reducir ruido" checked={Boolean(item.denoise)} onChange={(on) => set({ denoise: on || undefined })} />
-      </div>
-      <Beats item={item} media={media} set={set} />
+      </div>}
+      {media.kind !== 'nest' && <Beats item={item} media={media} set={set} />}
       {children}
     </div>
   )
@@ -241,7 +242,7 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState('basic')
@@ -268,6 +269,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
   const section = tabs.some(([id]) => id === wanted) ? wanted : tabs[0][0]
   const type = item.transition?.type ?? 'none'
   const moving = media?.kind === 'video' && !item.hold
+  const nested = media?.kind === 'nest'
 
   async function removeSilences() {
     setBusy(true)
@@ -290,6 +292,12 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
       {section === 'image' && list === 'texts' && <><TextPanel item={item} set={set} context={context} endGroup={endGroup} /><Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
 
+      {nested && section === 'image' && (
+        <div className="flex gap-2">
+          <button type="button" onClick={() => onOpen(item.id)} className={`flex flex-1 items-center justify-center gap-1.5 ${PRIMARY}`}><FolderOpen className="h-4 w-4" strokeWidth={1.75} />Abrir</button>
+          <button type="button" title="Deja lo de dentro suelto en el montaje" onClick={() => onUnwrap(item.id)} className={`flex-1 ${SECONDARY}`}>Deshacer</button>
+        </div>
+      )}
       {section === 'image' && media?.kind === 'video' && <Segmented label="Vídeo" options={[{ id: 'basic', label: 'Básico' }, { id: 'cutout', label: 'Quitar fondo' }]} value={part} onChange={(next) => { setPart(next); onBrush(null) }} />}
       {section === 'image' && media?.kind === 'video' && part === 'cutout' && <Cutout item={item} set={set} endGroup={endGroup} brush={brush} onBrush={onBrush} />}
 
@@ -303,7 +311,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
                 { icon: RotateCw, label: 'Girar 90°', run: () => set({ turn: ((item.turn ?? 0) + 90) % 360 || undefined }) },
                 { icon: FlipHorizontal2, label: 'Espejo', on: Boolean(item.flip), run: () => set({ flip: item.flip ? undefined : true }) },
                 moving && { icon: Rewind, label: 'Marcha atrás', on: Boolean(item.reverse), run: () => set({ reverse: item.reverse ? undefined : true }) },
-                { icon: Replace, label: 'Cambiar archivo', short: 'Cambiar', run: () => onSwap(item.id) },
+                !nested && { icon: Replace, label: 'Cambiar archivo', short: 'Cambiar', run: () => onSwap(item.id) },
                 { icon: over ? BetweenHorizontalStart : Layers, label: over ? 'Pasar al montaje' : 'Poner encima', short: over ? 'Al montaje' : 'Encima', run: () => edit((p) => (over ? toClip : toOverlay)(p, item.id)) },
                 moving && !over && { icon: ScanFace, label: 'Encuadrar a las personas', short: 'Encuadrar', busy: 'Buscando personas…', run: async () => { set(await followPeople(project, item)) } },
                 moving && { icon: Clapperboard, label: 'Dividir por escenas', short: 'Escenas', busy: 'Buscando cambios de plano…', run: async () => { const cuts = await findScenes(item.media, item.in, item.out); if (!cuts.length) return 'Es un solo plano.'; edit((p) => splitAt(p, item.id, cuts)); return null } },
@@ -325,7 +333,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       {section === 'sound' && (
         <Sound item={item} media={media} set={set} context={context} endGroup={endGroup}>
           {list === 'audio' && <Toggle label="Bajar cuando se habla" checked={Boolean(item.duck)} disabled={!captions && !item.duck} onChange={(on) => set({ duck: on || undefined })}>{!captions && <span className="ml-1 text-muted-foreground">(necesita subtítulos)</span>}</Toggle>}
-          {list === 'clips' && (
+          {list === 'clips' && !nested && (
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button type="button" onClick={() => edit((p) => detachAudio(p, item.id))} className={SECONDARY}>Separar audio</button>
               <button type="button" disabled={busy} onClick={removeSilences} className={SECONDARY}>{busy ? 'Escuchando…' : 'Quitar silencios'}</button>
@@ -334,12 +342,12 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
         </Sound>
       )}
 
-      {section === 'speed' && <SpeedPanel item={item} video={list !== 'audio'} set={set} endGroup={endGroup} />}
+      {section === 'speed' && <SpeedPanel item={item} nested={nested} video={list !== 'audio' && !nested} set={set} endGroup={endGroup} />}
       {section === 'motion' && <Motion item={item} set={set} endGroup={endGroup} text={list === 'texts'} />}
 
       {section === 'color' && (
         <>
-          <ColorLook item={item} set={set} endGroup={endGroup} lut={media.kind === 'video'} luts={luts} onLut={onLut} action={<Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); set({ color }) }} />} />
+          <ColorLook item={item} set={set} endGroup={endGroup} lut={media.kind === 'video' || nested} luts={luts} onLut={onLut} action={!nested && <Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); set({ color }) }} />} />
           {!over && project.clips.length > 1 && <button type="button" onClick={() => edit((p) => updateClips(p, { color: item.color, filter: item.filter, lut: item.lut }))} className={`w-full ${SECONDARY}`}>Aplicar a todos</button>}
         </>
       )}

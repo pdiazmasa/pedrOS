@@ -7,7 +7,7 @@ import { offsetOf } from './speed'
 import { minutes } from './useTime'
 
 const NAME = 15 // tira con el nombre
-const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', effects: 'bg-[#6a3f8f]', filter: 'bg-[#2f6f63]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', audio: 'bg-[#1f4470]' }
+const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', effects: 'bg-[#6a3f8f]', filter: 'bg-[#2f6f63]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', nest: 'bg-[#5b4bb5]', audio: 'bg-[#1f4470]' }
 
 /** Miniaturas del trozo que se ve. */
 const Strip = memo(function Strip({ media, info, from, width, px, speed, height, reverse, seen0, seen1 }) {
@@ -85,6 +85,7 @@ function describe(item, list, info) {
   if (list === 'texts') return [`Texto: ${item.text}`, TINT.texts, item.text || 'Texto']
   if (list === 'effects') return [`${item.type === 'filter' ? 'Filtro' : 'Efecto'}: ${effectLabel(item)}`, item.type === 'filter' ? TINT.filter : TINT.effects, effectLabel(item)]
   if (list === 'audio') return [`Audio: ${info.name}`, TINT.audio]
+  if (info.kind === 'nest') return [`Subproyecto: ${info.name}`, TINT.nest]
   if (list === 'clips') return [`Clip: ${info.name}`, TINT.clips]
   return [`Encima: ${info.name}`, info.kind === 'image' ? TINT.image : TINT.overlays]
 }
@@ -94,6 +95,7 @@ function Film({ item, list, info, lost, length, height, px, overlap, seen0, seen
   const film = height - NAME - wave
   const sound = { media: item.media, kind: info.kind, from: item.in, to: item.out, reverse: item.reverse, volume: item.volume * (item.gain ?? 1) }
   const extra = info.kind === 'image' ? list === 'clips' && 'Foto' : item.hold ? 'Congelado' : speedLabel(item)
+  if (info.kind === 'nest') return <><Inside project={info.project} item={item} px={(length * px) / Math.max(0.01, item.out - item.in)} height={height - NAME} /><Name text={info.name} extra={speedLabel(item)} />{overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}</>
   if (list === 'audio') return <><Wave key={`Wave-${lost}`} {...sound} top={NAME} height={film} /><Name text={info.name} extra={extra} /></>
   return (
     <>
@@ -106,7 +108,18 @@ function Film({ item, list, info, lost, length, height, px, overlap, seen0, seen
   )
 }
 
-/** Un elemento de la línea de tiempo. `on`: { begin, move, finish, ask, seek, select, edit }. */
+/** Lo que lleva dentro un subproyecto, en pequeño: una raya por elemento, cada tipo en su fila. */
+const Inside = memo(function Inside({ project, item, px, height }) {
+  const rows = ['captions', 'texts', 'effects', 'overlays', 'clips', 'audio'].filter((l) => project[l].length)
+  const each = Math.min(9, (height - 6) / Math.max(1, rows.length))
+  return (
+    <span aria-hidden="true" className="absolute inset-x-0 overflow-hidden" style={{ top: NAME + 2, height: height - 4 }}>
+      {rows.flatMap((list, row) => project[list].slice(0, 80).map((i) => <span key={i.id} className="absolute rounded-[2px] bg-[#fff]/45" style={{ left: (i.at - item.in) * px, width: Math.max(2, lengthOf(i) * px - 1), top: row * each, height: Math.max(1, each - 2) }} />))}
+    </span>
+  )
+})
+
+/** Un elemento de la línea de tiempo. `on`: { begin, move, finish, ask, seek, select, open, edit }. */
 export default memo(function Block({ on, item, list, info, start, length, left, width, top, height, px, chosen, alone, cutting, locked, hidden, dx, dy, ...film }) {
   const lifted = dx !== null
   const handlers = (mode) => ({ onPointerDown: (e) => on.begin(e, item, list, mode), onPointerMove: on.move, onPointerUp: on.finish, onPointerCancel: on.finish })
@@ -119,7 +132,8 @@ export default memo(function Block({ on, item, list, info, start, length, left, 
         aria-pressed={chosen}
         {...handlers('move')}
         onContextMenu={(e) => on.ask(e, item.id)}
-        onKeyDown={(e) => { if (e.key === 'Enter') on.select([item.id]) }}
+        onDoubleClick={() => { if (info?.kind === 'nest') on.open(item.id) }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { if (chosen && info?.kind === 'nest') on.open(item.id); else on.select([item.id]) } }}
         className={`relative block h-full w-full overflow-hidden rounded text-left text-[11px] text-[#fff] ${tint} ${chosen ? 'touch-none' : 'touch-manipulation'} ${cutting ? 'cursor-crosshair' : ''}`}
       >
         {words !== undefined ? <Words>{words}</Words> : <Film item={item} list={list} info={info} length={length} height={height} px={px} {...film} />}
