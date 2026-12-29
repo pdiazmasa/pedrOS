@@ -1,5 +1,6 @@
+import { isCrossing } from './crossing'
 import { convertKeys, keyTime, resolve, setValues, shiftKeys, toggleKeys } from './keys'
-import { FASTEST, lengthOf, offsetOf, SLOWEST, sourceFrom, speedOf } from './speed'
+import { FASTEST, lengthOf, offsetOf, SLOWEST, sourceFrom, speedOf, toCurve, toPoints } from './speed'
 
 export { lengthOf, speedOf } from './speed'
 
@@ -35,7 +36,21 @@ export { lengthOf, speedOf } from './speed'
  * captionStyle: { style, size, y, highlight: false | true (color) | 'box' (caja), font?, color?, accent?, back?, upper?, only? (palabra a palabra) }   Aspecto de todos los subtítulos.
  */
 export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5], '3:4': [3, 4], '4:3': [4, 3], '21:9': [21, 9], '2:1': [2, 1] }
-export const TRANSITIONS = [{ id: 'none', label: 'Nada' }, { id: 'fade', label: 'Fundir' }, { id: 'black', label: 'Negro' }, { id: 'white', label: 'Destello' }, { id: 'slide', label: 'Deslizar' }, { id: 'up', label: 'Subir' }, { id: 'wipe', label: 'Barrido' }, { id: 'zoom', label: 'Zoom' }, { id: 'blur', label: 'Desenfoque' }, { id: 'circle', label: 'Círculo' }, { id: 'whip', label: 'Latigazo' }, { id: 'spin', label: 'Giro' }, { id: 'doors', label: 'Puertas' }, { id: 'glitch', label: 'Interferencia' }, { id: 'pixel', label: 'Píxeles' }, { id: 'right', label: 'Deslizar al revés' }, { id: 'down', label: 'Bajar' }, { id: 'swap', label: 'Empujar' }, { id: 'pull', label: 'Alejar' }, { id: 'clock', label: 'Reloj' }, { id: 'blinds', label: 'Persianas' }, { id: 'iris', label: 'Diafragma' }, { id: 'diagonal', label: 'Diagonal' }, { id: 'squares', label: 'Cuadros' }, { id: 'colors', label: 'Colores separados' }, { id: 'burn', label: 'Quemado' }, { id: 'strobe', label: 'Parpadeo' }]
+/** `dirs`: hacia dónde puede ir. `time`: lo que suele durar. Las tres primeras secciones se hacen en crossing.js. */
+const AROUND = ['left', 'right', 'up', 'down']
+export const TRANSITIONS = [
+  { id: 'none', label: 'Nada' },
+  ...[['pan', 'Barrido de cámara', AROUND], ['push', 'Zoom continuo', ['in', 'out']], ['roll', 'Giro continuo', ['right', 'left']], ['warp', 'Zoom de lente', ['in', 'out']], ['shake', 'Golpe de cámara', null, 0.4]].map(([id, label, dirs, time = 0.6]) => ({ id, label, dirs, time, group: 'Cámara' })),
+  ...[['dissolve', 'Fundido de cine', null, 1], ['morph', 'Corte fluido', null, 0.3], ['leak', 'Fuga de luz', null, 1], ['filmburn', 'Película quemada', null, 1], ['flash', 'Fogonazo', null, 0.5], ['luma', 'Fundido por luces', ['in', 'out'], 1], ['defocus', 'Desenfoque de lente', null, 0.9], ['slip', 'Salto de película', ['up', 'down'], 0.5]].map(([id, label, dirs, time]) => ({ id, label, dirs, time, group: 'Cine' })),
+  ...[['softwipe', 'Barrido suave', AROUND], ['sweep', 'Barrido de luz', AROUND], ['ink', 'Tinta', null, 1.2], ['slices', 'Franjas', ['up', 'down', 'left', 'right'], 0.7], ['glass', 'Cristal'], ['melt', 'Líquido']].map(([id, label, dirs, time = 0.8]) => ({ id, label, dirs, time, group: 'Con estilo' })),
+  ...Object.entries({ fade: 'Fundir', black: 'Negro', white: 'Destello', blur: 'Desenfoque', zoom: 'Zoom', pull: 'Alejar', whip: 'Latigazo', spin: 'Giro', slide: 'Deslizar', right: 'Deslizar al revés', up: 'Subir', down: 'Bajar', swap: 'Empujar', wipe: 'Barrido', circle: 'Círculo', doors: 'Puertas', clock: 'Reloj', blinds: 'Persianas', iris: 'Diafragma', diagonal: 'Diagonal', squares: 'Cuadros', glitch: 'Interferencia', pixel: 'Píxeles', colors: 'Colores separados', burn: 'Quemado', strobe: 'Parpadeo' }).map(([id, label]) => ({ id, label, group: 'Básicas' })),
+]
+export const transitionOf = (id) => TRANSITIONS.find((t) => t.id === id)
+/** Una transición nueva de ese tipo. Conserva lo que ya se había ajustado y le sirve. */
+export function newTransition(type, old) {
+  const { dirs, time = TRANSITION } = transitionOf(type)
+  return { type, duration: old?.duration ?? time, ...(dirs && { dir: dirs.includes(old?.dir) ? old.dir : dirs[0] }), ...(old?.amount && isCrossing(type) && { amount: old.amount }) }
+}
 export const BLENDS = [['', 'Normal'], ['screen', 'Trama'], ['multiply', 'Multiplicar'], ['overlay', 'Superponer'], ['soft-light', 'Luz suave'], ['hard-light', 'Luz fuerte'], ['lighten', 'Aclarar'], ['darken', 'Oscurecer'], ['color-dodge', 'Sobreexponer'], ['color-burn', 'Subexponer'], ['difference', 'Diferencia'], ['luminosity', 'Luminosidad']]
 const MIN = 0.2 // lo más corto que puede ser un trozo
 export const TRANSITION = 0.5
@@ -618,6 +633,28 @@ export function putTransition(project, id, transition) {
   const start = places[index - 1].end - overlapOf(clip, project.clips[index - 1])
   return { ...project, clips: shiftRun(project.clips.with(index, clip), index, round(start - clip.at)) }
 }
+/** Rampa en el corte: acelera hasta `top` al acabar el plano anterior y frena desde ahí al empezar este. Lo de alrededor se junta solo. */
+export function rampJoint(project, id, top = 5) {
+  const index = project.clips.findIndex((c) => c.id === id)
+  const places = layout(project)
+  const stuck = (i) => i > 0 && i < places.length && (joined(places, i) || Boolean(places[i].overlap))
+  if (!stuck(index)) return project
+  const follows = stuck(index + 1)
+  let { clips } = project
+  for (const n of [index - 1, index]) {
+    const clip = clips[n]
+    if (clip.hold) continue
+    const part = Math.min(0.45, 0.9 / lengthOf(clip)) // menos de un segundo de cada plano
+    const speed = speedOf(clip)
+    // Si ya tenía una curva, la otra punta se queda como estaba.
+    const points = clip.curve ? toPoints(clip) : [[0, speed], [1, speed]]
+    const curve = n < index ? [...points.filter(([p]) => p < 1 - part), [1 - part, 1], [1, top]] : [[0, top], [part, 1], ...points.filter(([p]) => p > part)]
+    const next = { ...clip, speed: undefined, curve: toCurve(clip, curve) }
+    clips = clips.with(n, next)
+    if (n < index || follows) clips = shiftRun(clips, n + 1, round(lengthOf(next) - lengthOf(clip)))
+  }
+  return { ...project, clips }
+}
 /** Uniones donde cabe una transición: [{ id del clip que entra, time, on }]. */
 export const jointsOf = (project) => { const places = layout(project); return places.filter((p, i) => joined(places, i) || p.overlap).map((p) => ({ id: p.clip.id, time: p.start + p.overlap / 2, on: Boolean(p.clip.transition) })) }
 /** Pone una transición en el clip elegido o, si no, en la unión más cercana a `time`. */
@@ -626,7 +663,7 @@ export function setTransition(project, type, time, id) {
   const cuts = places.filter((p, i) => joined(places, i) || p.overlap)
   if (!cuts.length) return project
   const chosen = cuts.find((c) => c.clip.id === id) ?? cuts.reduce((a, b) => (Math.abs(b.start - time) < Math.abs(a.start - time) ? b : a))
-  return putTransition(project, chosen.clip.id, { type, duration: chosen.clip.transition?.duration ?? TRANSITION })
+  return putTransition(project, chosen.clip.id, newTransition(type))
 }
 
 /* ── Subtítulos ── */

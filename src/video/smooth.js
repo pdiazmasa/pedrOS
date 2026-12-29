@@ -51,14 +51,14 @@ function read(frame) {
 
 const pairs = new Map() // clip → { at, next, a, b, go, back }
 /** Movimiento entre el fotograma y el siguiente; se mide una vez por pareja. */
-function pairOf(id, frame) {
+function pairOf({ id, apart = 0.12 }, frame) {
   const old = pairs.get(id)
   if (old && old.media === frame.media && old.at === frame.at && old.next === frame.next.at) return old
   const a = old?.next === frame.at && old.media === frame.media ? old.b : read(frame)
   const b = read(frame.next)
   const pack = ({ w, h, u, v }) => { const out = new Float32Array(w * h * 2); for (let i = 0; i < u.length; i++) { out[2 * i] = u[i] / w; out[2 * i + 1] = v[i] / h } return { w, h, data: out } }
   const go = flowBetween(a, b)
-  const pair = { media: frame.media, at: frame.at, next: frame.next.at, a, b, cut: go.error > 0.12, go: pack(go), back: pack(flowBetween(b, a)) }
+  const pair = { media: frame.media, at: frame.at, next: frame.next.at, a, b, cut: go.error > apart, go: pack(go), back: pack(flowBetween(b, a)) }
   pairs.delete(id)
   pairs.set(id, pair)
   if (pairs.size > 4) pairs.delete(pairs.keys().next().value)
@@ -77,7 +77,7 @@ export function between({ at, next }, { smooth: mode }, time, step) {
  * `step`: segundos del original que pasan de una imagen a otra del montaje. Si hay fotogramas de sobra, no se inventa ninguno.
  */
 export function smooth(frame, clip, time, step, width) {
-  const { id, smooth: mode } = clip
+  const { smooth: mode } = clip
   const { next } = frame
   const f = between(frame, clip, time, step)
   if (!f) return frame
@@ -97,7 +97,7 @@ export function smooth(frame, clip, time, step, width) {
     context.globalAlpha = 1
     return { width: w, height: h, at, draw: (ctx, ...box) => ctx.drawImage(input, ...box) }
   }
-  const pair = pairOf(id, frame)
+  const pair = pairOf(clip, frame)
   if (pair.cut) return f < 0.5 ? frame : { ...next, next: undefined }
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
   gl.viewport(0, 0, w, h)

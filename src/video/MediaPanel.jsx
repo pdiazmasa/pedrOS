@@ -159,9 +159,9 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
         )}
         {tab === 'captions' && children}
         {tab === 'transition' && (
-          <div className={GRID}>
-            {TRANSITIONS.slice(1).map(({ id, label }) => <button key={id} type="button" {...draggable('transition', id)} onClick={() => onTransition(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample transition={id} /></span>{label}</button>)}
-          </div>
+          [...new Set(TRANSITIONS.slice(1).map((t) => t.group))].map((group) => <section key={group} className="mb-3"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{group}</h3><div className={GRID}>
+            {TRANSITIONS.filter((t) => t.group === group).map(({ id, label }) => <button key={id} type="button" {...draggable('transition', id)} onClick={() => onTransition(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample transition={id} /></span>{label}</button>)}
+          </div></section>)
         )}
         {tab === 'filter' && (
           <>

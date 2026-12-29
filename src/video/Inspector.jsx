@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Ban, BetweenHorizontalStart, Clapperboard, FlipHorizontal2, FolderOpen, Layers, Pipette, Replace, Rewind, RotateCcw, RotateCw, ScanFace, Type } from 'lucide-react'
-import { ANIMATIONS, LOOPS } from './animate'
+import { ANIMATIONS, animationsFor, LOOPS } from './animate'
 import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { CaptionStyle } from './CaptionsPanel'
 import { ColorLook } from './ColorLook'
@@ -12,7 +12,8 @@ import { PEAKS, preview, waveform } from './library'
 import ShapePanel from './ShapePanel'
 import MaskPanel from './MaskPanel'
 import CutPanel, { QuickCut } from './CutPanel'
-import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, putTransition, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITION, TRANSITIONS, update, updateClips, writeCaption } from './model'
+import { isCrossing } from './crossing'
+import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption } from './model'
 import { findBeats } from './beats'
 import { BANDS } from './sound'
 import SpeedPanel from './SpeedPanel'
@@ -90,18 +91,45 @@ function Motion({ item, set, endGroup, text }) {
       <Segmented label="Animación" options={[{ id: 'enter', label: 'Entrada' }, { id: 'exit', label: 'Salida' }, { id: 'loop', label: 'Continua' }]} value={key} onChange={setKey} />
       {now && looping && <Slider label="Velocidad" log rest={1} value={now.speed ?? 1} min={0.2} max={3} step={0.1} scale={1} digits={1} suffix="×" onChange={(speed) => set({ loop: { ...now, speed } }, 'loop')} onEnd={endGroup} />}
       {now && !looping && <Slider label="Duración" value={now.duration} min={0.1} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ [key]: { ...now, duration } }, key)} onEnd={endGroup} />}
+      {[[null, [{ id: null, label: 'Ninguna' }]], ...animationsFor(looping ? LOOPS : ANIMATIONS, item.shape ? 'shape' : text ? 'text' : 'image')].map(([group, list]) => (
+      <section key={group ?? 'none'}>
+      {group && <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{group}</h3>}
       <div className="grid grid-cols-3 gap-2">
-        {[{ id: null, label: 'Ninguna' }, ...(looping ? LOOPS : ANIMATIONS.filter((a) => text || !a.text))].map(({ id, label }) => {
+        {list.map(({ id, label }) => {
           const on = (now?.type ?? null) === id
           return (
-            <button key={label} type="button" aria-pressed={on} onClick={() => set({ [key]: id && looping ? { type: id, speed: now?.speed ?? 1 } : id ? { type: id, duration: now?.duration ?? (id === 'type' ? 1.5 : 0.5) } : undefined })} className={`min-w-0 text-[11px] ${on ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}>
-              <span className={`mb-1 block overflow-hidden rounded ${on ? 'ring-2 ring-link' : ''}`}>{id && id !== 'type' ? <Sample key={key} {...{ [key]: id }} /> : <span className={NONE}>{id ? item.shape ? <Pencil className="h-5 w-5" /> : <Type className="h-5 w-5" /> : <Ban className="h-5 w-5" />}</span>}</span>
+            <button key={label} type="button" aria-pressed={on} onClick={() => set({ [key]: id && looping ? { type: id, speed: now?.speed ?? 1 } : id ? { type: id, duration: now?.duration ?? (ANIMATIONS.find((a) => a.id === id)?.group === 'Títulos' ? (id === 'type' ? 1.5 : 1) : id === 'neon' || id === 'reveal' ? 0.8 : 0.5) } : undefined })} className={`min-w-0 text-[11px] ${on ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}>
+              <span className={`mb-1 block overflow-hidden rounded ${on ? 'ring-2 ring-link' : ''}`}>{id && !(id === 'type' && item.shape) ? <Sample key={key} text={text && !item.shape} {...{ [key]: id }} /> : <span className={NONE}>{id ? <Pencil className="h-5 w-5" /> : <Ban className="h-5 w-5" />}</span>}</span>
               <span className="block truncate">{id === 'type' && item.shape ? 'Dibujarse' : label}</span>
             </button>
           )
         })}
       </div>
+      </section>
+      ))}
     </div>
+  )
+}
+
+const ARROWS = { left: '← Izquierda', right: '→ Derecha', up: '↑ Arriba', down: '↓ Abajo', in: 'Hacia dentro', out: 'Hacia fuera' }
+/** La transición con el plano anterior. */
+function Joint({ item, edit, endGroup }) {
+  const now = item.transition
+  const type = now?.type ?? 'none'
+  const { dirs } = transitionOf(type)
+  const put = (values, key) => edit((p) => putTransition(p, item.id, values && { ...now, ...values }), key && `transition-${key}-${item.id}`)
+  const groups = [...new Set(TRANSITIONS.slice(1).map((t) => t.group))]
+  return (
+    <>
+      <select aria-label="Transición" value={type} onChange={(e) => edit((p) => putTransition(p, item.id, e.target.value === 'none' ? null : newTransition(e.target.value, now)))} className={FIELD}>
+        <option value="none">Nada</option>
+        {groups.map((g) => <optgroup key={g} label={g}>{TRANSITIONS.filter((t) => t.group === g).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</optgroup>)}
+      </select>
+      {now && dirs && <Row label={dirs.includes('in') ? 'Sentido' : 'Va hacia'}><select aria-label="Dirección de la transición" value={now.dir ?? dirs[0]} onChange={(e) => put({ dir: e.target.value })} className={FIELD}>{dirs.map((d) => <option key={d} value={d}>{type === 'luma' ? { in: 'Primero lo claro', out: 'Primero lo oscuro' }[d] : ARROWS[d]}</option>)}</select></Row>}
+      {now && <Slider label="Duración" value={now.duration} min={0.1} max={3} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => put({ duration }, 'duration')} onEnd={endGroup} />}
+      {now && isCrossing(type) && !['morph', 'dissolve', 'luma'].includes(type) && <Slider label="Intensidad" value={now.amount ?? 1} rest={1} min={0.3} max={2} step={0.05} scale={100} suffix="%" onChange={(amount) => put({ amount: amount === 1 ? undefined : amount }, 'amount')} onEnd={endGroup} />}
+      <button type="button" title="Acelera el final del plano anterior y frena al empezar este" onClick={() => edit((p) => rampJoint(p, item.id))} className={`mt-1 w-full ${SECONDARY}`}>Rampa de velocidad en el corte</button>
+    </>
   )
 }
 
@@ -309,7 +337,6 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
   const over = list === 'overlays'
   const tabs = TABS[list === 'texts' ? (item.shape ? 'shape' : isSticker(item) ? 'sticker' : 'text') : list === 'audio' ? 'audio' : media.kind].filter(([id]) => !item.hold || media.kind === 'image' || (id !== 'sound' && id !== 'speed'))
   const section = tabs.some(([id]) => id === wanted) ? wanted : tabs[0][0]
-  const type = item.transition?.type ?? 'none'
   const moving = media?.kind === 'video' && !item.hold
   const nested = media?.kind === 'nest'
 
@@ -371,8 +398,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
           {item.hold && !over && <Slider label="Duración" value={item.hold} min={0.2} max={30} step={0.1} scale={1} digits={1} suffix="s" onChange={(hold) => set({ hold }, 'hold')} onEnd={endGroup} />}
           {!over && (item.transition || joined(layout(project), index)) && (
             <Group title="Transición">
-              <select aria-label="Transición" value={type} onChange={(e) => edit((p) => putTransition(p, item.id, e.target.value === 'none' ? null : { type: e.target.value, duration: item.transition?.duration ?? TRANSITION }))} className={FIELD}>{TRANSITIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select>
-              {type !== 'none' && <Slider label="Duración" value={item.transition.duration} min={0.1} max={2} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => edit((p) => putTransition(p, item.id, { type, duration }), `transition-${item.id}`)} onEnd={endGroup} />}
+              <Joint item={item} edit={edit} endGroup={endGroup} />
             </Group>
           )}
         </>

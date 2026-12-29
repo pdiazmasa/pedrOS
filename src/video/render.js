@@ -1,13 +1,14 @@
 /** Dibuja un instante del montaje. Lo usan igual la vista previa y la exportación. */
 import { drawShape } from './shapes'
 import { maskPath, outside } from './mask'
-import { motion } from './animate'
+import { motion, scrambled } from './animate'
 import { drawEffect, drawLayer } from './effects'
 import { stack } from './fonts'
 import { keyTime, resolve } from './keys'
 import { cssFilter, lookOf, tint } from './look'
 import { applyLut, transparent } from './lut'
 import { stencilOf } from './matte'
+import { drawCrossing, isCrossing } from './crossing'
 import { croppedSize, layout, layoutOverlays, placeCaptions, shownEffects, shownTexts, sourceAt, trackState } from './model'
 import { between, smooth } from './smooth'
 import { lengthOf } from './speed'
@@ -169,10 +170,11 @@ function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   if (clip.fit === 'blur') drawBackdrop(ctx, W, H, clip, graded)
   ctx.translate(box.x + pose.dx * W, box.y + pose.dy * H)
   ctx.rotate((box.angle + pose.angle) * RAD)
-  ctx.scale(pose.scale, pose.scale)
+  ctx.scale(pose.scale * pose.sx, pose.scale)
+  if (pose.reveal < 1) { ctx.beginPath(); ctx.rect(-box.w * 0.52, -box.h * 0.52, box.w * 1.04 * pose.reveal, box.h * 1.04); ctx.clip() }
   const shaped = clip.round || clip.border || clip.shade || clip.mask
   if (shaped) shapeFor(ctx, clip, box, Math.min(W, H))
-  if (look) ctx.filter = cssFilter(look)
+  if (look || pose.blur) ctx.filter = `${look ? cssFilter(look) : ''} ${pose.blur ? `blur(${pose.blur * Math.min(W, H)}px)` : ''}`.trim()
   drawTurned(ctx, clip, graded, { x: -box.w / 2, y: -box.h / 2, w: box.w, h: box.h })
   ctx.filter = 'none'
   // La capa de color taparía lo transparente de un logo o de un croma.
@@ -269,6 +271,19 @@ export function textBox(item, W, H) {
   return { x: item.x * W, y: item.y * H, w: w + size * 0.5, h: h + size * 0.2, angle: item.angle ?? 0 }
 }
 
+/** Trozos de cada línea, con su sitio y cuánto ha entrado cada uno (q, de 0 a 1): [[{ text, left, width, q }]]. */
+function partsOf(ctx, rows, { by, p, spread }) {
+  const wide = (text) => ctx.measureText(text).width
+  const list = rows.map(({ text, width }) => (by === 'line' ? [{ text, left: 0, width }] : [...text.matchAll(by === 'word' ? /\S+/g : /\S/gu)].map(({ 0: part, index }) => {
+    const size = wide(part)
+    // Se mide todo lo que hay hasta su final: así cada letra cae justo donde estará al acabar.
+    return { text: part, left: wide(text.slice(0, index + part.length)) - size, width: size }
+  })))
+  const all = list.flat()
+  all.forEach((part, n) => { part.q = Math.min(1, Math.max(0, p * (1 + spread) - (all.length > 1 ? (spread * n) / (all.length - 1) : 0))) })
+  return list
+}
+
 /** Dibuja un texto. `time`: segundos desde que ha aparecido. */
 export function drawText(ctx, W, H, source, time) {
   const item = resolve(source, time)
@@ -277,9 +292,15 @@ export function drawText(ctx, W, H, source, time) {
   ctx.globalAlpha *= (item.opacity ?? 1) * pose.alpha
   ctx.translate(item.x * W + pose.dx * W, item.y * H + pose.dy * H)
   ctx.rotate(((item.angle ?? 0) + pose.angle) * RAD)
-  ctx.scale(pose.scale, pose.scale)
-  if (item.shape) { drawShape(ctx, Math.min(W, H), item, pose.letters); ctx.restore(); return }
+  ctx.scale(pose.scale * pose.sx, pose.scale)
+  if (pose.blur) ctx.filter = `blur(${pose.blur * Math.min(W, H)}px)`
+  if (pose.reveal < 1) { const box = textBox(item, W, H); const [bw, bh] = [box.w * 1.1, box.h * 1.1]; ctx.beginPath(); ctx.rect(-bw / 2, -bh / 2, bw * pose.reveal, bh); ctx.clip() }
+  if (item.shape) { if (pose.parts) ctx.globalAlpha *= pose.parts.p; drawShape(ctx, Math.min(W, H), item, pose.letters); ctx.restore(); return }
   const { size, rows, height, w, h } = layText(ctx, W, H, item)
+  if (pose.spacing) {
+    ctx.letterSpacing = `${((item.spacing ?? 0) + pose.spacing) * size}px`
+    for (const row of rows) row.width = ctx.measureText(row.text).width
+  }
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
@@ -287,9 +308,12 @@ export function drawText(ctx, W, H, source, time) {
   // Máquina de escribir: letras que ya han salido.
   let letters = Math.ceil(item.text.length * pose.letters)
   const shown = rows.map((row) => { const text = row.text.slice(0, Math.max(0, letters)); letters -= row.text.length + 1; return text })
+  if (pose.scramble !== undefined) { let from = 0; rows.forEach((row, i) => { shown[i] = scrambled(row.text, pose.scramble, from, item.text.length, time); from += row.text.length + 1 }) }
+  const parts = pose.parts && !item.bend ? partsOf(ctx, rows, pose.parts) : null
+  if (pose.parts && !parts) ctx.globalAlpha *= pose.parts.p
   if (item.box) {
     ctx.save()
-    ctx.globalAlpha *= item.box.opacity ?? 1
+    ctx.globalAlpha *= (item.box.opacity ?? 1) * (parts ? Math.min(1, pose.parts.p * 2.5) : 1)
     ctx.fillStyle = item.box.color
     ctx.beginPath()
     rows.forEach((row, i) => { if (!shown[i]) return; const [x, y] = place(row, i); ctx.roundRect(x - size * 0.3, y - height / 2, (shown[i] === row.text ? row.width : ctx.measureText(shown[i]).width) + size * 0.6, height + 1, size * 0.18) })
@@ -304,6 +328,22 @@ export function drawText(ctx, W, H, source, time) {
   // En curva, letra a letra sobre un arco; si no, la línea entera.
   const write = (method, i) => {
     const [x, y] = place(rows[i], i)
+    if (parts) {
+      for (const { text, left, width, q } of parts[i]) {
+        const { alpha = 1, dy = 0, scale = 1, blur = 0 } = pose.parts.pose(q)
+        if (q <= 0 || alpha <= 0) continue
+        ctx.save()
+        if (pose.parts.hide && q < 1) { ctx.beginPath(); ctx.rect(x - size, y - height / 2, rows[i].width + size * 2, height); ctx.clip() }
+        ctx.globalAlpha *= alpha
+        if (blur > 0.002) ctx.filter = `blur(${blur * size * ctx.getTransform().d}px)`
+        ctx.translate(x + left + width / 2, y + dy * size)
+        ctx.scale(scale, scale)
+        ctx.translate(-x - left - width / 2, -y)
+        ctx[method](text, x + left, y)
+        ctx.restore()
+      }
+      return
+    }
     if (!item.bend) { ctx[method](shown[i], x, y); return }
     const radius = (w / 2 + size) / Math.sin(Math.abs(item.bend) * 1.5)
     const way = Math.sign(item.bend)
@@ -505,6 +545,8 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
       ctx.fillStyle = type === 'burn' ? '#ff9a3c' : '#fff'
       ctx.fillRect(0, 0, W, H)
       ctx.globalCompositeOperation = 'source-over'
+    } else if (isCrossing(type) && drawCrossing(ctx, W, H, b.clip.transition, p, b.clip.id, (page, n) => { page.fillStyle = back; page.fillRect(0, 0, W, H); drawPicture(page, W, H, project, n ? b : a, frames, time) })) {
+      // ya está dibujada
     } else if (SHAPES[type]) {
       drawPicture(ctx, W, H, project, a, frames, time)
       ctx.save()

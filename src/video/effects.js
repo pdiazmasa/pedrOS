@@ -2,6 +2,7 @@
 import { cssFilter, FILTERS, lookOf, tint } from './look'
 import { resolve } from './keys'
 import { applyLut } from './lut'
+import { requireCrossings } from './crossing'
 
 export const EFFECTS = [
   { id: 'tremble', label: 'Sacudida' }, { id: 'pulse', label: 'Golpe de zoom' }, { id: 'glitch', label: 'Interferencia' }, { id: 'rgb', label: 'Colores separados' }, { id: 'vhs', label: 'Cinta VHS' },
@@ -72,6 +73,7 @@ function ready() {
 }
 /** Para exportar: mejor avisar que sacar el vídeo sin sus efectos. */
 export function requireEffects(project) {
+  requireCrossings(project)
   if ((project.effects.some((e) => !['adjust', 'filter', 'zone'].includes(e.type)) || project.clips.some((c) => ['glitch', 'pixel', 'colors'].includes(c.transition?.type))) && !ready()) throw new Error('Este ordenador no puede aplicar efectos.')
 }
 
