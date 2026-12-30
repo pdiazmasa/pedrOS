@@ -17,7 +17,7 @@ import { newShape, SHAPES } from './shapes'
 import { autoColor, findScenes, followPeople, matchColor } from './assist'
 import { loadCutout } from './cutout'
 import { disk, isMade } from './disk'
-import { EFFECTS } from './effects'
+import { EFFECTS } from './fx'
 import { LEVELS } from './steady'
 import { viewNow } from './view'
 import { keyTime } from './keys'
@@ -108,7 +108,7 @@ Operaciones para «editar» (en orden):
   · efectos: si type es zone (zona tapada): x, y, size, tall, angle, shape, look, amount, fill. Los demás: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
 - {op:"filtro", filtro, tiempo, duracion, intensidad?}  Un filtro como elemento, sobre todo lo de abajo. filtro: ${FILTERS.map((f) => f.id).join('|')}
 - {op:"golpear", id, cuando:"fuertes"|"tresillo"|"pulso"|"compas"|[segundos del montaje], efecto:"crecer"|"latido"|"sacudida", fuerza?, quitar?}  Mueve un texto, una foto, una capa o un clip justo en los golpes de la canción: crecer (un escalón que se queda, 1.2), latido (crece y vuelve, 1.07-1.15) o sacudida (grados, 4). Pon antes la música.
-- {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes.
+- {op:"efecto", tipo, tiempo, duracion?, valores?}  Sobre todo lo de abajo. tipo: ${EFFECTS.map((e) => e.id).join('|')}, o adjust (capa de ajuste con color, filter, lut). Úsalos poco y cortos, en los golpes. Para que sea solo de un clip o una capa y vaya con él (blanco y negro, un visor de cámara, cómic…), «cambiar» con fx [{type, amount?, speed?}] (hasta 6; [] los quita).
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity, volume o los de máscara. Sin puntos, los quita.
@@ -408,6 +408,7 @@ PLACE.grade = shape({
 Object.assign(PLACE, { mask: one(...MASKS.map((m) => m.id).filter((m) => m !== 'free')), maskX: number(-1, 2), maskY: number(-1, 2), maskSize: number(0, 3), maskTall: number(0.02, 40), maskAngle: number(-360, 360), maskSoft: number(0, 1), maskRound: number(0, 0.5), maskInvert: bool })
 Object.assign(PLACE, { round: number(0, 0.5), shade: number(0, 1), border: shape({ color: hex, width: number(0.001, 0.1) }, ['color', 'width']) })
 PLACE.person = shape({ color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade })
+PLACE.fx = (v) => Array.isArray(v) && v.length < 7 && new Set(v.map((f) => f?.type)).size === v.length && v.every(shape({ type: one(...EFFECTS.map((e) => e.id)), amount: number(0, 1), speed: number(0.2, 3) }, ['type']))
 PLACE.matte = () => false // solo se puede quitar
 const side = number(0, 0.9)
 PLACE.crop = (v) => shape({ l: side, t: side, r: side, b: side }, ['l', 't', 'r', 'b'])(v) && v.l + v.r < 0.96 && v.t + v.b < 0.96

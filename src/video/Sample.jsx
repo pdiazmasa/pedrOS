@@ -64,14 +64,12 @@ export default function Sample({ text, transition, filter, color, grade, enter, 
     drawFrame(ref.current.getContext('2d', { alpha: false }), W, H, project, transition ? 1 + p : enter || exit || loop || effect ? p : 0, new Map([['a', a], ['b', b]]))
   }
   const rest = effect ? 0.12 : text ? (exit ? 0.6 : 0.4) : transition === 'black' || transition === 'white' ? 0.28 : transition === 'flash' ? 0.62 : transition === 'filmburn' || transition === 'ink' ? 0.42 : 0.5
-  const seen = useRef(false)
   useEffect(() => {
     let drop = () => {}
-    const now = () => { seen.current = true; drop = soon(() => ref.current && paint(rest)) }
-    // Solo las que se ven.
-    const watch = seen.current ? null : new IntersectionObserver(([e]) => { if (e.isIntersecting) { watch.disconnect(); now() } }, { rootMargin: '150px' })
-    if (watch) watch.observe(ref.current); else now()
-    return () => { watch?.disconnect(); drop(); cancelAnimationFrame(frame.current) }
+    // Solo las que se ven; las demás, cuando se llegue a ellas.
+    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { watch.disconnect(); drop = soon(() => ref.current && paint(rest)) } }, { rootMargin: '150px' })
+    watch.observe(ref.current)
+    return () => { watch.disconnect(); drop(); cancelAnimationFrame(frame.current) }
   }, [mine, JSON.stringify([text, transition, filter, color, grade, enter, exit, loop, effect])]) // eslint-disable-line react-hooks/exhaustive-deps  
   function play() {
     if (!transition && !enter && !exit && !loop && !effect) return

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Color, Group, Prop, Row, Slider } from './controls'
-import { EFFECTS } from './effects'
-import { FIELD, QUIET, SECONDARY, Segmented } from './kit'
+import EffectGrid from './EffectGrid'
+import { FxSliders } from './FxPanel'
+import { QUIET, SECONDARY, Segmented } from './kit'
 import { update } from './model'
 import { minutes } from './useTime'
 import { followZone } from './zone'
@@ -70,9 +71,8 @@ export default function EffectPanel({ item, set, endGroup, context, ...rest }) {
   }
   return (
     <div className="space-y-2">
-      <select aria-label="Efecto" value={item.type} onChange={(e) => set({ type: e.target.value })} className={FIELD}>{EFFECTS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select>
-      <Slider label="Intensidad" value={item.amount ?? 1} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />
-      <Slider label="Velocidad" log rest={1} value={item.speed ?? 1} min={0.2} max={3} step={0.1} scale={1} digits={1} suffix="×" onChange={(speed) => set({ speed }, 'speed')} onEnd={endGroup} />
+      <FxSliders fx={item} endGroup={endGroup} onChange={set} />
+      <div className="pt-1"><EffectGrid on={(id) => item.type === id} onPick={(type) => set({ type })} /></div>
     </div>
   )
 }

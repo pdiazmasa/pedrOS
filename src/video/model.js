@@ -525,6 +525,18 @@ export const addText = (project, time, style = { color: '#ffffff', stroke: { col
   return [{ ...project, texts: [...project.texts, text] }, text.id]
 }
 
+/** Pone un efecto (fx.js) o un filtro dentro de un clip o una capa. */
+export function dress(project, id, kind, look) {
+  const { item } = find(project, id)
+  if (kind === 'filter') return update(project, id, { filter: { id: look, amount: 1 } })
+  return item.fx?.some((f) => f.type === look) ? project : update(project, id, { fx: [...(item.fx ?? []), { type: look }] })
+}
+/** Lo devuelve al centro, recto y, si es del montaje, a su tamaño. */
+export function resetPlace(project, id, time) {
+  const over = find(project, id).item.size !== undefined
+  return setAt(project, id, over ? { x: 0.5, y: 0.5, angle: 0 } : { x: 0, y: 0, angle: 0, zoom: 1 }, time)
+}
+
 /** Una pegatina es un texto con un dibujo dentro; `sticker` la distingue. */
 export const STICKER = { size: 0.25, color: '#ffffff', sticker: true }
 export const isSticker = (item) => Boolean(item.sticker) || (item.text !== undefined && item.size >= 0.2 && !item.stroke && /^\p{Extended_Pictographic}/u.test(item.text) && [...new Intl.Segmenter().segment(item.text)].length === 1)
@@ -553,7 +565,7 @@ export function setGroup(project, ids, on) {
 
 /* ── Copiar el aspecto de un elemento a otros ── */
 const LOOK = {
-  picture: ['color', 'filter', 'lut', 'grade', 'opacity', 'enter', 'exit', 'loop', 'flip', 'chroma', 'cutout', 'stable', 'smooth', 'round', 'border', 'shade'],
+  picture: ['color', 'filter', 'lut', 'grade', 'fx', 'opacity', 'enter', 'exit', 'loop', 'flip', 'chroma', 'cutout', 'stable', 'smooth', 'round', 'border', 'shade'],
   sound: ['volume', 'gain', 'denoise', 'fadeIn', 'fade', 'studio', 'eq'],
   texts: ['size', 'color', 'font', 'bold', 'italic', 'stroke', 'box', 'shadow', 'align', 'spacing', 'line', 'opacity', 'enter', 'exit', 'loop', 'behind', 'hollow', 'round'],
 }

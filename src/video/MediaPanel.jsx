@@ -3,7 +3,7 @@ import { Check, CopyPlus, Layers2, ListChecks, AudioLines, Blend, Captions, Fold
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
-import { EFFECTS } from './effects'
+import EffectGrid from './EffectGrid'
 import { FILTERS } from './look'
 import { clamp, FORMATS, TRANSITIONS } from './model'
 import { TEXT_STYLES } from './fonts'
@@ -222,9 +222,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
               <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={SECONDARY}>Ajuste</button>
               <button type="button" title="Amplía un detalle, como una lupa" {...draggable('effect', 'lens')} onClick={() => onEffect('lens')} className={SECONDARY}>Lupa</button>
             </div>
-            <div className={GRID}>
-              {EFFECTS.map(({ id, label }) => <button key={id} type="button" {...draggable('effect', id)} onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent transition-[outline-color] hover:outline-link"><Sample effect={id} /></span>{label}</button>)}
-            </div>
+            <EffectGrid grid={GRID} onPick={onEffect} extra={(id) => draggable('effect', id)} />
           </>
         )}
         {tab === 'captions' && children}

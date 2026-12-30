@@ -3,7 +3,7 @@ import { drawDoodle } from './doodles'
 import { drawShape } from './shapes'
 import { drawFree, isMasked, maskPath, outside } from './mask'
 import { motion, scrambled } from './animate'
-import { drawEffect, drawLayer } from './effects'
+import { drawEffect, drawLayer, inOrder } from './effects'
 import { stack } from './fonts'
 import { keyTime, resolve } from './keys'
 import { cssFilter, lookOf, tint } from './look'
@@ -148,10 +148,43 @@ function drawMatte(ctx, W, H, project, place, frames, time, extra, clip) {
   ctx.restore()
 }
 
+/** Con efectos propios (`fx`): se dibuja aparte, se le pasan solo a lo que ocupa y se coloca. */
+function drawWithFx(ctx, W, H, project, place, frames, time, extra) {
+  const { fx, blend, ...clip } = place.clip
+  const page = sheet(3, W, H)
+  drawPicture(page, W, H, project, { ...place, clip }, frames, time, extra)
+  const now = resolve(clip, keyTime(place, time))
+  let [x, y, w, h] = [0, 0, W, H]
+  if (now.size !== undefined || now.fit === 'contain') {
+    const size = croppedSize(now, frames.get(clip.id))
+    const box = boxOf(now, size.width, size.height, W, H)
+    const pose = motion(now, time - place.start, lengthOf(clip))
+    const turn = (box.angle + pose.angle) * RAD
+    const half = [Math.abs(box.w * Math.cos(turn)) + Math.abs(box.h * Math.sin(turn)), Math.abs(box.w * Math.sin(turn)) + Math.abs(box.h * Math.cos(turn))].map((v) => (v * pose.scale * extra) / 2)
+    const [cx, cy] = [W / 2 + (box.x + pose.dx * W - W / 2) * extra, H / 2 + (box.y + pose.dy * H - H / 2) * extra]
+    x = Math.max(0, Math.round(cx - half[0]))
+    y = Math.max(0, Math.round(cy - half[1]))
+    w = Math.min(W, Math.round(cx + half[0])) - x
+    h = Math.min(H, Math.round(cy + half[1])) - y
+    if (w < 2 || h < 2) return
+  }
+  const part = sheet(4, w, h)
+  part.drawImage(page.canvas, -x, -y)
+  for (const { type, amount = 1, speed = 1 } of inOrder(fx)) drawEffect(part, w, h, type, amount, (time - place.start) * speed)
+  // El efecto lo deja todo opaco: se recupera lo transparente.
+  part.globalCompositeOperation = 'destination-in'
+  part.drawImage(page.canvas, -x, -y)
+  ctx.save()
+  if (blend) ctx.globalCompositeOperation = blend
+  ctx.drawImage(part.canvas, x, y)
+  ctx.restore()
+}
+
 /** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
 function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   let frame = frames.get(place.clip.id)
   if (!frame) return
+  if (place.clip.fx?.length) { drawWithFx(ctx, W, H, project, place, frames, time, extra); return }
   if (place.clip.blend) { drawBlended(ctx, W, H, project, place, frames, time); return }
   let clip = resolve(place.clip, keyTime(place, time))
   if (clip.mask && !isMasked(clip)) clip = { ...clip, mask: undefined }

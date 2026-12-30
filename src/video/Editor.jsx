@@ -15,7 +15,7 @@ import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, lookAgain, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  clipsEnd, addCaptions, addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
+  clipsEnd, dress, resetPlace, addCaptions, addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
@@ -715,6 +715,12 @@ export default function Editor() {
   }
   const newShapeHere = (kind) => { const [next, key] = addText(project, clock.get(), newShape(kind)); edit(() => next); setSelected([key]) }
   const newSticker = (text) => { const [next, textId] = addText(project, clock.get(), { text, ...STICKER }); edit(() => next); setSelected([textId]) }
+  /** Al centro y recto: lo elegido o, si no hay nada, el clip que se está viendo. */
+  function recenter(key) {
+    const now = clock.get()
+    const target = key ?? (found && (['clips', 'overlays', 'texts'].includes(found.list) || found.item.type === 'zone') ? found.item.id : places.findLast((p) => now >= p.start && now < p.end)?.clip.id)
+    if (target) edit((p) => resetPlace(p, target, now))
+  }
   const newEffect = (type) => { const [next, effectId] = addEffect(project, type, clock.get()); edit(() => next); setSelected([effectId]) }
   const newFilter = (id) => { const [next, filterId] = addEffect(project, 'filter', clock.get(), { filter: { id, amount: 1 } }); edit(() => next); setSelected([filterId]) }
   /** Un efecto de sonido de los del programa. La primera vez se guarda en la carpeta del proyecto. */
@@ -740,7 +746,8 @@ export default function Editor() {
     }
   }
   /** Algo de un panel, soltado en la línea de tiempo. */
-  function dropItem({ kind, id }, { time, joint }) {
+  function dropItem({ kind, id }, { time, joint, clip }) {
+    if (clip) { edit((p) => dress(p, clip, kind, id)); setSelected([clip]); setSection(kind === 'filter' ? 'color' : 'fx'); return }
     if (kind === 'sound') { newSound(id, time); return }
     if (kind === 'transition') { edit((p) => setTransition(p, id, time, joint)); setSelected([joint]); setSection('image'); return }
     const [next, key] = kind === 'filter' ? addEffect(project, 'filter', time, { filter: { id, amount: 1 } })
@@ -780,6 +787,7 @@ export default function Editor() {
       ...(list === 'clips' && moving ? [{ label: 'Separar el audio', icon: AudioLines, onClick: () => edit((p) => detachAudio(p, key)) }] : []),
       ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
       ...(list === 'clips' ? [{ label: 'Poner encima', icon: Layers, onClick: () => edit((p) => toOverlay(p, key)) }] : list === 'overlays' ? [{ label: 'Pasar al montaje', icon: Layers, onClick: () => edit((p) => toClip(p, key)) }] : []),
+      ...(['clips', 'overlays', 'texts'].includes(list) ? [{ label: 'Restablecer la posición', icon: RotateCcw, onClick: () => recenter(key) }] : []),
       ...(kind === 'nest' && selected.length < 2 ? [] : [{ label: 'Crear subproyecto', icon: Boxes, hint: 'Alt+G', onClick: wrap }]),
       ...(videosChosen.length > 1 ? [{ label: 'Crear multicámara', icon: Boxes, disabled: busy, onClick: () => multicam(videosChosen, chosen.some((c) => c.list === 'audio') ? [...new Set(chosen.filter((c) => c.list === 'audio').map((c) => c.item.media))] : null) }] : []),
       ...(pairable ? [{ label: 'Sincronizar vídeo y audio', icon: AudioLines, disabled: busy, onClick: pairUp }] : []),
@@ -974,6 +982,7 @@ export default function Editor() {
                 <Icon icon={SkipForward} label="Ir al final" title="Ir al final (Fin)" disabled={!duration} onClick={() => seek(duration)} className="@max-[26rem]:hidden" />
               </span>
               <span className="flex min-w-0 items-center justify-end gap-0.5">
+                <Icon icon={RotateCcw} label="Restablecer la posición" title="Restablecer la posición: al centro, recto y a su tamaño" disabled={!duration} onClick={() => recenter()} />
                 <ZoomBar />
                 <Menu up className={view.guides ? 'text-link' : ''} label="Vista" icon={Grid3x3} items={[
                   ...QUALITIES.map(([quality, label]) => ({ label: quality === 'auto' ? `Calidad ${label.toLowerCase()}` : `${label} · ${quality}p`, icon: view.quality === quality ? Check : undefined, onClick: () => setView({ quality }) })), null,

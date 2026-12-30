@@ -18,11 +18,12 @@ import CutPanel, { QuickCut } from './CutPanel'
 import { isCrossing } from './crossing'
 import { hushJoints } from './jointSound'
 import { canSound } from './whoosh'
-import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, setAt, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption } from './model'
+import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, resetPlace, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption } from './model'
 import { hearMusic, marksOf } from './beats'
 import Punch from './Punch'
 import { BANDS } from './sound'
 import SpeedPanel from './SpeedPanel'
+import FxPanel from './FxPanel'
 import GradePanel from './GradePanel'
 import { gainOf } from './tasks'
 import { minutes } from './useTime'
@@ -34,9 +35,9 @@ import { frameOf } from './frame'
 
 const FITS = [{ id: 'cover', label: 'Rellenar' }, { id: 'contain', label: 'Entero' }, { id: 'blur', label: 'Con fondo' }]
 const TABS = {
-  video: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['color', 'Ajuste']],
-  image: [['image', 'Foto'], ['motion', 'Animación'], ['color', 'Ajuste']],
-  nest: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['color', 'Ajuste']],
+  video: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['fx', 'Efectos'], ['color', 'Ajuste']],
+  image: [['image', 'Foto'], ['motion', 'Animación'], ['fx', 'Efectos'], ['color', 'Ajuste']],
+  nest: [['image', 'Vídeo'], ['sound', 'Audio'], ['speed', 'Velocidad'], ['motion', 'Animación'], ['fx', 'Efectos'], ['color', 'Ajuste']],
   audio: [['sound', 'Básico'], ['speed', 'Velocidad']],
   text: [['image', 'Texto'], ['motion', 'Animación']],
   shape: [['image', 'Forma'], ['motion', 'Animación']],
@@ -62,7 +63,7 @@ function Transform({ context, over, size }) {
     set(zero + (side * (1 - span)) / 2)
     context.endGroup()
   }
-  const reset = () => context.edit((p) => setAt(p, context.id, { x: zero, y: zero, angle: 0, ...(over ? {} : { zoom: 1 }) }, context.clock.get()))
+  const reset = () => context.edit((p) => resetPlace(p, context.id, context.clock.get()))
   return (
     <>
       <Prop context={context} prop={over ? 'size' : 'zoom'} label="Escala" min={0.1} max={over ? 3 : 5} log rest={over ? undefined : 1} />
@@ -378,7 +379,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
   return (
     <div className="space-y-3">
       <div role="tablist" className="sticky -top-3 z-20 -mx-3 -mt-3 flex h-11 overflow-x-auto border-b border-border bg-surface px-1.5 [scrollbar-width:none]">
-        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null); picking.stop() }} className={`-mb-px shrink-0 border-b-2 px-2 text-[13px] ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
+        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null); picking.stop() }} className={`-mb-px shrink-0 border-b-2 ${tabs.length > 5 ? 'flex-1 px-1 text-xs' : 'px-2 text-[13px]'} ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
       {section === 'image' && list === 'texts' && <>{item.shape === 'doodle' ? <DoodlePanel item={item} set={set} context={context} endGroup={endGroup} drawing={project.drawing} onDrawing={(drawing, key) => edit((p) => ({ ...p, drawing }), key)} /> : item.shape ? <ShapePanel item={item} set={set} context={context} endGroup={endGroup} /> : isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}{reader && <Group title="Leer en voz alta">{reader}</Group>}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
@@ -444,6 +445,8 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       )}
       {section === 'motion' && <Slider label="Desenfoque de movimiento" value={item.trail ?? 0} rest={0} onChange={(v) => set({ trail: v || undefined }, 'trail')} onEnd={endGroup} />}
       {section === 'motion' && <Motion item={item} set={set} endGroup={endGroup} text={list === 'texts'} />}
+
+      {section === 'fx' && <FxPanel item={item} set={set} endGroup={endGroup} />}
 
       {section === 'color' && (
         <>

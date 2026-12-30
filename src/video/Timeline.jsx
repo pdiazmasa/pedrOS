@@ -147,6 +147,17 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
 
   /** La unión de clips más cercana al ratón. */
   const jointAt = (x) => joints.reduce((best, j) => (!best || Math.abs(PAD + j.time * px - x) < Math.abs(PAD + best.time * px - x) ? j : best), null)
+  /** El clip o la capa sobre la que está el ratón, si lo que se trae puede ir dentro (un efecto o un filtro). */
+  function under(event) {
+    if (!['effect', 'filter'].includes(carried?.kind) || ['zone', 'adjust', 'lens'].includes(carried.id)) return null
+    const { x, y } = point(event)
+    const t = (x - PAD) / px
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height)
+    if (!['clips', 'overlays'].includes(row?.list) || stateOf(row).locked) return null
+    const list = row.list === 'clips' ? places : project.overlays.filter((o) => (o.track ?? 0) === row.track).map((o) => ({ clip: o, start: o.at, end: o.at + lengthOf(o) }))
+    const place = list.findLast((p) => t >= p.start && t < p.end)
+    return place && { ...place, row }
+  }
   function dragOver(event) {
     if (['text/editator', 'Files'].some((type) => event.dataTransfer.types.includes(type))) { event.preventDefault(); return }
     if (!event.dataTransfer.types.includes(TYPE)) return
@@ -154,7 +165,8 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     const { x } = point(event)
     const joint = carried?.kind === 'transition' ? jointAt(x) : null
     const time = joint ? joint.time : snap(Math.max(0, (x - PAD) / px))
-    if (target?.time !== time) setTarget({ time, joint: joint?.id })
+    const clip = joint ? undefined : under(event)?.clip.id
+    if (target?.time !== time || target.clip !== clip) setTarget({ time, joint: joint?.id, clip })
   }
   function drop(event) {
     if (!event.dataTransfer.types.includes(TYPE)) { dropMedia(event); return }
@@ -339,7 +351,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
   }
 
   // Lo que usan los bloques: siempre las mismas funciones, para que solo se repinte el que cambia.
-  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, open: onOpen, edit })
+  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, open: onOpen, edit, end: endGroup })
   const draw = (item, list, start, length, row, overlap = 0) => {
     const chosen = selected.includes(item.id)
     const left = PAD + start * px
@@ -358,6 +370,9 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
 
   const step = [0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300].find((s) => s * px >= 64) ?? 600
   const clipsRow = rows.find((r) => r.list === 'clips')
+  // Donde caería un efecto que va dentro de un clip.
+  const inside = target?.clip && find(project, target.clip)
+  const within = inside && { ...inside.item, row: inside.list === 'clips' ? clipsRow : rows.find((r) => r.list === inside.list && r.track === (inside.item.track ?? 0)) }
 
   return (
     <div className="flex min-h-0 lg:flex-1">
@@ -410,7 +425,8 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
               </span>
             )
           })}
-          {target && !target.joint && carried?.kind !== 'transition' && <span aria-hidden="true" className="pointer-events-none absolute z-30 rounded border-2 border-dashed border-link bg-link/20" style={{ left: PAD + target.time * px, width: 3 * px, top: RULER + 3, height: FREE - 6 }} />}
+          {within && <span aria-hidden="true" className="pointer-events-none absolute z-30 rounded-md bg-link/30 ring-2 ring-inset ring-link" style={{ left: PAD + within.at * px, width: lengthOf(within) * px, top: within.row.top, height: within.row.height }} />}
+          {target && !target.joint && !target.clip && carried?.kind !== 'transition' && <span aria-hidden="true" className="pointer-events-none absolute z-30 rounded border-2 border-dashed border-link bg-link/20" style={{ left: PAD + target.time * px, width: 3 * px, top: RULER + 3, height: FREE - 6 }} />}
           {box && <span aria-hidden="true" className="pointer-events-none absolute z-40 border border-link bg-link/15" style={{ left: box.x0, top: box.y0, width: box.x1 - box.x0, height: box.y1 - box.y0 }} />}
           {caught !== null && <span aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 w-px bg-[#30d5c8]" style={{ left: PAD + caught * px, top: RULER }} />}
           {tool === 'cut' && <span ref={blade} hidden aria-hidden="true" className="pointer-events-none absolute bottom-0 z-30 border-l border-dashed border-[#ffd60a]" style={{ top: RULER }} />}

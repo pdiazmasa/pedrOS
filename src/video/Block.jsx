@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { Captions, EyeOff, SlidersHorizontal, Shapes, Smile, Sparkles, Type, WandSparkles } from 'lucide-react'
 import { effectLabel } from './effects'
+import Fades from './Fades'
 import { keyTimes } from './keys'
 import { PEAKS, proxyReady, stepFor, still, thumbnail, waveform } from './library'
 import { doodleOf } from './doodles'
@@ -145,7 +146,7 @@ function Film({ item, list, info, all, lost, length, height, px, overlap, seen0,
       {info.kind === 'image' ? <Still key={`Still-${lost}`} media={item.media} height={film} /> : <Strip key={`Strip-${lost}`} reverse={item.reverse} media={item.media} info={info} height={film} from={item.in} width={length * px} px={px} speed={item.hold ? 0 : (item.out - item.in) / lengthOf(item)} seen0={seen0} seen1={seen1} />}
       {wave > 0 && <Wave key={`Wave-${lost}`} {...sound} top={film} height={wave} />}
       {lost && <span className="absolute inset-0 bg-red-500/50" />}
-      {(lost || extra) && length * px > 30 && <span className="absolute left-1 top-1 max-w-[calc(100%-8px)] truncate rounded bg-black/65 px-1.5 text-[10px] leading-4">{lost ? 'Falta' : extra}</span>}
+      {(lost || extra || item.fx) && length * px > 30 && <span className="absolute bottom-1 left-1 flex max-w-[calc(100%-8px)] items-center gap-1 truncate rounded bg-black/65 px-1.5 text-[10px] leading-4" style={{ bottom: wave + 4 }}>{item.fx && <Sparkles aria-label="Con efectos" className="h-2.5 w-2.5" />}{lost ? 'Falta' : extra}</span>}
       {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}
     </>
   )
@@ -162,11 +163,12 @@ const Inside = memo(function Inside({ project, item, px, top, height }) {
   )
 })
 
-/** Un elemento de la línea de tiempo. `on`: { begin, move, finish, ask, seek, select, open, edit }. */
+/** Un elemento de la línea de tiempo. `on`: { begin, move, finish, ask, seek, select, open, edit, end }. */
 export default memo(function Block({ on, item, list, info, start, length, left, width, top, height, px, chosen, alone, cutting, locked, hidden, dx, dy, ...film }) {
   const lifted = dx !== null
   const handlers = (mode) => ({ onPointerDown: (e) => on.begin(e, item, list, mode), onPointerMove: on.move, onPointerUp: on.finish, onPointerCancel: on.finish })
   const [label, tint, words, icon] = describe(item, list, info)
+  const still = info?.kind === 'image' || Boolean(item.hold)
   return (
     <div data-block className={`absolute ${lifted ? 'z-20 opacity-80' : chosen ? 'z-10' : ''} ${locked ? 'pointer-events-none opacity-60' : ''} ${hidden ? 'opacity-35' : ''}`} style={{ left, width, top, height, transform: lifted ? `translate(${dx}px, ${dy}px)` : undefined }}>
       <button
@@ -182,6 +184,7 @@ export default memo(function Block({ on, item, list, info, start, length, left, 
       >
         {words !== undefined ? <Words icon={icon}>{words}</Words> : <Film item={item} list={list} info={info} length={length} height={height} px={px} {...film} />}
       </button>
+      {list !== 'captions' && list !== 'effects' && <Fades item={item} list={list} length={length} px={px} height={height} wave={list === 'clips' && !still && info?.kind !== 'nest' ? 16 : 0} sound={list !== 'texts' && !still} handles={chosen && alone && !cutting && !lifted} edit={on.edit} onEnd={on.end} />}
       {chosen && (
         <>
           <span className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-[#ffd60a]" />
