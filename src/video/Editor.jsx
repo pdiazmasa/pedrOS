@@ -335,7 +335,8 @@ export default function Editor() {
     const now = player.current.time
     const cuts = [0, duration, ...['clips', 'overlays', 'texts', 'effects', 'audio'].flatMap((l) => project[l].flatMap((i) => [i.at, i.at + lengthOf(i)]))].sort((a, b) => a - b)
     const next = way > 0 ? cuts.find((t) => t > now + 0.02) : cuts.findLast((t) => t < now - 0.02)
-    if (next !== undefined) seek(next)
+    // De los que caen en el mismo fotograma, el último: donde empieza lo siguiente.
+    if (next !== undefined) seek(cuts.findLast((t) => t < next + 0.02))
   }, [duration, project, seek])
   /** Borra lo elegido y arrima lo que venía detrás en la pista de vídeo. */
   const ripple = useCallback(() => {

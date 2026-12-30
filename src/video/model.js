@@ -73,12 +73,14 @@ export const sourceAt = ({ clip, start }, time) => (clip.hold ? clip.in : source
 
 /** Lo que se solapan dos clips con transición: como mucho, medio clip. */
 const overlapOf = (clip, previous) => (previous && clip.transition ? Math.min(clip.transition.duration, lengthOf(clip) / 2, lengthOf(previous) / 2) : 0)
+/** Entre dos clips pegados puede quedar menos de un fotograma por los redondeos: ese hueco saldría en negro. */
+const upTo = (end, next) => (next && next.at > end && next.at - end < 0.02 ? next.at : end)
 /** Los clips con su sitio en el montaje, en orden. `overlap`: segundos que comparte con el anterior. */
 export function layout(project) {
   return project.clips.map((clip, i) => {
     const previous = project.clips[i - 1]
     const start = clip.at ?? 0
-    return { clip, start, end: start + lengthOf(clip), overlap: previous && clip.transition ? clamp(previous.at + lengthOf(previous) - start, 0, lengthOf(clip) / 2) : 0 }
+    return { clip, start, end: upTo(start + lengthOf(clip), project.clips[i + 1]), overlap: previous && clip.transition ? clamp(previous.at + lengthOf(previous) - start, 0, lengthOf(clip) / 2) : 0 }
   })
 }
 /** Clips que empiezan justo donde acaba el anterior. */
@@ -608,7 +610,7 @@ export function splitAt(project, id, cuts) {
 }
 
 /** Capas como si fueran clips colocados, para leerlas y dibujarlas igual. */
-export const layoutOverlays = (project) => stacked(project, 'overlays').map((item) => ({ clip: item.duration !== undefined ? { ...item, in: 0, out: 0, hold: item.duration } : item, start: item.at, end: item.at + lengthOf(item), overlap: 0 }))
+export const layoutOverlays = (project) => stacked(project, 'overlays').map((item) => ({ clip: item.duration !== undefined ? { ...item, in: 0, out: 0, hold: item.duration } : item, start: item.at, end: upTo(item.at + lengthOf(item), project.overlays.find((o) => (o.track ?? 0) === (item.track ?? 0) && o.at > item.at && Math.abs(o.at - item.at - lengthOf(item)) < 0.02)), overlap: 0 }))
 
 /** Pasa un clip a la capa de encima. Con `at` ocupa lo mismo que ocupaba; sin él, la mitad. */
 export function toOverlay(project, id, at, track) {
