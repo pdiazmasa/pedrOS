@@ -54,7 +54,9 @@ export async function signsOf(id, kind, file) {
   return signs
 }
 
-function far(a, b) {
+/** Cuánto pueden separarse dos tomas y seguir enseñando lo mismo. */
+export const limitOf = (a, b) => (!a.when || !b.when ? LIMIT.unknown : Math.abs(a.when - b.when) > SOON ? LIMIT.apart : LIMIT.soon)
+export function far(a, b) {
   let least = Infinity
   for (const p of a) for (const q of b) {
     let sum = 0
@@ -67,9 +69,8 @@ function far(a, b) {
 export async function alikeGroups(ids) {
   const list = (await Promise.all([...new Set(ids)].map(async (id) => ({ id, ...(await notesOf(id)) })))).filter((n) => n.signs?.length)
   const n = list.length
-  const limit = (a, b) => (!a.when || !b.when ? LIMIT.unknown : Math.abs(a.when - b.when) > SOON ? LIMIT.apart : LIMIT.soon)
   // Se van juntando los dos grupos más parecidos. 1 es el límite: de media, y con un poco de margen para el peor par.
-  const mean = list.map((a) => list.map((b) => (a === b ? Infinity : far(a.signs, b.signs) / limit(a, b))))
+  const mean = list.map((a) => list.map((b) => (a === b ? Infinity : far(a.signs, b.signs) / limitOf(a, b))))
   const worst = mean.map((row) => [...row])
   const groups = list.map((f) => [f])
   for (;;) {

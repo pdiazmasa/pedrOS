@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, CopyPlus, Layers2, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
+import { Check, CopyPlus, Layers2, ListChecks, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
@@ -12,6 +12,7 @@ import Sample from './Sample'
 import { dropPreset, usePresets } from './presets'
 import { progress, study } from './catalog'
 import { addFolder, lookIn, putIn } from './shelf'
+import { chooseTakes } from './pick'
 import { alikeGroups } from './similar'
 import { whenOf } from './tasks'
 import SoundGallery from './SoundGallery'
@@ -132,18 +133,21 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   const inside = sorted ? sorted.files : shown
   const grouped = tab === 'video' && place === 'project' && alike?.groups
   const visible = grouped ? inside.filter((f) => !grouped.some((g) => g.includes(f.id))) : inside
-  async function findAlike() {
-    if (alike) { setAlike(null); return }
+  const looking = Boolean(alike?.busy)
+  /** Mira los archivos que falten y hace algo con ellos. `then(archivos)` devuelve lo que queda en `alike`. */
+  async function lookAt(then) {
     const seen = files.filter((f) => ['video', 'image'].includes(f.kind))
     setAlike({ busy: 'Mirando los archivos…' })
     try {
       await study(seen, ['look'])
       while (progress()?.total) { const p = progress(); setAlike((now) => now && { busy: `Mirando los archivos… ${p.hechos} de ${p.total}` }); await new Promise((r) => setTimeout(r, 700)) }
       await Promise.all(seen.map((f) => whenOf(f).catch(() => null)))
-      const groups = await alikeGroups(seen.map((f) => f.id))
-      setAlike((now) => now && { groups })
+      const found = await then(seen)
+      setAlike((now) => now && found)
     } catch (e) { console.error('Parecidas:', e); setAlike(null) }
   }
+  const findAlike = () => (alike ? setAlike(null) : lookAt(async (seen) => ({ groups: await alikeGroups(seen.map((f) => f.id)) })))
+  const pickTakes = () => lookAt(async (seen) => { setPicked((await chooseTakes(seen, project.format)).chosen.map((f) => f.id)); return null })
   const together = picked.filter((id) => files.some((f) => f.id === id && ['video', 'image'].includes(f.kind)))
   const cameras = picked.filter((id) => files.some((f) => f.id === id && f.kind === 'video'))
   const choose = (id, more) => setPicked((list) => (!more ? [id] : list.includes(id) ? list.filter((i) => i !== id) : [...list, id]))
@@ -163,6 +167,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
           <span className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" /><input type="search" aria-label="Buscar en los medios" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} className={`${FIELD} pl-7`} /></span>
           {place === 'project' && <Icon icon={FolderPlus} label="Carpeta nueva" title={picked.length ? `Carpeta nueva con ${picked.length === 1 ? 'el elegido' : `los ${picked.length} elegidos`}` : 'Carpeta nueva. Arrastra archivos dentro.'} onClick={newFolder} />}
           {tab === 'video' && place === 'project' && files.length > 2 && <Icon icon={Layers2} label="Juntar las tomas parecidas" title="Juntar las tomas que enseñan casi lo mismo, para quedarte con la mejor" active={Boolean(alike)} onClick={findAlike} />}
+          {tab === 'video' && place === 'project' && files.length > 2 && <Icon icon={ListChecks} label="Elegir las tomas" title="Elegir una toma de cada momento, sin repetidas" disabled={looking} onClick={pickTakes} />}
           {tab === 'video' && place === 'project' && files.some((f) => f.kind === 'video') && <Icon icon={CopyPlus} label="Replicar un vídeo" title="Replicar un vídeo: los mismos cortes y encuadres con tus tomas" onClick={onReplica} />}
         </div>
       )}
@@ -174,7 +179,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
           <span>{'golpes'}</span>
         </div>
       )}
-      {tab === 'video' && cameras.length > 1 && <div className="px-2 pb-2"><button type="button" disabled={busy} title="Grabaron lo mismo a la vez: se ponen en hora por el sonido" onClick={() => { onMulticam(cameras); setPicked([]) }} className={`w-full ${PRIMARY}`}>Crear multicámara con los {cameras.length}</button></div>}
+      {tab === 'video' && cameras.length > 1 && cameras.length <= 9 && <div className="px-2 pb-2"><button type="button" disabled={busy} title="Grabaron lo mismo a la vez: se ponen en hora por el sonido" onClick={() => { onMulticam(cameras); setPicked([]) }} className={`w-full ${PRIMARY}`}>Crear multicámara con los {cameras.length}</button></div>}
       {isMedia && <div className={`px-2 pb-1 ${reading ? 'pt-2' : ''}`}><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }, ...(tab === 'audio' && canSfx ? [{ id: 'efectos', label: 'Efectos' }, { id: 'musica', label: 'Música' }, { id: 'narrador', label: 'Narrador' }] : [])]} value={sounds ?? (reading ? 'narrador' : place === 'common' ? 'common' : 'project')} onChange={setPlace} /></div>}
       {sorted?.trail.length > 0 && <Trail trail={sorted.trail} onOpen={setHere} change={onShelf} />}
       <div key={`${tab}-${place}`} className="min-h-0 flex-1 overflow-y-auto p-2.5">

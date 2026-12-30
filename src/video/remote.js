@@ -8,6 +8,7 @@ import { ANIMATIONS } from './animate'
 import { hearMusic, marksOf } from './beats'
 import { calmDown, hitTimes, punch, PUNCHES, WHEN } from './hits'
 import { phrases, progress, study } from './catalog'
+import { chooseTakes, whyLeft } from './pick'
 import { alikeGroups } from './similar'
 import { LOOPS } from './animate'
 import { MASK_KEYS, MASKS, newMask, noMask } from './mask'
@@ -29,7 +30,7 @@ import {
   clipsEnd, roll,
 } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
-import { cleanTalk, dropParts, gainOf, placePairs, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
+import { cleanTalk, dropParts, gainOf, placePairs, slotsOf, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
 import { drawFrame } from './render'
@@ -88,6 +89,7 @@ Operaciones para «editar» (en orden):
 - {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
+  Sin estilo sale en blanco con borde negro: stroke null se lo quita.
   estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. No lo uses por costumbre. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
 - {op:"bandas", archivos:[id o {archivo, desde}, …], tiempo, duracion, entrada?:segundos entre una y otra, en?:cuántas a la vez (2-5), sonido?:false}  Con más archivos que bandas van por tandas de «duracion» segundos: cada banda cambia cuando le toca. Con entrada de 1 golpe y duracion de 4, cambian en tres golpes y descansan uno. Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. Es un recurso, no una costumbre.
 - {op:"cambiar", id, valores}  Con ids:[…] en vez de id, el mismo cambio a varios; ids:"clips", a todos los de la pista principal. Un valor null quita ese ajuste. Campos:
@@ -136,7 +138,8 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"ordenar", por:"fecha"|"nombre"}  Pone los clips por orden de grabación, seguidos.
 - {op:"limpiar_habla", ids?, silencio?:0.5, muletillas?:true, repeticiones?:true, mas?:["en plan"], acercar?:1.08}  Quita las pausas más largas que «silencio» (menos al principio y al final), muletillas y palabras o frases dichas dos veces seguidas. «mas»: otras muletillas que quitar siempre. «acercar»: zoom en un trozo de cada dos; no lo uses salvo que lo pida su guía. Mira «resultado».
 - {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
-- {op:"montar_ritmo", musica:idDelAudio, archivos:[ids de vídeos y fotos, o {archivo, tramos:[[inicio, fin]]}], cada?:2 (o [[segundo del montaje, golpes], …] para cambiar de ritmo donde la canción sube), desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Los cortes caen en el primer golpe del compás. Van en el orden de la lista: para varios trozos seguidos del mismo archivo, repítelo. Con capa:true van por encima, como recursos.
+- {op:"elegir_tomas", cuantas?, incluir?:[ids], excluir?:[ids], fotos?:false}  Va sola y no toca el montaje. Una toma de cada momento, en orden de grabación, sin repetidas ni giradas, y por qué se quedan fuera las demás. En sus propios vídeos acierta más de 9 de cada 10 momentos que él usó: empieza por ella y cambia lo que no cuadre después de mirarlo.
+- {op:"montar_ritmo", musica:idDelAudio, archivos:"elegir" (las de elegir_tomas, tantas como quepan, cada una desde su principio; admite incluir, excluir y fotos) o [ids de vídeos y fotos, o {archivo, tramos:[[inicio, fin]]}], cada?:2 (o [[segundo del montaje, golpes], …] para cambiar de ritmo donde la canción sube), desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"al_reves" (de lo último a lo primero)|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Los cortes caen en el primer golpe del compás. Van en el orden de la lista: para varios trozos seguidos del mismo archivo, repítelo. Con capa:true van por encima, como recursos.
 - {op:"transiciones", tipo, duracion?, ids?, direccion?, intensidad?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
 - {op:"camaras", id, cortes:[[segundo, cámara], …]}  En un clip multicámara: desde cada segundo del montaje, esa cámara.
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}
@@ -652,22 +655,33 @@ const OPS = {
     if (!Array.isArray(tramos) || !tramos.length || tramos.some((t) => !Array.isArray(t) || !time(t[0]) || !time(t[1]) || t[1] <= t[0])) throw new Error('«tramos» es [[inicio, fin], …] en segundos del original')
     return dropParts(project, id, tramos)
   },
-  async montar_ritmo(project, { musica, archivos, cada = 2, desde, hasta, capa = false, sonido = false, orden = 'dado' }, files, say) {
+  async montar_ritmo(project, { musica, archivos, cada = 2, desde, hasta, capa = false, sonido = false, orden = archivos === 'elegir' ? 'fecha' : 'dado', incluir = [], excluir = [], fotos = false }, files, say) {
     need(project, musica, 'audio')
-    if (!Array.isArray(archivos) || !archivos.length) throw new Error('falta «archivos»: [id, …] o [{ archivo, tramos: [[inicio, fin]] }, …]')
-    const asked = archivos.map((a) => (typeof a === 'string' ? { archivo: a } : a))
-    const rank = orden === 'dado' ? null : (await sortFiles(asked.map((a) => files.find((f) => f.id === a.archivo)).filter(Boolean), orden)).map((f) => f.id)
-    if (rank) asked.sort((a, b) => rank.indexOf(a.archivo) - rank.indexOf(b.archivo))
-    const takes = []
-    for (const { archivo, tramos } of asked) {
-      const item = await bring(project, archivo, files)
-      if (item.kind !== 'video' && item.kind !== 'image') throw new Error(`«${item.name}» no es un vídeo ni una foto`)
-      takes.push({ item, parts: item.kind === 'image' ? [[0, 60]] : tramos ?? (await notesOf(archivo))?.best ?? [[0, item.duration]] })
-    }
+    const choosing = archivos === 'elegir'
+    if (!choosing && (!Array.isArray(archivos) || !archivos.length)) throw new Error('falta «archivos»: "elegir", [id, …] o [{ archivo, tramos: [[inicio, fin]] }, …]')
     const pace = (n) => { if (!(Number(n) >= 0.5)) throw new Error('«cada» son golpes: 0.5, 1, 2, 4… o [[segundo, golpes], …]'); return Number(n) < 1 ? 0.5 : Math.min(32, Math.round(n)) }
     const every = Array.isArray(cada) ? cada.map(([s, n]) => [Number(s) || 0, pace(n)]).sort((a, b) => a[0] - b[0]) : pace(cada)
-    const [next, report] = await toTheBeat(project, musica, takes, { every, from: desde, to: hasta, over: Boolean(capa), sound: Boolean(sonido) })
-    say(report)
+    let chosen = null
+    let slots = 0
+    if (choosing) {
+      slots = (await slotsOf(project, musica, { every, from: desde, to: hasta })).length - 1
+      chosen = await chooseTakes(files, project.format, { count: slots, photos: Boolean(fotos), keep: incluir, drop: excluir })
+      if (!chosen.chosen.length) throw new Error('no hay tomas analizadas: usa antes {op:"analizar"}')
+      if (orden === 'al_reves') chosen.chosen.reverse()
+    }
+    // Las que elige él empiezan por el principio de la toma, como suele hacer Pedro.
+    const asked = choosing ? chosen.chosen.map((f) => ({ archivo: f.id, start: true })) : archivos.map((a) => (typeof a === 'string' ? { archivo: a } : a))
+    const rank = choosing || orden === 'dado' ? null : (await sortFiles(asked.map((a) => files.find((f) => f.id === a.archivo)).filter(Boolean), orden === 'al_reves' ? 'fecha' : orden)).map((f) => f.id)
+    if (rank && orden === 'al_reves') rank.reverse()
+    if (rank) asked.sort((a, b) => rank.indexOf(a.archivo) - rank.indexOf(b.archivo))
+    const takes = []
+    for (const { archivo, tramos, start } of asked) {
+      const item = await bring(project, archivo, files)
+      if (item.kind !== 'video' && item.kind !== 'image') throw new Error(`«${item.name}» no es un vídeo ni una foto`)
+      takes.push({ item, parts: item.kind === 'image' ? [[0, 60]] : tramos ?? (start ? null : (await notesOf(archivo))?.best) ?? [[0, item.duration]] })
+    }
+    const [next, report] = await toTheBeat(project, musica, takes, { every, from: desde, to: hasta, over: Boolean(capa), sound: Boolean(sonido), once: choosing })
+    say({ ...report, ...(chosen && { fuera: whyLeft(chosen.left), ...(report.tomas_puestas < slots && { huecos_sin_toma: slots - report.tomas_puestas, nota: 'No hay más momentos distintos. Llena el resto con sus fotos (fotos:true), alarga los planos (cada) o acaba ahí la canción; no metas repetidas.' }) }) })
     return next
   },
   async cambiar_archivo(project, { id, archivo }, files) {

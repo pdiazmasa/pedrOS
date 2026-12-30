@@ -24,6 +24,7 @@ import { frameOf, originalOf } from './frame'
 import { followMask, followSpot, followZone } from './zone'
 import { coverWords, matching } from './bleep'
 import { makeShort } from './shorts'
+import { chooseTakes, whyLeft } from './pick'
 
 const r2 = (n) => Math.round(n * 100) / 100
 const newer = () => { if ((disk?.version ?? 0) < 8) throw new Error('para esto hace falta la última versión de Editeitor: pide al usuario que lo cierre y lo vuelva a abrir') }
@@ -234,6 +235,11 @@ export const SOLO = {
     return { segundos_del_original: true, ...(palabras ? { palabras: inside.map((w) => [r2(w.in), r2(w.out), w.w]) } : { frases: phrases(inside) }) }
   },
 
+  elegir_tomas: async ({ cuantas, incluir = [], excluir = [], fotos = false }, { live }) => {
+    const { chosen, left } = await chooseTakes(live.current.files, live.current.project.format, { count: cuantas > 0 ? Math.round(cuantas) : undefined, photos: Boolean(fotos), keep: incluir, drop: excluir })
+    if (!chosen.length) throw new Error('no hay tomas analizadas: usa antes {op:"analizar"}')
+    return { elegidas: chosen.map((f) => ({ id: f.id, nombre: f.file.name })), fuera: whyLeft(left) }
+  },
   golpes: async ({ desde = 0, hasta = Infinity }, { live }) => hitTimes(live.current.project, desde, hasta),
   guia_animacion: async () => ({ guia: ANIMATION_GUIDE }),
   async sonar_transiciones({ ids, quitar }, { live, done }) {

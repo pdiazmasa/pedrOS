@@ -6,8 +6,10 @@ import { find, lengthOf, placeOf, update } from './model'
 import { sourceFrom } from './speed'
 
 const r3 = (n) => Math.round(n * 1000) / 1000
-/** La canción del montaje: el audio más largo que no sea un efecto ni una voz. */
-export const mainMusic = (project) => [...project.audio].filter((a) => lengthOf(a) > 6 && !/^(Efecto|Voz|Transición) - /.test(project.media[a.media]?.name ?? '')).sort((a, b) => lengthOf(b) - lengthOf(a))[0] ?? null
+/** Las canciones del montaje, en orden: los audios largos que no sean un efecto ni una voz. Una canción puede estar en varios trozos. */
+const songs = (project) => project.audio.filter((a) => lengthOf(a) > 6 && !/^(Efecto|Voz|Transición) - /.test(project.media[a.media]?.name ?? '')).sort((a, b) => a.at - b.at)
+/** La más larga. */
+export const mainMusic = (project) => [...songs(project)].sort((a, b) => lengthOf(b) - lengthOf(a))[0] ?? null
 
 export const WHEN = [{ id: 'fuertes', label: 'Fuertes' }, { id: 'tresillo', label: 'Tresillo' }, { id: 'pulso', label: 'Pulso' }, { id: 'compas', label: 'Compás' }]
 /**
@@ -16,11 +18,26 @@ export const WHEN = [{ id: 'fuertes', label: 'Fuertes' }, { id: 'tresillo', labe
  * (desde cada golpe fuerte que abre compás: 0, 3/4 y 1 1/2 de pulso, a contratiempo).
  */
 export async function hitTimes(project, from = 0, to = Infinity) {
-  const music = mainMusic(project)
-  if (!music) throw new Error('No hay ninguna canción en el montaje.')
+  const list = songs(project)
+  if (!list.length) throw new Error('No hay ninguna canción en el montaje.')
+  const all = []
+  for (const [i, music] of list.entries()) {
+    // Donde se cruzan dos trozos manda el que entra.
+    const end = Math.min(music.at + lengthOf(music), list[i + 1] ? Math.max(list[i + 1].at, music.at) : Infinity)
+    if (end <= from || music.at >= to) continue
+    const found = await hitsOf(project, music, Math.max(from, music.at) - 0.02, Math.min(to, end) + 0.02)
+    if (found) all.push(found)
+  }
+  if (!all.length) throw new Error('No encuentro un ritmo claro en la canción.')
+  const join = (key) => all.flatMap((h) => h[key])
+  return {
+    cancion: all[0].cancion, ...(all.length > 1 && { trozos: all.map((h) => h.cancion) }), dura_un_golpe: all[0].dura_un_golpe,
+    ...Object.fromEntries(['sube', 'baja', 'fuertes', 'pulso', 'compas', 'tresillo'].map((k) => [k, join(k)])),
+  }
+}
+async function hitsOf(project, music, low, high) {
   const heard = await hearMusic(await preview(music.media, project.media[music.media].kind))
-  if (heard.beats.length < 4) throw new Error('No encuentro un ritmo claro en la canción.')
-  const [low, high] = [Math.max(from, music.at) - 0.02, Math.min(to, music.at + lengthOf(music)) + 0.02]
+  if (heard.beats.length < 4) return null
   const speed = sourceFrom(music, 1) - sourceFrom(music, 0) || 1
   const place = (t) => r3(music.at + (t - music.in) / speed)
   const within = (list) => list.map(place).filter((t) => t >= low && t <= high)

@@ -178,11 +178,8 @@ export function dropParts(project, id, holes) {
 }
 
 /* ── Al ritmo ── */
-/**
- * Llena la música con tomas, cada una de `every` golpes (o una lista [[segundo del montaje, golpes], …] para cambiar de ritmo a mitad). `takes`: [{ item (archivo), parts: [[inicio, fin], …] }].
- * `over`: como capa, sobre lo que haya (recursos encima de una voz).
- */
-export async function toTheBeat(project, musicId, takes, { every = 2, from, to, over = false, sound = false }) {
+/** Segundos del montaje en los que cambia de plano. */
+export async function slotsOf(project, musicId, { every = 2, from, to }) {
   const { item: music } = find(project, musicId)
   const heard = await hearMusic(await preview(music.media, project.media[music.media].kind))
   if (heard.beats.length < 4) throw new Error('No encuentro un ritmo claro.')
@@ -199,6 +196,14 @@ export async function toTheBeat(project, musicId, takes, { every = 2, from, to, 
     marks.push(t)
   }
   if (end - marks.at(-1) > 0.4) marks.push(end)
+  return marks
+}
+/**
+ * Llena la música con tomas, cada una de `every` golpes (o una lista [[segundo del montaje, golpes], …] para cambiar de ritmo a mitad). `takes`: [{ item (archivo), parts: [[inicio, fin], …] }].
+ * `over`: como capa, sobre lo que haya (recursos encima de una voz). `once`: cada toma, una sola vez.
+ */
+export async function toTheBeat(project, musicId, takes, { over = false, sound = false, once = false, ...pace }) {
+  const marks = await slotsOf(project, musicId, pace)
   let next = project
   let count = 0
   const spent = new Map()
@@ -210,10 +215,11 @@ export async function toTheBeat(project, musicId, takes, { every = 2, from, to, 
     let pick = null
     for (let k = 0; k < takes.length && !pick; k++) {
       const take = takes[(count + k) % takes.length]
+      if (once && spent.has(take.item.id)) continue
       const used = spent.get(take.item.id) ?? []
       const part = take.parts.map(([x, y]) => [Math.max(x, ...used.filter(([p, q]) => p < y && q > x).map(([, q]) => q)), y]).find(([x, y]) => y - x >= length)
       if (part) {
-        pick = [take, part[0]]; 
+        pick = [take, part[0]]
         // Con pocas tomas se salta un poco entre trozo y trozo: seguidos no parecerían cortes.
         const skip = takes.length < 3 && part[1] - part[0] > length * 4 ? length * 0.6 : 0
         spent.set(take.item.id, [...used, take.item.kind === 'image' ? [0, 60] : [part[0], part[0] + length + skip]]) // una foto, una sola vez
