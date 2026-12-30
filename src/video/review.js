@@ -3,6 +3,7 @@ import { findBeats } from './beats'
 import { notesOf, preview } from './library'
 import { FORMATS, captionText, durationOf, layout, lengthOf } from './model'
 import { isNest } from './nest'
+import { alikeGroups } from './similar'
 import { sourceFrom } from './speed'
 import { wordsOf } from './tasks'
 
@@ -61,6 +62,8 @@ export async function review(project) {
   const twice = []
   const used = [...project.clips, ...project.overlays].filter((i) => i.out > i.in && !i.hold && !isNest(project, i))
   for (const [n, a] of used.entries()) for (const b of used.slice(n + 1)) if (a.media === b.media && Math.min(a.out, b.out) - Math.max(a.in, b.in) > 0.2 && Math.abs(a.at - b.at) > 0.1) twice.push({ archivo: project.media[a.media].name, en: [r2(a.at), r2(b.at)] })
+  const seen = [...project.clips, ...project.overlays].filter((i) => ['video', 'image'].includes(project.media[i.media]?.kind))
+  const alike = (await alikeGroups(seen.map((i) => i.media))).map((ids) => ids.map((id) => ({ archivo: project.media[id].name, en: r2(Math.min(...seen.filter((i) => i.media === id).map((i) => i.at))) })))
   const zoomed = talk.map((p) => (p.clip.zoom ?? 1) > 1.02)
   const music = project.audio.filter((a) => lengthOf(a) > 6).map((a) => ({ audio: project.media[a.media].name, en: r2(a.at), volumen: r2(a.volume ?? 1), con_voz: talk.some((p) => p.start < a.at + lengthOf(a) && p.end > a.at), ...(a.duck && { baja_con_la_voz: true }), ...(a.keys?.volume && { con_claves: true }) }))
   const lengths = (list) => ({ cuantos: list.length, mediana: middle(list.map((p) => p.end - p.start)), mas_corto: r2(Math.min(...list.map((p) => p.end - p.start))), mas_largo: r2(Math.max(...list.map((p) => p.end - p.start))) })
@@ -72,7 +75,7 @@ export async function review(project) {
     ...(unheard.size && { sin_transcribir: [...unheard].map((m) => project.media[m].name), aviso: 'Transcríbelos y repite: de esos clips no se sabe si se habla.' }),
     ...(noisy.length && { suenan_bajo_la_cancion: { cuantos: noisy.length, clips: noisy.map((p) => p.clip.id), nota: 'Llevan el ruido de la cámara debajo de la música. Si no se quiere oír, {op:"cambiar", ids:[…] o "clips", valores:{volume:0}}.' } }),
     ...(lying.length && { horizontales_con_negro: lying.map((p) => ({ id: p.clip.id, en: r2(p.start) })), aviso_horizontales: 'Un plano horizontal suelto en un vídeo vertical, con negro arriba y abajo, no tiene sentido. Cámbialo por uno vertical o, si es imprescindible, valores:{fit:"cover"}, que llena la pantalla.' }),
-    huecos_negros: gaps, tomas_repetidas: twice.slice(0, 20), musica: music,
+    huecos_negros: gaps, tomas_repetidas: twice.slice(0, 20), ...(alike.length && !talk.length && { tomas_parecidas: alike, aviso_parecidas: 'Enseñan casi lo mismo. Deja la mejor de cada grupo, salvo que sean trozos de una misma acción.' }), musica: music,
     ...(project.captions.length && { subtitulos: { cuantos: project.captions.length, dura_mediana: middle(project.captions.map((c) => c.duration)), palabras_mediana: middle(project.captions.map((c) => c.words.length)), mas_largo: Math.max(...project.captions.map((c) => captionText(c).length)) } }),
     nota: 'Compara cada cifra con la guía de su estilo. Un hueco negro o una toma repetida pueden ser queridos; un corte sin habla fuera del golpe casi nunca.',
   }

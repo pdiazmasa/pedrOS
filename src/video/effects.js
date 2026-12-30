@@ -9,7 +9,7 @@ export const EFFECTS = [
   { id: 'grain', label: 'Grano' }, { id: 'old', label: 'Película antigua' }, { id: 'vignette', label: 'Viñeta' }, { id: 'glow', label: 'Resplandor' }, { id: 'blur', label: 'Desenfoque' }, { id: 'rush', label: 'Velocidad' },
   { id: 'pixel', label: 'Píxeles' }, { id: 'mirror', label: 'Espejo' }, { id: 'kaleido', label: 'Caleidoscopio' }, { id: 'flash', label: 'Destellos' }, { id: 'bars', label: 'Barras de cine' },
 ]
-export const effectLabel = ({ type, filter }) => (type === 'adjust' ? 'Ajuste' : type === 'zone' ? 'Zona tapada' : type === 'filter' ? FILTERS.find((f) => f.id === filter?.id)?.label ?? 'Filtro' : EFFECTS.find((e) => e.id === type)?.label ?? 'Efecto')
+export const effectLabel = ({ type, filter, look }) => (type === 'adjust' ? 'Ajuste' : type === 'zone' ? (look === 'lens' ? 'Lupa' : 'Zona tapada') : type === 'filter' ? FILTERS.find((f) => f.id === filter?.id)?.label ?? 'Filtro' : EFFECTS.find((e) => e.id === type)?.label ?? 'Efecto')
 
 const SHADER = `#version 300 es
 precision highp float; in vec2 p; out vec4 o; uniform sampler2D image; uniform int kind; uniform float k, t; uniform vec2 size;
@@ -106,6 +106,7 @@ function drawZone(ctx, W, H, { x, y, size, tall = 1, angle = 0, shape, look, amo
   // Caja recta que contiene la zona girada, con margen para que el borde no se aclare.
   const bw = Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn)) + 4
   const bh = Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn)) + 4
+  if (look === 'lens') { drawLens(ctx, W, H, { cx, cy, w, h, turn, shape, amount, fill }); return }
   ctx.save()
   ctx.translate(cx, cy)
   ctx.rotate(turn)
@@ -125,6 +126,38 @@ function drawZone(ctx, W, H, { x, y, size, tall = 1, angle = 0, shape, look, amo
     if (look !== 'pixel') { ctx.imageSmoothingQuality = 'high'; ctx.filter = `blur(${bw / tw / 2}px)`; ctx.drawImage(tiny.canvas, -bw * 0.55, -bh * 0.55, bw * 1.1, bh * 1.1); ctx.filter = 'none' }
     else ctx.drawImage(tiny.canvas, -bw / 2, -bh / 2, bw, bh)
   }
+  ctx.restore()
+}
+
+/** Una lupa: lo de debajo, más grande, con su borde y su sombra. */
+function drawLens(ctx, W, H, { cx, cy, w, h, turn, shape, amount, fill }) {
+  const zoom = 1 + amount * 2.5
+  const outline = () => { ctx.beginPath(); if (shape === 'box') ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(w, h) * 0.08); else ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2) }
+  const line = Math.max(2, Math.min(W, H) * 0.006)
+  // Una copia: se dibuja sobre el mismo lienzo del que se lee.
+  const [sw, sh] = [Math.max(w, h) * 1.5 / zoom, Math.max(w, h) * 1.5 / zoom]
+  tiny.canvas.width = Math.max(2, Math.round(sw))
+  tiny.canvas.height = Math.max(2, Math.round(sh))
+  tiny.drawImage(ctx.canvas, cx - sw / 2, cy - sh / 2, sw, sh, 0, 0, tiny.canvas.width, tiny.canvas.height)
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate(turn)
+  ctx.save()
+  Object.assign(ctx, { shadowColor: 'rgba(0,0,0,.55)', shadowBlur: line * 5, shadowOffsetY: line, fillStyle: '#000' })
+  outline()
+  ctx.fill()
+  ctx.restore()
+  ctx.save()
+  outline()
+  ctx.clip()
+  ctx.rotate(-turn)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(tiny.canvas, (-sw / 2) * zoom, (-sh / 2) * zoom, sw * zoom, sh * zoom)
+  ctx.restore()
+  outline()
+  ctx.lineWidth = line
+  ctx.strokeStyle = fill
+  ctx.stroke()
   ctx.restore()
 }
 

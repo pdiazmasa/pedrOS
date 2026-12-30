@@ -502,6 +502,35 @@ const SHAPES = {
   },
 }
 
+/* ── Desenfoque de movimiento ── */
+const SHOTS = 10
+let shots = null // [donde se suma, donde se dibuja cada una]
+/** ¿Se está moviendo por sus claves o por una animación? */
+function isMoving({ clip, start, end }, time, span) {
+  const near = time - start < (clip.enter?.duration ?? -9) + span || end - time < (clip.exit?.duration ?? -9) + span
+  if (near || clip.loop) return true
+  if (!clip.keys) return false
+  const [a, b] = [-1, 1].map((k) => resolve(clip, keyTime({ clip, start }, Math.min(end, Math.max(start, time + (k * span) / 2)))))
+  return ['x', 'y', 'zoom', 'size', 'angle'].some((p) => Math.abs((a[p] ?? 0) - (b[p] ?? 0)) > 0.0015)
+}
+/** Dibuja un elemento. Si lleva `trail` y se mueve, varias veces en ese instante y se queda con la media, como hace una cámara. */
+function withTrail(ctx, W, H, place, time, paint) {
+  const span = (place.clip.trail ?? 0) * 0.08
+  if (!span || !isMoving(place, time, span)) { paint(ctx, time); return }
+  shots ??= [0, 1].map(() => new OffscreenCanvas(1, 1).getContext('2d', { colorType: 'float16' }))
+  const [sum, one] = shots
+  for (const c of shots) if (c.canvas.width !== W || c.canvas.height !== H) Object.assign(c.canvas, { width: W, height: H }); else c.clearRect(0, 0, W, H)
+  sum.globalCompositeOperation = 'lighter'
+  sum.globalAlpha = 1 / SHOTS
+  for (let k = 0; k < SHOTS; k++) {
+    if (k) one.clearRect(0, 0, W, H)
+    paint(one, Math.min(place.end - 0.001, Math.max(place.start, time + (k / (SHOTS - 1) - 0.5) * span)))
+    sum.drawImage(one.canvas, 0, 0)
+  }
+  ctx.drawImage(sum.canvas, 0, 0)
+}
+const placeOfText = (t) => ({ clip: t, start: t.at, end: t.at + t.duration })
+
 /** Dibuja un subproyecto en `canvas`, sin fondo. `plan`: ver planOf (nest.js). */
 export function paintInner(canvas, plan, time, frames, W, H) {
   if (canvas.width !== W || canvas.height !== H) Object.assign(canvas, { width: W, height: H })
@@ -520,7 +549,7 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   const [a, b] = seen
   const p = b?.overlap ? Math.min(1, (time - b.start) / b.overlap) : 1
   if (!b || p >= 1) {
-    if (seen.length) drawPicture(ctx, W, H, project, seen.at(-1), frames, time)
+    if (seen.length) withTrail(ctx, W, H, seen.at(-1), time, (page, t) => drawPicture(page, W, H, project, seen.at(-1), frames, t))
   } else {
     const type = b.clip.transition?.type
     const ease = p * p * (3 - 2 * p)
@@ -631,15 +660,15 @@ export function drawFrame(ctx, W, H, project, time, frames, places = layout(proj
   const person = seen.length > 0 && project.media[seen.at(-1).clip.media]?.kind !== 'nest'
   const behind = person ? texts.filter((t) => t.behind) : []
   if (behind.length) {
-    for (const text of behind) drawText(ctx, W, H, text, time - text.at)
+    for (const text of behind) withTrail(ctx, W, H, placeOfText(text), time, (page, t) => drawText(page, W, H, text, t - text.at))
     // Encima, otra vez el vídeo, pero solo las personas.
     const place = seen.at(-1)
     const { person: look, ...clip } = place.clip
     drawPicture(ctx, W, H, project, { ...place, clip: { ...clip, ...look, cutout: frames.get(clip.id)?.matte ? clip.cutout : true, fit: clip.fit === 'blur' ? 'contain' : clip.fit } }, frames, time)
   }
-  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) drawPicture(ctx, W, H, project, place, frames, time)
+  for (const place of layoutOverlays(project)) if (time >= place.start && time < place.end) withTrail(ctx, W, H, place, time, (page, t) => drawPicture(page, W, H, project, place, frames, t))
   for (const effect of shownEffects(project)) if (time >= effect.at && time < effect.at + effect.duration) drawLayer(ctx, W, H, effect, time - effect.at)
-  for (const text of texts) if (!text.behind || !person) drawText(ctx, W, H, text, time - text.at)
+  for (const text of texts) if (!text.behind || !person) withTrail(ctx, W, H, placeOfText(text), time, (page, t) => drawText(page, W, H, text, t - text.at))
   const caption = captions.findLast((c) => time >= c.at && time < c.end)
   if (caption) drawCaption(ctx, W, H, caption, project.captionStyle, time)
 }

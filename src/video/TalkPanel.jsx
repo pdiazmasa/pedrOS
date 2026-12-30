@@ -29,7 +29,7 @@ function Follow({ clock, words, box }) {
 }
 
 /** Montar leyendo: se borra una palabra o una frase y el vídeo se corta por ahí. */
-export default function TalkPanel({ project, files, clock, edit, onSeek }) {
+export default function TalkPanel({ project, files, clock, edit, onSeek, onCover, onShort }) {
   const [data, setData] = useState(null) // { words, missing } (ver wordsIn)
   const [turn, setTurn] = useState(0)
   const [chosen, setChosen] = useState(null) // [primera, última]
@@ -63,6 +63,11 @@ export default function TalkPanel({ project, files, clock, edit, onSeek }) {
     const gone = words.slice(a, b + 1)
     edit((p) => dropWords(p, gone))
     setChosen(null)
+  }
+  const span = chosen ? words[chosen[1]].at - words[chosen[0]].at : 0
+  function cover(beep) {
+    setSaid('')
+    onCover(words.slice(chosen[0], chosen[1] + 1).map((w) => ({ id: w.item.id, in: w.in, out: w.out })), beep).then(() => { setChosen(null); setSaid(beep ? 'Pitido puesto' : 'Silenciado') }, (e) => { console.error('Tapar palabras:', e); setSaid(e.message) })
   }
   const hush = (w) => edit((p) => dropParts(p, w.item.id, [[w.out + 0.12, w.list[w.n + 1].in - 0.1]]))
   async function clean(options, what) {
@@ -121,6 +126,13 @@ export default function TalkPanel({ project, files, clock, edit, onSeek }) {
           </div>
           {chosen ? <button type="button" onClick={() => erase(...chosen)} className={`flex w-full items-center justify-center gap-1.5 ${PRIMARY}`}><Scissors className="h-4 w-4" />{chosen[0] === chosen[1] ? 'Quitar la palabra' : `Quitar ${chosen[1] - chosen[0] + 1} palabras`} (Supr)</button>
             : <p role="status" className="py-1 text-xs text-muted-foreground">{said || 'Marca palabras con el ratón y pulsa Supr.'}</p>}
+          {chosen && (
+            <div className="grid grid-cols-3 gap-1.5">
+              <button type="button" title="Suena un pitido encima y lo dicho no se oye" onClick={() => cover(true)} className={SECONDARY}>Pitido</button>
+              <button type="button" title="Se quedan en silencio, sin cortar el vídeo" onClick={() => cover(false)} className={SECONDARY}>Silenciar</button>
+              <button type="button" disabled={span < 1} title="Un vídeo aparte, en vertical, solo con lo elegido" onClick={() => onShort(words[chosen[0]].at - 0.1, words[chosen[1]].at + words[chosen[1]].out - words[chosen[1]].in + 0.2)} className={SECONDARY}>Sacar corto</button>
+            </div>
+          )}
           <div ref={box} role="textbox" aria-readonly="true" aria-multiline="true" aria-label="Lo que se dice" tabIndex={0} onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onKeyDown={key} className="cursor-text touch-none select-none space-y-2 rounded-lg text-[14px] leading-7 outline-none">
             {texts.map((group) => (
               <p key={group[0].w.item.id} className="border-l-2 border-border pl-2">

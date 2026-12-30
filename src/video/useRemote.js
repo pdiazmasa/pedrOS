@@ -81,12 +81,12 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
         const tareas = jobsFor(id)
         // En el chat, la guía, el equipo y los archivos van una vez por conversación: lo que no ha cambiado ya lo tiene delante.
         const known = guia === false || (guia !== true && busy && session && guided === session && disk.version >= 10)
-        const { archivos: all, ...state } = archivos === false ? see() : await annotate(see())
+        const { archivos: all, tomas_parecidas: alike, ...state } = archivos === false ? see() : await annotate(see())
         const print = archivos === false ? null : JSON.stringify(all)
         const again = print && known && archivos !== true && busy && chatNow(id).filed === print
         if (busy) setChat(id, { ...(!known && { guided: session }), ...(print && { filed: print }) })
         if (busy) markSeen(id)
-        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(print && { archivos: again ? 'Los mismos que ya te di en esta conversación. Si no los ves, pide archivos:true.' : all }), dibujos: { estilo: live.current.project.drawing?.look ?? 'sin elegir', en_otros_videos: otherLooks(id) }, otros_videos: otherVideos(id), ...(tareas.length && { tareas }), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { equipo: await health(live.current.project), guia: guide() }) }
+        return { ...state, estilo: styleOfProject(live.current.project, live.current.folder) ?? 'sin elegir', ...(print && { archivos: again ? 'Los mismos que ya te di en esta conversación. Si no los ves, pide archivos:true.' : all, ...(alike && !again && { tomas_parecidas: alike }) }), dibujos: { estilo: live.current.project.drawing?.look ?? 'sin elegir', en_otros_videos: otherLooks(id) }, otros_videos: otherVideos(id), ...(tareas.length && { tareas }), ...(known ? { guia: 'Ya la tienes en esta conversación. Si no la ves, pide guia:true.' } : { equipo: await health(live.current.project), guia: guide() }) }
       },
       async abrir_proyecto({ id: wanted }) {
         const projects = await loadProjects()

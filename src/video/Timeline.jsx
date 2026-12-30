@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AudioLines, Blend, Captions, Eye, EyeOff, Film, Layers, Lock, LockOpen, Plus, Sparkles, Type, Volume2, VolumeX } from 'lucide-react'
 import { TYPE, useCarried } from './carry'
 import {
-  clamp, compact, jointsOf, durationOf, find, layout, lengthOf, markersOf, placeOf, setTrack, slip, settle, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, trim, update, withGroups,
+  clamp, compact, jointsOf, durationOf, find, layout, lengthOf, markersOf, placeOf, setTrack, slip, settle, split, TIMED, toClip, toggleMarker, toOverlay, trackState, tracksOf, roll, trim, update, withGroups,
 } from './model'
 import { MenuList } from './kit'
 import Pointers from './Pointers'
@@ -205,7 +205,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     }
     const chosen = selected.includes(item.id)
     const more = event.ctrlKey || event.metaKey || event.shiftKey
-    drag.current = { ...point(event), item, list, mode: mode === 'move' && event.altKey && item.in !== undefined && !item.hold ? 'slip' : mode, project, moved: false, chosen, more, ids: withGroups(project, chosen && !more ? selected : [item.id]) }
+    drag.current = { ...point(event), item, list, mode: mode === 'move' && event.altKey && item.in !== undefined && !item.hold ? 'slip' : mode, joint: mode !== 'move' && list === 'clips' && (event.ctrlKey || event.metaKey), project, moved: false, chosen, more, ids: withGroups(project, chosen && !more ? selected : [item.id]) }
     // En el móvil, lo que no está elegido deja desplazar la línea de tiempo.
     if (chosen || event.pointerType === 'mouse') event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -229,7 +229,8 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
       const own = placeOf(d.project, d.item.id)
       const edge = d.mode === 'in' ? own.start : own.end
       const delta = snap(edge + dx / px, d.ids) - edge
-      const next = trim(d.project, d.item.id, d.mode, delta)
+      const after = d.mode === 'in' ? d.item.id : d.project.clips[d.project.clips.findIndex((c) => c.id === d.item.id) + 1]?.id
+      const next = d.joint ? roll(d.project, after, delta) : trim(d.project, d.item.id, d.mode, delta)
       edit(() => next, key)
       if (d.list === 'clips') {
         const place = placeOf(next, d.item.id)

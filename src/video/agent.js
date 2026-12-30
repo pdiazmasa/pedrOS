@@ -8,7 +8,7 @@ import { hitTimes } from './hits'
 import { ADJUST } from './look'
 import { importFiles, original } from './library'
 import { hushJoints, soundJoints } from './jointSound'
-import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, ZONE } from './model'
+import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, LENS, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { textOf } from './papers'
 import { ANIMATION_GUIDE, animationOf, operate, placeAnimation } from './remote'
@@ -18,10 +18,12 @@ import { addFolder, foldersOf, putIn } from './shelf'
 import { captionsOf, speak, VOICES } from './speak'
 import { createProject, renameProject } from './store'
 import { addLessons, guideFor, loadStyles, saveStyle, styleOfProject, STYLES } from './styles'
-import { styleOf, sync, wordsOf } from './tasks'
+import { styleOf, sync, wordsIn, wordsOf } from './tasks'
 import { covers, cutClip, isPhoto, maskAt, matteState, newMatte, tryMark } from './matte'
 import { frameOf, originalOf } from './frame'
-import { followMask, followZone } from './zone'
+import { followMask, followSpot, followZone } from './zone'
+import { coverWords, matching } from './bleep'
+import { makeShort } from './shorts'
 
 const r2 = (n) => Math.round(n * 100) / 100
 const newer = () => { if ((disk?.version ?? 0) < 8) throw new Error('para esto hace falta la última versión de Editeitor: pide al usuario que lo cierre y lo vuelva a abrir') }
@@ -77,6 +79,41 @@ export const SOLO = {
     let lost = null
     if (seguir) [next, lost] = await followZone(next, key, tiempo ?? find(next, key).item.at, (p) => say(`Siguiendo la zona · ${Math.round(p * 100)} %`))
     return { id: key, ...(lost !== null && { perdida_en: r2(lost), nota: 'Desde ahí no la sigue: corta la zona en ese punto o pon otra.' }), ...done(before, live.current.edit(() => next)) }
+  },
+  async pegar({ id, tiempo, x, y, size = 0.12, alto = 1, crecer = false }, { live, say, done }) {
+    const before = live.current.project
+    const list = find(before, id)?.list
+    if (list !== 'texts' && list !== 'overlays') throw new Error(`«${id}» no es un texto, un dibujo ni una capa`)
+    for (const [name, v] of Object.entries({ tiempo, x, y })) if (!Number.isFinite(v)) throw new Error(`falta «${name}»`)
+    const [next, lost] = await followSpot(before, id, { x, y, size, tall: alto }, tiempo, Boolean(crecer), (p) => say(`Siguiendo · ${Math.round(p * 100)} %`))
+    return { ...(lost !== null && { perdido_en: r2(lost), nota: 'Ahí se deja de ver. El elemento dura solo mientras se ve lo que sigue: mira su «at» y su «fin».' }), ...done(before, live.current.edit(() => next)) }
+  },
+  async lupa({ tiempo, duracion = 2, x, y, size = 0.35, aumento = 0.4, forma = 'oval', color = '#ffffff', seguir = false }, { live, say, done }) {
+    for (const [name, v] of Object.entries({ tiempo, x, y })) if (!Number.isFinite(v)) throw new Error(`falta «${name}»`)
+    const before = live.current.project
+    let [next, id] = addEffect(before, 'zone', tiempo, { ...LENS, x, y, size, amount: Math.min(1, Math.max(0, aumento)), shape: forma === 'box' ? 'box' : 'oval', fill: color, duration: Math.max(0.1, duracion) })
+    if (seguir) [next] = await followZone(next, id, tiempo, (p) => say(`Siguiendo · ${Math.round(p * 100)} %`))
+    return { id, ...done(before, live.current.edit(() => next)) }
+  },
+  async tapar_palabras({ palabras, tramos, como = 'pitido' }, { live, done }) {
+    if (!['pitido', 'silencio'].includes(como)) throw new Error('«como» es pitido o silencio')
+    const before = live.current.project
+    let spots = []
+    if (Array.isArray(tramos)) spots = tramos.map(({ id, inicio, fin }) => { if (!find(before, id) || !(fin > inicio)) throw new Error('«tramos» es [{id, inicio, fin}, …]'); return { id, in: inicio, out: fin } })
+    else {
+      if (!palabras?.length) throw new Error('faltan «palabras» o «tramos»')
+      const { words, missing } = await wordsIn(before, [...before.clips, ...before.overlays, ...before.audio].filter((i) => i.in !== undefined && !i.hold && i.volume !== 0 && ['video', 'audio', 'nest'].includes(before.media[i.media]?.kind)))
+      spots = matching(words, palabras.map(String)).map((w) => ({ id: w.item.id, in: w.in, out: w.out }))
+      if (!spots.length) throw new Error(missing.length ? 'no están entre lo que se ha transcrito: transcribe antes los archivos que faltan' : 'nadie dice eso en el montaje')
+    }
+    const put = await coverWords(before, live.current.folder, spots, como === 'pitido')
+    return { tapadas: spots.length, ...done(before, live.current.edit(put)) }
+  },
+  async corto({ desde, hasta, nombre, formato = '9:16' }, { live, say }) {
+    if (!(hasta > desde)) throw new Error('faltan «desde» y «hasta»')
+    if (!Object.hasOwn(FORMATS, formato)) throw new Error(`«formato» es ${Object.keys(FORMATS).join(', ')}`)
+    const made = await makeShort(live.current.project, { from: desde, to: hasta, name: clean(nombre) || 'Corto', format: formato, folder: live.current.folder }, (p) => say(`Encuadrando · ${Math.round(p * 100)} %`))
+    return { ...made, nota: 'Está en un proyecto nuevo. Ábrelo con abrir_proyecto y míralo: con varias personas puede haber encuadrado a la que no es (se arregla con claves en x).' }
   },
   async seguir_mascara({ id, tiempo }, { live, say, done }) {
     const before = live.current.project

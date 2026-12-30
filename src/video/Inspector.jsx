@@ -1,4 +1,5 @@
 import { canCutPhotos } from './matte'
+import Scopes from './Scopes'
 import { useState } from 'react'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, Ban, BetweenHorizontalStart, Clapperboard, FlipHorizontal2, FolderOpen, Layers, Pipette, Replace, Rewind, RotateCcw, RotateCw, ScanFace, Type } from 'lucide-react'
 import { ANIMATIONS, animationsFor, LOOPS } from './animate'
@@ -8,7 +9,7 @@ import { ColorLook } from './ColorLook'
 import EffectPanel from './EffectPanel'
 import { Actions, Cell, Color, Group, Key, Num, Prop, Row, Slider, Toggle } from './controls'
 import { FontPicker } from './TextPanel'
-import { FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
+import { QUIET, FIELD, Icon, PRIMARY, SECONDARY, Segmented } from './kit'
 import { PEAKS, preview, waveform } from './library'
 import ShapePanel from './ShapePanel'
 import DoodlePanel from './DoodlePanel'
@@ -330,7 +331,7 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking, onJointSound }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking, onJointSound, onStick }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState(masking ? 'mask' : picking.pick ? 'cutout' : 'basic')
@@ -437,10 +438,19 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
       {section === 'speed' && <SpeedPanel item={item} nested={nested} video={list !== 'audio' && !nested} set={set} endGroup={endGroup} />}
       {section === 'motion' && <Punch project={project} item={item} list={list} edit={edit} />}
+      {section === 'motion' && list !== 'clips' && onStick && (
+        <Group title="Pegar a lo que se mueve">
+          <button type="button" onClick={() => onStick(item.id)} className={`w-full ${SECONDARY}`}>Señalar en el visor</button>
+          <p className="text-xs text-muted-foreground">Un nombre que acompaña a una persona, una flecha sobre un coche… Ponlo antes en su sitio y ve a un momento en que se vea bien lo que tiene que seguir.</p>
+          {item.keys?.x && <button type="button" onClick={() => set({ keys: undefined })} className={`w-full ${QUIET}`}>Dejarlo quieto</button>}
+        </Group>
+      )}
+      {section === 'motion' && <Slider label="Desenfoque de movimiento" value={item.trail ?? 0} rest={0} onChange={(v) => set({ trail: v || undefined }, 'trail')} onEnd={endGroup} />}
       {section === 'motion' && <Motion item={item} set={set} endGroup={endGroup} text={list === 'texts'} />}
 
       {section === 'color' && (
         <>
+          <Scopes />
           {apart && <Segmented label="De quién es el color" options={[{ id: 'person', label: 'Lo recortado' }, { id: 'back', label: 'El fondo' }]} value={whose} onChange={setWhose} />}
           <ColorLook item={shown} set={tone} endGroup={endGroup} lut={media.kind === 'video' || nested} luts={luts} onLut={(key, lut) => onLut(key, lut, mine)} action={!nested && <Task label="Color automático" busy="Mirando la imagen…" run={async () => { const color = await autoColor(project, item.id); tone({ color }) }} />} />
           <GradePanel key={mine ? 'person' : 'back'} item={shown} set={tone} endGroup={endGroup} />

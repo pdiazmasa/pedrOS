@@ -59,7 +59,7 @@ export default defineConfig({
         importScripts: ['push-sw.js'],
         // Muy grandes: se guardan la primera vez que se usan. Solo vale para lo que no cambia de nombre en cada versión;
         // si cambia, una ventana abierta desde antes ya no lo encontraría.
-        globIgnores: ['**/rnnoise-*.js', '**/vision_wasm*'],
+        globIgnores: ['**/rnnoise-*.js', '**/vision_wasm*', '**/face_detection*'],
         runtimeCaching: [
           {
             // Letras, reducción de ruido y recorte de personas del editor: se guardan al usarlas.

@@ -117,6 +117,7 @@
     "@fontsource/yellowtail": "^6.0.0",
     "@fontsource/zilla-slab": "^6.0.0",
     "@mediabunny/aac-encoder": "^1.66.8",
+    "@mediapipe/face_detection": "^0.4.1646425229",
     "@mediapipe/tasks-vision": "^1.5.0",
     "@shiguredo/rnnoise-wasm": "^2025.1.5",
     "@supabase/supabase-js": "^2.99.1",

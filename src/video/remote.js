@@ -8,6 +8,7 @@ import { ANIMATIONS } from './animate'
 import { hearMusic, marksOf } from './beats'
 import { calmDown, hitTimes, punch, PUNCHES, WHEN } from './hits'
 import { phrases, progress, study } from './catalog'
+import { alikeGroups } from './similar'
 import { LOOPS } from './animate'
 import { MASK_KEYS, MASKS, newMask, noMask } from './mask'
 import { DOODLES, LOOKS, MOVES, newDoodle, pointsOf } from './doodles'
@@ -25,7 +26,7 @@ import { loadLuts, LOGS } from './lut'
 import { loadMattes, matteState } from './matte'
 import {
   BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
-  clipsEnd,
+  clipsEnd, roll,
 } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
 import { cleanTalk, dropParts, gainOf, placePairs, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
@@ -76,7 +77,7 @@ Trabajos habituales:
 - Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
-1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, y el ritmo de cada canción) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
+1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, el ritmo de cada canción y qué archivos enseñan casi lo mismo: salen juntos en «tomas_parecidas», y de cada grupo se usa uno, salvo que cuenten cosas distintas) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
 4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Los planos que no hablan, con volume 0: si no, se cuela el ruido de la cámara. Con voz: duck en la música y normaliza las voces.
@@ -101,6 +102,7 @@ Operaciones para «editar» (en orden):
   · con sonido (clips, capas de vídeo, audio): studio 0-1 (voz de estudio: más clara y pareja; 0.6 va bien), eq {low, mid, high} en dB de -12 a 12, volume 0-2, fadeIn, fade (salida), denoise (quita ruido), speed 0.1-10 o curve [[segundo del original, velocidad], …], pitch (true: el tono cambia con la velocidad). Audio: además duck (baja cuando se habla; necesita subtítulos)
   · clips y capas: reverse true (marcha atrás), crop {l,t,r,b} (partes 0-0.9 que se quitan de cada lado). Solo capas: blend ${BLENDS.slice(1).map(([id]) => id).join('|')}
   · clips, capas y textos: loop {type ${LOOPS.map((l) => l.id).join('|')}, speed 0.2-3} (animación continua; en fotos y planos fijos dan vida kenburns, panleft, panright, closer o handheld, con speed entre 0.3 y 1), ease true (claves suaves). Textos: behind true (detrás de las personas del clip; si el clip tiene un recorte de precisión hecho con «color», detrás de lo recortado, sea lo que sea: así unos esquís o una mano pasan por delante de un título, también si es window)
+  · clips, capas y textos: trail 0-1 (desenfoque de movimiento mientras se mueven; 0.4-0.6 en títulos y fotos que entran deprisa o crecen de golpe)
   · efectos: si type es zone (zona tapada): x, y, size, tall, angle, shape, look, amount, fill. Los demás: type, at, duration, amount 0-1, speed 0.2-3; si type es adjust: color, filter, lut
 - {op:"filtro", filtro, tiempo, duracion, intensidad?}  Un filtro como elemento, sobre todo lo de abajo. filtro: ${FILTERS.map((f) => f.id).join('|')}
 - {op:"golpear", id, cuando:"fuertes"|"tresillo"|"pulso"|"compas"|[segundos del montaje], efecto:"crecer"|"latido"|"sacudida", fuerza?, quitar?}  Mueve un texto, una foto, una capa o un clip justo en los golpes de la canción: crecer (un escalón que se queda, 1.2), latido (crece y vuelve, 1.07-1.15) o sacudida (grados, 4). Pon antes la música.
@@ -113,6 +115,10 @@ Operaciones para «editar» (en orden):
 Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», siguen solas):
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
+- {op:"pegar", id, tiempo, x, y, size?:0.12, alto?:1, crecer?:false}  Un texto, un dibujo, una pegatina o una capa se mueve con lo que hay en (x, y) en «tiempo»: un nombre que va con alguien, una flecha pegada a un coche. Ponlo antes en su sitio. Elige algo con contraste. Dura lo que dure el elemento.
+- {op:"lupa", tiempo, duracion, x, y, size?:0.35, aumento?:0.4 (0-1), forma?:"oval"|"box", color?:"#ffffff", seguir?:false}  Amplía un detalle.
+- {op:"tapar_palabras", palabras?:["…"], tramos?:[{id, inicio, fin}] (segundos del original), como?:"pitido"|"silencio"}  Tacos, nombres o datos que no se deban oír. Con «palabras», todas las veces que se digan.
+- {op:"corto", desde, hasta, nombre, formato?:"9:16"}  Saca un trozo del montaje a un proyecto nuevo, encuadrado en las personas y con sus subtítulos. El de partida no cambia. De un vídeo largo, elige trozos de 15 a 60 s que se entiendan solos y empiecen con algo que enganche: lee antes {op:"leer_habla"}.
 - {op:"seguir_mascara", id, tiempo}  La máscara de ese elemento sigue lo que tiene dentro en «tiempo».
 - {op:"recortar", id, tiempo?, puntos?:[[x, y, 1|0], …], recuadro?:[x1, y1, x2, y2], parte?:false, corregir?:false, color?:{color, filter, lut, grade}, fondo?:{color, filter, lut, grade}}  Recorte de precisión de una persona u objeto en todo el clip, con pelo y dedos. Vale para clips de vídeo, capas y fotos. En vídeo tarda (minutos por cada pocos segundos): corta antes el clip a lo que se ve; una foto es casi al momento. x e y, de 0 a 1 sobre el fotograma del montaje en «tiempo» (mira antes con ver_fotogramas): 1 = esto sí, 0 = esto no. Sin puntos ni recuadro: todas las personas; con varias, un recuadro alrededor de la que toque es lo más seguro. parte:true coge solo la parte que hay bajo el punto.
   Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Para pasar un título por detrás de algo (behind) sin quitar el fondo, color:{}. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
@@ -144,6 +150,7 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"igualar_color", de:id, a:[ids]}  Copia el color de un clip a otros, para que casen planos de cámaras o luces distintas.   - {op:"deslizar", id, segundos}  Cambia qué trozo del original se ve, sin mover el clip ni su duración.
 - {op:"subproyecto", ids:[…], nombre?}  Mete esos elementos en un subproyecto: un solo elemento que se puede mover, animar, acelerar y recortar entero.   - {op:"deshacer_subproyecto", id}  Los deja sueltos otra vez.
 - {op:"borrar", id}  Deja el hueco.   - {op:"cerrar_huecos"}  Junta los clips.
+- {op:"mover_corte", id, segundos}  Mueve el corte entre ese clip y el anterior (negativo: antes) sin mover lo demás.
 - {op:"cortar", tiempo, id?}  Sin id corta el clip que hay ahí.
 - {op:"mover", id, posicion}  Cambia el orden de un clip y los deja todos seguidos.
 - {op:"congelar", tiempo, segundos?}   - {op:"quitar_silencios", id}   - {op:"separar_audio", id}
@@ -323,7 +330,8 @@ export async function annotate(state) {
     }
   }))
   const working = progress()
-  return { ...state, archivos, ...(working && { analizando: working }) }
+  const alike = await alikeGroups(archivos.filter((a) => a.tipo !== 'audio').map((a) => a.id))
+  return { ...state, archivos, ...(alike.length && { tomas_parecidas: alike }), ...(working && { analizando: working }) }
 }
 /** Cómo va este ordenador: gráfica, códec de cada vídeo y proxies. Sirve para saber por qué algo va lento. */
 let card = null // nombre de la gráfica: se mira una vez; cada lienzo de más le quita uno al visor
@@ -363,7 +371,7 @@ export const isStudy = (o) => o?.op === 'analizar' || o?.op === 'transcribir'
 export async function startStudy(operations, files) {
   let count = 0
   for (const { op, archivos, idioma = 'es' } of operations) {
-    const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video' || (op === 'analizar' && f.kind === 'audio')) : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
+    const wanted = archivos === undefined ? files.filter((f) => f.kind === 'video' || (op === 'analizar' && (f.kind === 'audio' || f.kind === 'image'))) : archivos.map((id) => files.find((f) => f.id === id) ?? (() => { throw new Error(`no hay ningún archivo «${id}»`) })())
     if (op === 'analizar') await Promise.all((archivos ? wanted : files.filter((f) => f.kind === 'video' || f.kind === 'image')).map((f) => whenOf(f).catch(() => null)))
     count += await study(wanted, op === 'analizar' ? ['look'] : ['listen'], idioma === 'en' ? 'en' : 'es')
   }
@@ -380,7 +388,7 @@ const time = number(0, 36000)
 
 const COLOR = shape(Object.fromEntries(ADJUST.map((a) => [a.id, number(-1, 1)])))
 const FILTER = shape({ id: one(...FILTERS.map((f) => f.id)), amount: number(0, 1) }, ['id', 'amount'])
-const POSE = { angle: number(-360, 360), opacity: number(0, 1), enter: shape({ type: one(...ANIMATIONS.map((a) => a.id)), duration: number(0.1, 10) }, ['type', 'duration']) }
+const POSE = { trail: number(0, 1), angle: number(-360, 360), opacity: number(0, 1), enter: shape({ type: one(...ANIMATIONS.map((a) => a.id)), duration: number(0.1, 10) }, ['type', 'duration']) }
 POSE.exit = POSE.enter
 POSE.loop = shape({ type: one(...LOOPS.map((l) => l.id)), speed: number(0.2, 3) }, ['type'])
 POSE.ease = bool
@@ -405,7 +413,7 @@ const FIELDS = {
   clips: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, hold: number(0.1, 600), zoom: number(0.02, 10), x: number(-5, 5), y: number(-5, 5), fit: one('cover', 'contain', 'blur'), transition: shape({ type: one(...TRANSITIONS.slice(1).map((t) => t.id)), duration: number(0.1, 5), dir: one('left', 'right', 'up', 'down', 'in', 'out'), amount: number(0.3, 2) }, ['type', 'duration']) },
   audio: { ...SOUND, at: time, in: time, out: time, duck: bool, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   captions: { at: time, duration: number(0.1, 600), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
-  effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
+  effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid', 'lens'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
     ...POSE, inks: shape({ main: hex, ink: hex, paper: hex, accent: hex }), behind: bool, window: hex, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
     align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
@@ -667,6 +675,13 @@ const OPS = {
     const file = await bring(project, archivo, files)
     if (file.kind !== project.media[item.media]?.kind) throw new Error('tiene que ser del mismo tipo')
     return swapMedia(project, id, file)
+  },
+  mover_corte(project, { id, segundos }) {
+    need(project, id, 'clips')
+    if (!Number.isFinite(segundos)) throw new Error('falta «segundos»')
+    const next = roll(project, id, segundos)
+    if (next === project) throw new Error('no hay un clip pegado delante')
+    return next
   },
   agrupar(project, { ids }) { for (const id of ids ?? []) need(project, id); if (!(ids?.length > 1)) throw new Error('hacen falta al menos dos «ids»'); return setGroup(project, ids, true) },
   desagrupar(project, { ids }) { for (const id of ids ?? []) need(project, id); return setGroup(project, ids ?? [], false) },

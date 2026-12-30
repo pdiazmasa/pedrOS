@@ -3,6 +3,7 @@ import { CanvasSink } from 'mediabunny'
 import { calm } from './background'
 import { hearMusic } from './beats'
 import { notesOf, preview, writeNotes } from './library'
+import { signsOf } from './similar'
 import { transcribeFile } from './speech'
 
 const [W, H] = [160, 90]
@@ -86,6 +87,11 @@ async function look(id) {
   }
 }
 
+/** Lo que falte por saber de un vídeo o una foto. */
+async function seeAll(id, kind, file) {
+  const known = (await notesOf(id)) ?? {}
+  return { ...(kind === 'video' && !known.best && (await look(id))), signs: known.signs ?? (await signsOf(id, kind, file)) }
+}
 /** Lo que hace falta saber de una canción para montar con ella. Si no lleva un tempo claro (una voz, un ambiente), nada. */
 async function hearSong(id) {
   const media = await preview(id, 'audio')
@@ -132,9 +138,9 @@ export async function study(files, what, language) {
   for (const { id, kind, file } of files) {
     const notes = (await notesOf(id)) ?? {}
     for (const task of what) {
-      const done = task === 'look' ? (kind === 'audio' ? (notes.music ?? undefined) !== undefined : notes.best || kind !== 'video') : notes.words && notes.language === language
-      if (done || kind === 'image' || kind === 'lut' || queue.some((q) => q.id === id && q.task === task)) continue
-      queue.push({ id, kind, name: file.name, task, language })
+      const done = task === 'look' ? (kind === 'audio' ? (notes.music ?? undefined) !== undefined : notes.signs && (notes.best || kind !== 'video')) : kind === 'image' || (notes.words && notes.language === language)
+      if (done || kind === 'lut' || queue.some((q) => q.id === id && q.task === task)) continue
+      queue.push({ id, kind, file, name: file.name, task, language })
       added++
     }
   }
@@ -146,10 +152,10 @@ export async function study(files, what, language) {
 }
 async function run() {
   while ((working = queue.shift() ?? null)) {
-    const { id, kind, name, task, language } = working
+    const { id, kind, file, name, task, language } = working
     try {
       await calm()
-      const values = task === 'look' ? await (kind === 'audio' ? hearSong(id) : look(id)) : { words: await transcribeFile(id, kind, language), language }
+      const values = task === 'look' ? await (kind === 'audio' ? hearSong(id) : seeAll(id, kind, file)) : { words: await transcribeFile(id, kind, language), language }
       await writeNotes(id, { ...(await notesOf(id)), ...values })
     } catch (e) {
       console.error('Analizar:', name, e)

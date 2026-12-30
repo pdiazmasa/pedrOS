@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeftToLine, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
+  ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
 } from 'lucide-react'
 import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
@@ -24,6 +24,10 @@ import { loadFonts, TEXT_STYLES } from './fonts'
 import { Color, Row, Toggle } from './controls'
 import Brush from './Brush'
 import PickView from './PickView'
+import StickView from './StickView'
+import { coverWords } from './bleep'
+import { makeShort } from './shorts'
+import { followSpot } from './zone'
 import { usePick } from './usePick'
 import { flatten, innerOf, isNest, nest, ownNest, putInner, unnest } from './nest'
 import Shortcuts from './Shortcuts'
@@ -170,6 +174,18 @@ export default function Editor() {
     return () => { for (const name of events) window.removeEventListener(name, touch) }
   }, [])
 
+  const [sticking, setSticking] = useState(null) // { id, said, busy }: un texto o una capa que va a seguir algo
+  async function stick(spot) {
+    const target = sticking.id
+    setSticking({ id: target, busy: true, said: 'Siguiendo…' })
+    try {
+      const [next, lost] = await followSpot(project, target, spot, clock.get(), false, (p) => setSticking((now) => now && { ...now, said: `Siguiendo… ${Math.round(p * 100)} %` }))
+      const { keys, at, duration, in: from, out } = find(next, target).item
+      edit((p) => (find(p, target) ? update(p, target, { keys, at, ...(duration !== undefined ? { duration } : { in: from, out }) }) : p))
+      setSticking(null)
+      if (lost !== null) setError(`Lo que sigue deja de verse en ${minutes(lost)}, así que solo dura mientras se ve.`)
+    } catch (e) { console.error('Pegar:', e); setSticking({ id: target, busy: false, said: e.message }) }
+  }
   const picking = usePick({ id, project, clock, edit, pause: () => player.current?.pause() })
   const marked = picking.pick?.id ?? (brush?.mask ? brush.id : undefined)
   // Mientras se elige qué recortar o se pinta su máscara, ese clip se ve entero.
@@ -723,7 +739,7 @@ export default function Editor() {
   function contextMenu(key) {
     const target = key && find(project, key)
     const paste = { label: 'Pegar', icon: ClipboardPaste, hint: 'Ctrl+V', disabled: !copied.current, onClick: pasteItem }
-    const strip = [{ label: 'Marcar inicio de la franja', hint: 'I', onClick: () => markRange('in') }, { label: 'Marcar final de la franja', hint: 'O', onClick: () => markRange('out') }, ...(range ? [{ label: 'Quitar la franja', icon: X, onClick: () => setRange(null) }] : [])]
+    const strip = [{ label: 'Marcar inicio de la franja', hint: 'I', onClick: () => markRange('in') }, { label: 'Marcar final de la franja', hint: 'O', onClick: () => markRange('out') }, ...(range ? [{ label: 'Sacar un corto vertical de la franja', icon: Smartphone, disabled: busy, onClick: () => shortFrom(...range) }, { label: 'Quitar la franja', icon: X, onClick: () => setRange(null) }] : [])]
     if (!target) return [paste, null, { label: 'Poner un marcador', icon: Bookmark, hint: 'M', onClick: mark }, { label: 'Juntar los clips', icon: FoldHorizontal, onClick: () => edit(closeGaps) }, { label: 'Ordenar por fecha de grabación', icon: CalendarClock, disabled: busy || project.clips.length < 2, onClick: () => run({ op: 'ordenar', por: 'fecha' }) }, { label: 'Repasar el montaje', icon: ListChecks, disabled: !project.clips.length, onClick: () => setReviewing(true) }, null, ...strip]
     const { list, item } = target
     const kind = project.media[item.media]?.kind
@@ -811,6 +827,15 @@ export default function Editor() {
       setError(e.message.replace(/^Operación \d+ \([^)]*\): (.)/, (_, c) => c.toUpperCase()).replace(' No se ha cambiado nada.', ''))
     } finally { setBusy(false) }
   }
+  /** Un proyecto nuevo, en vertical, con ese trozo. */
+  async function shortFrom(from, to) {
+    setBusy(true)
+    setError('')
+    try {
+      const made = await makeShort(project, { from: Math.max(0, from), to, name: `${name} - corto`.slice(0, 80), folder })
+      navigate(`/video/${made.id}`)
+    } catch (e) { console.error('Corto:', e); setError(e.message) } finally { setBusy(false) }
+  }
   function withMusic(make) {
     const music = mainMusic(project)
     if (music) run(make(music))
@@ -887,7 +912,7 @@ export default function Editor() {
           onBeat={(ids, cada) => withMusic((music) => ({ op: 'montar_ritmo', musica: music.id, archivos: ids, cada, desde: clipsEnd(project) || music.at }))}
           onReplica={() => setCopying(true)}
           narrator={<SpeakPanel folder={folder} onDone={narrate} />}
-          talk={tab === 'talk' && <TalkPanel key={top ?? ''} project={project} files={available} clock={clock} edit={edit} onSeek={seek} />}
+          talk={tab === 'talk' && <TalkPanel key={top ?? ''} project={project} files={available} clock={clock} edit={edit} onSeek={seek} onCover={async (spots, beep) => { const put = await coverWords(project, folder, spots, beep); edit(put) }} onShort={shortFrom} />}
           canSfx={canRecord}
           tab={tab}
         >
@@ -905,6 +930,7 @@ export default function Editor() {
               <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
               {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
+              {sticking && !playing && <StickView said={sticking.said} busy={sticking.busy} ratio={ratio[0] / ratio[1]} onPick={stick} onStop={() => setSticking(null)} />}
               {picking.pick && !playing && <PickView project={project} picking={picking} clock={clock} onSeek={seek} />}
               {masked && !brush && !picking.pick && !playing && <MaskHandles key={`mask-${found.item.id}`} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} />}
               {found && !masked && !brush && !picking.pick && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
@@ -938,7 +964,7 @@ export default function Editor() {
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape === 'doodle' ? 'Dibujo' : found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} projectId={id} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} projectId={id} onStick={(target) => { player.current?.pause(); setSticking({ id: target, said: '', busy: false }) }} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>

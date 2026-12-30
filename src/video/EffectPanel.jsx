@@ -21,20 +21,24 @@ function ZonePanel({ item, set, endGroup, context }) {
       const [next, lost] = await followZone(project, item.id, clock.get(), (p) => setSaid(`Siguiendo… ${Math.round(p * 100)} %`))
       const { keys } = next.effects.find((e) => e.id === item.id)
       edit((p) => update(p, item.id, { keys }))
-      setSaid(lost === null ? 'Listo. Repasa que la tape siempre.' : `La he perdido en ${minutes(lost)}. Ve ahí, colócala y corta la zona (S) para seguir desde ese punto.`)
+      setSaid(lost === null ? lens ? 'Listo.' : 'Listo. Repasa que la tape siempre.' : `La he perdido en ${minutes(lost)}. Ve ahí, colócala y corta la zona (S) para seguir desde ese punto.`)
     } catch (e) { console.error('Seguir:', e); setSaid(e.message) } finally { setBusy(false) }
   }
+  const lens = item.look === 'lens'
   return (
     <div className="space-y-3">
-      <Segmented label="Cómo se tapa" options={[{ id: 'blur', label: 'Desenfocar' }, { id: 'pixel', label: 'Pixelar' }, { id: 'solid', label: 'Cubrir' }]} value={item.look} onChange={(look) => set({ look })} />
-      <Segmented label="Forma" options={[{ id: 'oval', label: 'Cara' }, { id: 'box', label: 'Matrícula' }]} value={item.shape} onChange={(shape) => set({ shape, tall: shape === 'box' ? 0.3 : 1.25 })} />
-      {item.look === 'solid' ? <Color label="Color" value={item.fill ?? '#000000'} onChange={(fill) => set({ fill }, 'fill')} onEnd={endGroup} /> : <Slider label="Intensidad" value={item.amount ?? 0.7} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />}
+      {lens && <Segmented label="Forma" options={[{ id: 'oval', label: 'Redonda' }, { id: 'box', label: 'Cuadrada' }]} value={item.shape} onChange={(shape) => set({ shape })} />}
+      {lens && <Slider label="Aumento" value={item.amount ?? 0.4} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />}
+      {lens && <Color label="Borde" value={item.fill ?? '#ffffff'} onChange={(fill) => set({ fill }, 'fill')} onEnd={endGroup} />}
+      {!lens && <Segmented label="Cómo se tapa" options={[{ id: 'blur', label: 'Desenfocar' }, { id: 'pixel', label: 'Pixelar' }, { id: 'solid', label: 'Cubrir' }]} value={item.look} onChange={(look) => set({ look })} />}
+      {!lens && <Segmented label="Forma" options={[{ id: 'oval', label: 'Cara' }, { id: 'box', label: 'Matrícula' }]} value={item.shape} onChange={(shape) => set({ shape, tall: shape === 'box' ? 0.3 : 1.25 })} />}
+      {lens ? null : item.look === 'solid' ? <Color label="Color" value={item.fill ?? '#000000'} onChange={(fill) => set({ fill }, 'fill')} onEnd={endGroup} /> : <Slider label="Intensidad" value={item.amount ?? 0.7} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />}
       <Slider label="Alto" value={item.tall ?? 1} min={0.15} max={3} step={0.01} rest={1} onChange={(tall) => set({ tall }, 'tall')} onEnd={endGroup} />
       <Group title="Movimiento">
         <Prop context={context} prop="x" label="Horizontal" min={-0.2} max={1.2} step={0.002} digits={1} rest={0.5} />
         <Prop context={context} prop="y" label="Vertical" min={-0.2} max={1.2} step={0.002} digits={1} rest={0.5} />
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={1.5} step={0.002} digits={1} />
-        <button type="button" disabled={busy} onClick={follow} className={`w-full ${SECONDARY}`}>Que siga lo que tapa</button>
+        <button type="button" disabled={busy} onClick={follow} className={`w-full ${SECONDARY}`}>{lens ? 'Que siga lo que amplía' : 'Que siga lo que tapa'}</button>
         <p role="status" className="text-xs text-muted-foreground">{said || 'Colócala encima en el visor y pulsa el botón: se moverá con lo que hay debajo.'}</p>
         {item.keys && !busy && <button type="button" onClick={() => { set({ keys: undefined }); setSaid('') }} className={`w-full ${QUIET}`}>Dejarla quieta</button>}
       </Group>

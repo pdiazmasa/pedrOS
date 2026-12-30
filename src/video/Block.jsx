@@ -119,7 +119,7 @@ function describe(item, list, info) {
   if (list === 'texts' && item.shape === 'doodle') { const { label } = doodleOf(item); return [`Dibujo: ${label}`, TINT.sticker, item.text ? `${label}: ${item.text}` : label, Shapes] }
   if (list === 'texts' && item.shape) return [`Forma: ${shapeOf(item.shape).label}`, TINT.sticker, shapeOf(item.shape).label, Shapes]
   if (list === 'texts') return [`Texto: ${item.text}`, TINT.texts, item.text || 'Texto', Type]
-  if (list === 'effects' && item.type === 'zone') return ['Zona tapada', TINT.adjust, { blur: 'Zona desenfocada', pixel: 'Zona pixelada', solid: 'Zona cubierta' }[item.look] ?? 'Zona tapada', EyeOff]
+  if (list === 'effects' && item.type === 'zone') return [item.look === 'lens' ? 'Lupa' : 'Zona tapada', TINT.adjust, { blur: 'Zona desenfocada', pixel: 'Zona pixelada', solid: 'Zona cubierta', lens: 'Lupa' }[item.look] ?? 'Zona tapada', EyeOff]
   if (list === 'effects' && item.type === 'adjust') return ['Capa de ajuste', TINT.adjust, 'Ajuste', SlidersHorizontal]
   if (list === 'effects') return [`${item.type === 'filter' ? 'Filtro' : 'Efecto'}: ${effectLabel(item)}`, item.type === 'filter' ? TINT.filter : TINT.effects, effectLabel(item), item.type === 'filter' ? WandSparkles : Sparkles]
   if (list === 'audio') return [`Audio: ${info.name}`, TINT.audio]

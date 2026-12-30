@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CopyPlus, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
+import { CopyPlus, Layers2, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
@@ -10,7 +10,10 @@ import { TEXT_STYLES } from './fonts'
 import { FolderCard, Trail } from './Folders'
 import Sample from './Sample'
 import { dropPreset, usePresets } from './presets'
+import { progress, study } from './catalog'
 import { addFolder, lookIn, putIn } from './shelf'
+import { alikeGroups } from './similar'
+import { whenOf } from './tasks'
 import SoundGallery from './SoundGallery'
 import { DoodleGrid, DrawingStyle } from './DoodlePanel'
 import { ShapeGrid } from './ShapePanel'
@@ -103,7 +106,22 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   const shown = (place === 'common' ? common.filter((f) => !f.file.missing) : files).filter((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab) && f.file.name.toLowerCase().includes(query.trim().toLowerCase()))
   // Al buscar se mira en todas las carpetas.
   const sorted = isMedia && place === 'project' && !query.trim() ? lookIn(project, shown, folder, here) : null
-  const visible = sorted ? sorted.files : shown
+  const [alike, setAlike] = useState(null) // { groups } o { busy } mientras se miran
+  const inside = sorted ? sorted.files : shown
+  const grouped = tab === 'video' && place === 'project' && alike?.groups
+  const visible = grouped ? inside.filter((f) => !grouped.some((g) => g.includes(f.id))) : inside
+  async function findAlike() {
+    if (alike) { setAlike(null); return }
+    const seen = files.filter((f) => ['video', 'image'].includes(f.kind))
+    setAlike({ busy: 'Mirando los archivos…' })
+    try {
+      await study(seen, ['look'])
+      while (progress()?.total) { const p = progress(); setAlike((now) => now && { busy: `Mirando los archivos… ${p.hechos} de ${p.total}` }); await new Promise((r) => setTimeout(r, 700)) }
+      await Promise.all(seen.map((f) => whenOf(f).catch(() => null)))
+      const groups = await alikeGroups(seen.map((f) => f.id))
+      setAlike((now) => now && { groups })
+    } catch (e) { console.error('Parecidas:', e); setAlike(null) }
+  }
   const together = picked.filter((id) => files.some((f) => f.id === id && ['video', 'image'].includes(f.kind)))
   const cameras = picked.filter((id) => files.some((f) => f.id === id && f.kind === 'video'))
   const choose = (id, more) => setPicked((list) => (!more ? [id] : list.includes(id) ? list.filter((i) => i !== id) : [...list, id]))
@@ -113,6 +131,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
     setPicked([])
     setNaming(id)
   }
+  const cardOf = (item) => <Card key={item.id} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); onDropFiles(e.dataTransfer) }}>
       {isMedia && !reading && (
@@ -121,6 +140,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
           <button type="button" disabled={busy} onClick={() => { if (sounds) setPlace('project'); onPick(tab, place === 'common') }} className={`shrink-0 ${SECONDARY}`}>Importar</button>
           <span className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" /><input type="search" aria-label="Buscar en los medios" placeholder="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} className={`${FIELD} pl-7`} /></span>
           {place === 'project' && <Icon icon={FolderPlus} label="Carpeta nueva" title={picked.length ? `Carpeta nueva con ${picked.length === 1 ? 'el elegido' : `los ${picked.length} elegidos`}` : 'Carpeta nueva. Arrastra archivos dentro.'} onClick={newFolder} />}
+          {tab === 'video' && place === 'project' && files.length > 2 && <Icon icon={Layers2} label="Juntar las tomas parecidas" title="Juntar las tomas que enseñan casi lo mismo, para quedarte con la mejor" active={Boolean(alike)} onClick={findAlike} />}
           {tab === 'video' && place === 'project' && files.some((f) => f.kind === 'video') && <Icon icon={CopyPlus} label="Replicar un vídeo" title="Replicar un vídeo: los mismos cortes y encuadres con tus tomas" onClick={onReplica} />}
         </div>
       )}
@@ -145,7 +165,11 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
           </button>
         )}
         {sorted?.trail.length > 0 && !sorted.files.length && !sorted.folders.length && <p className="p-3 text-center text-xs text-muted-foreground">Carpeta vacía. Arrastra archivos hasta aquí desde «Medios».</p>}
-        {isMedia && !sounds && !reading && <ul className={GRID}>{sorted?.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}{visible.map((item) => <Card key={item.id} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />)}</ul>}
+        {alike?.busy && tab === 'video' && <p role="status" className="pb-2 text-center text-xs text-muted-foreground">{alike.busy}</p>}
+        {grouped && !grouped.length && <p className="pb-2 text-center text-xs text-muted-foreground">No hay tomas parecidas.</p>}
+        {grouped && grouped.map((ids) => { const list = ids.map((id) => shown.find((f) => f.id === id)).filter(Boolean); return list.length > 1 && <section key={ids[0]} aria-label="Tomas parecidas" className="mb-3 rounded-lg bg-surface-elevated p-2"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{list.length} parecidas</h3><ul className={GRID}>{list.map(cardOf)}</ul></section> })}
+        {grouped && grouped.length > 0 && visible.length > 0 && <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">Únicas</h3>}
+        {isMedia && !sounds && !reading && <ul className={GRID}>{sorted?.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}{visible.map(cardOf)}</ul>}
         {tab === 'talk' && talk}
         {reading && narrator}
         <Presets list={{ text: 'texts', filter: 'clips', audio: 'audio', effect: 'effects' }[tab]} onUse={onPreset} />
@@ -168,6 +192,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
             <div className="mb-2.5 grid grid-cols-2 gap-1.5">
               <button type="button" title="Desenfoca o tapa una cara, una matrícula…" {...draggable('effect', 'zone')} onClick={() => onEffect('zone')} className={SECONDARY}>Tapar una zona</button>
               <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={SECONDARY}>Capa de ajuste</button>
+              <button type="button" title="Amplía un detalle, como una lupa" {...draggable('effect', 'lens')} onClick={() => onEffect('lens')} className={`col-span-2 ${SECONDARY}`}>Lupa</button>
             </div>
             <div className={GRID}>
               {EFFECTS.map(({ id, label }) => <button key={id} type="button" {...draggable('effect', id)} onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample effect={id} /></span>{label}</button>)}

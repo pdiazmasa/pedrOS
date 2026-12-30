@@ -24,6 +24,7 @@ export default function ReviewSheet({ project, onSeek, onMute, onClose }) {
     [r.huecos_negros.length ? `${count(r.huecos_negros.length, 'hueco negro', 'huecos negros')}.` : 'Sin huecos negros.', r.huecos_negros.map(([a]) => a)],
     [r.tomas_repetidas.length ? `${count(r.tomas_repetidas.length, 'trozo repetido', 'trozos repetidos')}.` : 'Sin trozos repetidos.', r.tomas_repetidas.map((t) => t.en[1])],
     r.horizontales_con_negro && [`${count(r.horizontales_con_negro.length, 'plano horizontal', 'planos horizontales')} con negro arriba y abajo.`, r.horizontales_con_negro.map((c) => c.en)],
+    r.tomas_parecidas && [`${count(r.tomas_parecidas.length, 'grupo de tomas que enseñan', 'grupos de tomas que enseñan')} casi lo mismo.`, r.tomas_parecidas.flatMap((g) => g.map((t) => t.en))],
     r.sin_transcribir && [`Sin escuchar todavía: ${r.sin_transcribir.join(', ')}. En esos no se sabe si se habla.`],
   ].filter(Boolean)
   return (

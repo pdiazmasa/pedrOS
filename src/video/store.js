@@ -16,7 +16,7 @@ export async function loadProjects() {
     return drafts.map(({ id, name, updated_at, project }) => ({ id, name, updated_at, data: project })).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   }
 }
-export const createProject = async (name) => (await unwrap(supabase.from('video_projects').insert({ name, data: emptyProject() }).select('id').single())).id
+export const createProject = async (name, data = emptyProject()) => (await unwrap(supabase.from('video_projects').insert({ name, data }).select('id').single())).id
 /** Abre en este ordenador un archivo de proyecto. Si no está en tu cuenta, lo añade. */
 export async function adoptProject({ folder, project }) {
   const rows = await unwrap(supabase.from('video_projects').select('id').eq('id', project.id))

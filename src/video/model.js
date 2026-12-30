@@ -348,6 +348,21 @@ export function trim(project, id, edge, delta) {
   return update(project, id, { in: round(Math.max(0, sourceFrom(item, move))), at: round(item.at + move) })
 }
 
+/** Mueve el corte entre un clip y el de antes: uno se alarga lo que se acorta el otro, y lo demás no se mueve. */
+export function roll(project, id, delta) {
+  const index = project.clips.findIndex((c) => c.id === id)
+  const [left, right] = [project.clips[index - 1], project.clips[index]]
+  if (!left || !right || !delta || Math.abs(left.at + lengthOf(left) - overlapOf(right, left) - right.at) > 0.05) return project
+  const item = (p, one) => p.clips.find((c) => c.id === one)
+  const [first, second] = delta > 0 ? [[id, 'in'], [left.id, 'out']] : [[left.id, 'out'], [id, 'in']]
+  // Cuánto se ha movido de verdad ese borde: puede acabarse la toma.
+  const gone = (p, [one, edge]) => (edge === 'in' ? item(p, one).at - right.at : lengthOf(item(p, one)) - lengthOf(left))
+  const run = (by) => { const half = trim(project, ...first, by); const moved = gone(half, first); return [trim(half, ...second, moved), moved] }
+  const [next, moved] = run(delta)
+  const real = gone(next, second)
+  return Math.abs(real - moved) < 0.002 ? next : run(real)[0]
+}
+
 /** Los dos trozos que quedan al cortar en el segundo `s` del original: lo que se ve antes y lo de después. */
 const halves = (item, s) => (item.reverse ? [{ in: s }, { out: s }] : [{ out: s }, { in: s }])
 
@@ -513,9 +528,11 @@ export const STICKER = { size: 0.25, color: '#ffffff', sticker: true }
 export const isSticker = (item) => Boolean(item.sticker) || (item.text !== undefined && item.size >= 0.2 && !item.stroke && /^\p{Extended_Pictographic}/u.test(item.text) && [...new Intl.Segmenter().segment(item.text)].length === 1)
 
 /** Una zona recién puesta: del tamaño de una cara, algo por encima del centro. */
+export const LENS = { x: 0.5, y: 0.5, size: 0.35, tall: 1, shape: 'oval', look: 'lens', amount: 0.4, fill: '#ffffff' }
 export const ZONE = { x: 0.5, y: 0.4, size: 0.18, tall: 1.25, shape: 'oval', look: 'blur', amount: 0.8 }
 /** Añade un efecto, una capa de ajuste o una zona tapada en `time`. */
 export const addEffect = (project, type, time, values = type === 'zone' ? ZONE : {}) => {
+  if (type === 'lens') return addEffect(project, 'zone', time, LENS)
   const effect = { id: newId(), type, at: round(time), duration: 3, ...values }
   return [{ ...project, effects: [...project.effects, effect] }, effect.id]
 }

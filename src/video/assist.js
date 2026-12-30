@@ -1,4 +1,5 @@
 /** Ayudas que miran la imagen y proponen ajustes: encuadrar a las personas, dividir por escenas y color automático. */
+import { facesIn } from './faces'
 import { CanvasSink } from 'mediabunny'
 import { loadCutout, personIn, SIDE } from './cutout'
 import { preview } from './library'
@@ -24,13 +25,31 @@ export async function followPeople(project, clip) {
   if (spare < 0.02) throw new Error('El vídeo ya cabe a lo ancho: no hay nada que mover.')
   await loadCutout({ clips: [{ cutout: true }], overlays: [], texts: [] })
   const sink = new CanvasSink(await videoOf(clip.media), { width: 384, poolSize: 1 })
-  const step = Math.max(0.4, (clip.out - clip.in) / 120)
+  const step = Math.max(0.25, (clip.out - clip.in) / 160)
   const spots = [] // [segundo, centro de 0 a 1 o null]
+  const faces = [] // [segundo, la cara más grande]
+  let canFace = true
   for (let t = clip.in; t < clip.out; t += step) {
+    const frame = canFace ? await sink.getCanvas(t) : null
+    faces.push([t, frame && (await facesIn(frame.canvas).catch((e) => { console.warn('Caras:', e); canFace = false; return [] }))[0]])
+  }
+  // Una mucho más pequeña que las demás no es una cara: suele ser una oreja o algo del fondo.
+  const usual = faces.flatMap(([, f]) => (f ? [f.w] : [])).sort((a, b) => a - b)
+  const least = (usual[usual.length >> 1] ?? 0) * 0.45
+  for (const [t, face] of faces) {
+    // La cara, si se ve; si no, la silueta.
+    if (face && face.w >= least) { spots.push([t, face.x]); continue }
     const frame = await sink.getCanvas(t)
     const mask = frame && personIn(drawable(frame.canvas), { id: 'encuadre' })
     let [sum, total] = [0, 0]
-    if (mask) for (let i = 0; i < mask.length; i++) if (mask[i] > 0.5) { sum += ((i % SIDE) + 0.5) * mask[i]; total += mask[i] }
+    if (mask) {
+      // Manda la cabeza, no el cuerpo entero: pesa más lo de arriba de la silueta.
+      const rows = new Float32Array(SIDE)
+      for (let i = 0; i < mask.length; i++) if (mask[i] > 0.5) rows[(i / SIDE) | 0]++
+      const top = rows.findIndex((n) => n > SIDE * 0.03)
+      const low = rows.findLastIndex((n) => n > SIDE * 0.03)
+      for (let i = 0; i < mask.length; i++) if (mask[i] > 0.5) { const w = mask[i] * ((i / SIDE | 0) < top + (low - top) * 0.45 ? 1 : 0.1); sum += ((i % SIDE) + 0.5) * w; total += w }
+    }
     spots.push([t, total > SIDE * SIDE * 0.004 ? sum / total / SIDE : null])
   }
   const seen = spots.filter(([, x]) => x !== null)
@@ -40,7 +59,7 @@ export async function followPeople(project, clip) {
   const wanted = spots.map(([t]) => {
     // Media de alrededor: la cámara acompaña sin dar tirones.
     let [sum, total] = [0, 0]
-    for (const [s, x] of seen) { const w = Math.exp(-((s - t) ** 2) / 0.9) + 1e-6; sum += x * w; total += w }
+    for (const [s, x] of seen) { const w = Math.exp(-((s - t) ** 2) / 0.3) + 1e-6; sum += x * w; total += w }
     const center = (sum / total - l) / (1 - l - r)
     return [r3(t), r3(clamp((clip.flip ? center - 0.5 : 0.5 - center) * wide, -spare, spare))]
   })

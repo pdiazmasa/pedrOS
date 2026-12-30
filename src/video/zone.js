@@ -7,7 +7,7 @@ import { drawFrame } from './render'
 import { frameOf } from './frame'
 import { keyTime, resolve } from './keys'
 import { intoBox, noMask, outOfBox } from './mask'
-import { find, FORMATS, frameSize, layout, layoutOverlays, placeOf, update } from './model'
+import { find, FORMATS, frameSize, layout, layoutOverlays, placeOf, trim, update } from './model'
 
 /** Lleva las posiciones encontradas a claves, sin las que no hacen falta. `spots`: [[t, x, y, size], …]. */
 function keysFrom(spots) {
@@ -23,7 +23,7 @@ function keysFrom(spots) {
     if (far > 0.003) { kept.push(at); visit(a, at); visit(at, b) }
   }
   visit(0, spots.length - 1)
-  const list = [...new Set(kept)].sort((a, b) => a - b).map((i) => spots[i])
+  const list = [...new Set(kept)].sort((a, b) => a - b).map((i) => spots[i]).filter(([t], i, all) => !i || t - all[i - 1][0] > 0.005)
   const r = (n) => Math.round(n * 1000) / 1000
   return { x: list.map(([t, x]) => [r(t), r(x)]), y: list.map(([t,, y]) => [r(t), r(y)]), size: list.map(([t,,, s]) => [r(t), r(s)]) }
 }
@@ -128,6 +128,26 @@ export async function followZone(project, id, time, onProgress) {
   if (spots.length < 2) return [project, lost]
   // Algo de margen: mejor tapar de más.
   return [update(project, id, { keys: { ...item.keys, ...keysFrom(spots.map(([t, x, y, w]) => [t, x, y, w * 1.06])) } }), lost]
+}
+
+/** Un texto, un dibujo o una capa que se mueve con algo de la imagen, y que solo dura mientras se ve. `spot`: { x, y, size, tall }, lo que se sigue, en `time`. `grow`: también crece cuando se acerca. */
+export async function followSpot(project, id, spot, time, grow, onProgress) {
+  const place = placeOf(project, id)
+  const { list } = find(project, id)
+  const at = Math.min(place.end - 0.05, Math.max(place.start, time))
+  const alone = { ...project, [list]: project[list].filter((i) => i.id !== id) }
+  const { spots, lost } = await follow(alone, { tall: 1, ...spot, at: place.start, duration: place.end - place.start }, at, onProgress)
+  if (spots.length < 2) return [project, lost]
+  const now = resolve(place.clip, keyTime(place, at))
+  const from = spots.reduce((best, s) => (Math.abs(place.start + s[0] - at) < Math.abs(place.start + best[0] - at) ? s : best))
+  const moved = spots.map(([t, x, y, w]) => [keyTime(place, place.start + t), now.x + x - from[1], now.y + y - from[2], now.size * (w / from[3])]).sort((a, b) => a[0] - b[0])
+  const { x, y, size } = keysFrom(moved)
+  let next = update(project, id, { keys: { ...place.clip.keys, x, y, ...(grow && { size }) } })
+  // Solo dura mientras se ve lo que sigue: suelto en mitad de la imagen no pinta nada.
+  const [begin, end] = [place.start + spots[0][0], place.start + spots.at(-1)[0]]
+  if (place.end - end > 0.25) next = trim(next, id, 'out', end + 0.1 - place.end)
+  if (begin - place.start > 0.25) next = trim(next, id, 'in', begin - 0.1 - place.start)
+  return [next, lost]
 }
 
 /** Lo mismo con la máscara de un clip o una capa. */
