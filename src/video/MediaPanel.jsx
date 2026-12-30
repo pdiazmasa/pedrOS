@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, CopyPlus, Layers2, ListChecks, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
+import { Check, CopyPlus, Layers2, ListChecks, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles, Zap } from 'lucide-react'
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
@@ -115,7 +115,7 @@ function Presets({ list, onUse }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onBands, onBeat, onDrawing, onOwnDoodle, onReplica, talk, narrator, tab, children }) {
+export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onBands, onWindows, onBeat, onDrawing, onOwnDoodle, onReplica, talk, narrator, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -125,6 +125,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   const reading = tab === 'audio' && canSfx && place === 'narrador'
   const [here, setHere] = useState('') // carpeta abierta
   const [naming, setNaming] = useState(null) // carpeta a la que se le escribe el nombre
+  const [bursts, setBursts] = useState(false) // «Al ritmo», partiendo algunas tomas en golpes
   const [picked, setPicked] = useState([]) // archivos elegidos, para moverlos juntos
   const shown = (place === 'common' ? common.filter((f) => !f.file.missing) : files).filter((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab) && f.file.name.toLowerCase().includes(query.trim().toLowerCase()))
   // Al buscar se mira en todas las carpetas.
@@ -174,9 +175,11 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
       {tab === 'video' && together.length > 1 && (
         <div className="flex flex-wrap items-center gap-1.5 px-2 pb-2 text-xs text-muted-foreground">
           {(together.length <= 5 || together.length % 3 === 0) && <button type="button" disabled={busy} title={`${together.length > 5 ? 'De tres en tres' : 'A la vez en pantalla'}, uno encima de otro (en columnas si el vídeo es horizontal), desde el cabezal`} onClick={() => { onBands(together); setPicked([]) }} className={`flex-1 ${SECONDARY}`}>Poner en bandas</button>}
+          {together.length === 2 && <button type="button" disabled={busy} title="El segundo se ve por ventanas sobre el primero, desde el cabezal" onClick={() => { onWindows(together); setPicked([]) }} className={`flex-1 ${SECONDARY}`}>Por ventanas</button>}
           <span title="Seguidos, en el orden en que los has elegido, cambiando con la canción del montaje">Al ritmo, cada</span>
-          {[1, 2, 4, 8].map((n) => <button key={n} type="button" disabled={busy} aria-label={n === 1 ? 'Montar al ritmo, cada golpe' : `Montar al ritmo, cada ${n} golpes`} onClick={() => { onBeat(together, n); setPicked([]) }} className={`!px-2.5 ${SECONDARY}`}>{n}</button>)}
-          <span>{'golpes'}</span>
+          {[1, 2, 4, 8].map((n) => <button key={n} type="button" disabled={busy} aria-label={n === 1 ? 'Montar al ritmo, cada golpe' : `Montar al ritmo, cada ${n} golpes`} onClick={() => { onBeat(together, n, bursts); setPicked([]) }} className={`!px-2.5 ${SECONDARY}`}>{n}</button>)}
+          <span>golpes</span>
+          {together.length > 4 && <Icon icon={Zap} label="Partir algunas tomas en golpes" title="Partir una de cada cinco tomas en dos golpes que saltan hacia delante" active={bursts} onClick={() => setBursts(!bursts)} />}
         </div>
       )}
       {tab === 'video' && cameras.length > 1 && cameras.length <= 9 && <div className="px-2 pb-2"><button type="button" disabled={busy} title="Grabaron lo mismo a la vez: se ponen en hora por el sonido" onClick={() => { onMulticam(cameras); setPicked([]) }} className={`w-full ${PRIMARY}`}>Crear multicámara con los {cameras.length}</button></div>}

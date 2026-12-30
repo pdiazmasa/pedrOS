@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Ellipsis, ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
+  Ellipsis, ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw, Zap,
 } from 'lucide-react'
 import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
@@ -57,6 +57,7 @@ import { camAt, lineUp, makeMulticam, switchCam } from './multicam'
 import { replicate } from './replica'
 import ReplicaSheet from './ReplicaSheet'
 import ReviewSheet from './ReviewSheet'
+import { burst } from './bursts'
 import { hitTimes, mainMusic } from './hits'
 import { operate } from './remote'
 import SpeakPanel from './SpeakPanel'
@@ -788,6 +789,7 @@ export default function Editor() {
       ...(moving ? [{ label: item.reverse ? 'Quitar la marcha atrás' : 'Marcha atrás', icon: Rewind, onClick: () => edit((p) => update(p, key, { reverse: item.reverse ? undefined : true })) }] : []),
       ...(list === 'clips' ? [{ label: 'Poner encima', icon: Layers, onClick: () => edit((p) => toOverlay(p, key)) }] : list === 'overlays' ? [{ label: 'Pasar al montaje', icon: Layers, onClick: () => edit((p) => toClip(p, key)) }] : []),
       ...(['clips', 'overlays', 'texts'].includes(list) ? [{ label: 'Restablecer la posición', icon: RotateCcw, onClick: () => recenter(key) }] : []),
+      ...(list === 'clips' && moving ? [{ label: 'Partir en 2 golpes', icon: Zap, onClick: () => bursts(key, 2) }, { label: 'Partir en 4 golpes', icon: Zap, onClick: () => bursts(key, 4) }] : []),
       ...(kind === 'nest' && selected.length < 2 ? [] : [{ label: 'Crear subproyecto', icon: Boxes, hint: 'Alt+G', onClick: wrap }]),
       ...(videosChosen.length > 1 ? [{ label: 'Crear multicámara', icon: Boxes, disabled: busy, onClick: () => multicam(videosChosen, chosen.some((c) => c.list === 'audio') ? [...new Set(chosen.filter((c) => c.list === 'audio').map((c) => c.item.media))] : null) }] : []),
       ...(pairable ? [{ label: 'Sincronizar vídeo y audio', icon: AudioLines, disabled: busy, onClick: pairUp }] : []),
@@ -876,6 +878,17 @@ export default function Editor() {
     if (music) run(make(music))
     else setError('Pon antes una canción en el montaje.')
   }
+  /** La misma toma a golpes, saltando hacia delante. */
+  const bursts = (key, times) => burst(project, key, times).then((next) => edit(() => next)).catch((e) => setError(`No se puede: ${e.message}.`))
+  /** Los segundos que duran unos golpes de la canción; sin ella, `rest`. */
+  const beatsLast = async (n, rest) => { const beat = mainMusic(project) ? (await hitTimes(project).catch(() => null))?.dura_un_golpe : null; return beat ? beat * n : rest }
+  /** El segundo de los elegidos, por ventanas sobre el primero. */
+  async function windows([under, inside]) {
+    const [one, all] = [await beatsLast(1, 0.4), await beatsLast(4, 1.8)]
+    const at = clock.get()
+    const r = (v) => Math.round(v * 1000) / 1000
+    run({ op: 'anadir', archivo: under, tiempo: r(at), valores: { in: 0, out: r(all), volume: 0 } }, { op: 'ventanas', archivo: inside, tiempo: r(at + one), duracion: r(all - one), cuantas: 3 })
+  }
   /** Seis golpes de la canción, que es lo que suele durar; sin música, tres segundos. Si algún vídeo es más corto, lo que dure. */
   async function bands(ids) {
     const beat = mainMusic(project) ? (await hitTimes(project).catch(() => null))?.dura_un_golpe : null
@@ -944,7 +957,8 @@ export default function Editor() {
           onBands={bands}
           onDrawing={(drawing, key) => edit((p) => ({ ...p, drawing }), key)}
           onOwnDoodle={({ id: _, at, keys, group, ...item }) => { const [next, key] = addText(project, clock.get(), item); edit(() => next); setSelected([key]) }} // eslint-disable-line no-unused-vars
-          onBeat={(ids, cada) => withMusic((music) => ({ op: 'montar_ritmo', musica: music.id, archivos: ids, cada, desde: clipsEnd(project) || music.at }))}
+          onWindows={windows}
+          onBeat={(ids, cada, golpes) => withMusic((music) => ({ op: 'montar_ritmo', musica: music.id, archivos: ids, cada, golpes, desde: clipsEnd(project) || music.at }))}
           onReplica={() => setCopying(true)}
           narrator={<SpeakPanel folder={folder} onDone={narrate} />}
           talk={tab === 'talk' && <TalkPanel key={top ?? ''} project={project} files={available} clock={clock} edit={edit} onSeek={seek} onCover={async (spots, beep) => { const put = await coverWords(project, folder, spots, beep); edit(put) }} onShort={shortFrom} />}

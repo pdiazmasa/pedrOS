@@ -8,7 +8,8 @@ import { ANIMATIONS } from './animate'
 import { hearMusic, marksOf } from './beats'
 import { calmDown, hitTimes, punch, PUNCHES, WHEN } from './hits'
 import { phrases, progress, study } from './catalog'
-import { chooseTakes, whyLeft } from './pick'
+import { burst, openWindows, sprinkle, turnOf } from './bursts'
+import { chooseTakes, clean as visible, whyLeft } from './pick'
 import { alikeGroups } from './similar'
 import { LOOPS } from './animate'
 import { MASK_KEYS, MASKS, newMask, noMask } from './mask'
@@ -75,11 +76,11 @@ Trabajos habituales:
 - Tapar una cara o una matrícula: mírala con ver_fotogramas, calcula su centro y usa {op:"tapar"}. Comprueba después 6-9 fotogramas de ese tramo: si se destapa en alguno, corrígelo.
 - Locución: {op:"leer_en_voz_alta"}. Escríbela como se dice, con sus comas y puntos.
 - Su manera de editar: {op:"estilo_pedro"} da la guía de cómo edita él, sacada de sus propios vídeos. Es lo primero que hay que leer antes de montar, y manda sobre lo que digan estos trabajos habituales. Hay tres: vlog (gente que habla a cámara y cuenta su día), personal (viajes, resúmenes, sus vídeos) y profesional (encargos).
-- Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje y corrige lo que no cuadre con su guía.
+- Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje, mira también ver_fotogramas con archivo:"planos", y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
 1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, el ritmo de cada canción y qué archivos enseñan casi lo mismo: salen juntos en «tomas_parecidas», y de cada grupo se usa uno, salvo que cuenten cosas distintas) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
-2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8.
+2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8. Para verlo todo de un vistazo, una sola imagen con una miniatura numerada de cada uno: archivo:"elegidas" y "fuera" (lo que ha dado elegir_tomas) y "planos" (cada plano del montaje, en orden).
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
 4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Los planos que no hablan, con volume 0: si no, se cuela el ruido de la cámara. Con voz: duck en la música y normaliza las voces.
 5. Monta, pon textos y {op:"subtitulos_de_archivos"} si se habla, y revisa con ver_fotogramas justo antes y después de cada corte.
@@ -92,6 +93,7 @@ Operaciones para «editar» (en orden):
   Sin estilo sale en blanco con borde negro: stroke null se lo quita.
   estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. No lo uses por costumbre. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
 - {op:"bandas", archivos:[id o {archivo, desde}, …], tiempo, duracion, entrada?:segundos entre una y otra, en?:cuántas a la vez (2-5), sonido?:false}  Con más archivos que bandas van por tandas de «duracion» segundos: cada banda cambia cuando le toca. Con entrada de 1 golpe y duracion de 4, cambian en tres golpes y descansan uno. Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. Es un recurso, no una costumbre.
+- {op:"ventanas", archivo, tiempo, duracion, cuantas?:2|3, desde?, entrada?:segundos entre una y otra}  Otra toma vista a trozos por 2 o 3 ventanas, sobre el clip que haya debajo, que sigue corriendo. Suyo: el plano de debajo sale solo un golpe, y en el siguiente se abren las ventanas hasta el corte. La toma de dentro, con movimiento o mucho detalle.
 - {op:"cambiar", id, valores}  Con ids:[…] en vez de id, el mismo cambio a varios; ids:"clips", a todos los de la pista principal. Un valor null quita ese ajuste. Campos:
   · clips: at, in, out, hold (solo congelados y fotos: segundos), zoom 0.02-10, x e y (cuánto se aparta del centro, en partes del fotograma), fit "cover"|"contain"|"blur", transition {type, duration, dir?, amount? 0.3-2} (solo si va pegado al anterior)
   · capas: at, duration (imagen) o in/out (vídeo), x e y 0..1 (centro), size 0.02-16 (ancho respecto al fotograma), track (0 = la de abajo)
@@ -138,8 +140,10 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"ordenar", por:"fecha"|"nombre"}  Pone los clips por orden de grabación, seguidos.
 - {op:"limpiar_habla", ids?, silencio?:0.5, muletillas?:true, repeticiones?:true, mas?:["en plan"], acercar?:1.08}  Quita las pausas más largas que «silencio» (menos al principio y al final), muletillas y palabras o frases dichas dos veces seguidas. «mas»: otras muletillas que quitar siempre. «acercar»: zoom en un trozo de cada dos; no lo uses salvo que lo pida su guía. Mira «resultado».
 - {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
-- {op:"elegir_tomas", cuantas?, incluir?:[ids], excluir?:[ids], fotos?:false}  Va sola y no toca el montaje. Una toma de cada momento, en orden de grabación, sin repetidas ni giradas, y por qué se quedan fuera las demás. En sus propios vídeos acierta más de 9 de cada 10 momentos que él usó: empieza por ella y cambia lo que no cuadre después de mirarlo.
+- {op:"elegir_tomas", cuantas?, incluir?:[ids], excluir?:[ids], fotos?:false}  Va sola y no toca el montaje. Una toma de cada momento, en orden de grabación, sin repetidas ni giradas, y por qué se quedan fuera las demás. En sus propios vídeos acierta más de 9 de cada 10 momentos que él usó: empieza por ella y mira después «elegidas» y «fuera» con ver_fotogramas: el programa no sabe qué se ve. Cambia las que apunten al suelo, a la ropa o a nada, y mete la acción que se haya quedado fuera (excluir e incluir).
 - {op:"montar_ritmo", musica:idDelAudio, archivos:"elegir" (las de elegir_tomas, tantas como quepan, cada una desde su principio; admite incluir, excluir y fotos) o [ids de vídeos y fotos, o {archivo, tramos:[[inicio, fin]]}], cada?:2 (o [[segundo del montaje, golpes], …] para cambiar de ritmo donde la canción sube), desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"al_reves" (de lo último a lo primero)|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Los cortes caen en el primer golpe del compás. Van en el orden de la lista: para varios trozos seguidos del mismo archivo, repítelo. Con capa:true van por encima, como recursos.
+  golpes:true parte además uno de cada cinco planos como hace él (ver partir_en_golpes) y dice dónde.
+- {op:"partir_en_golpes", id, veces?:2|3|4}  La misma toma en trozos iguales y seguidos, y cada uno salta unos segundos adelante: es su manera de marcar un golpe sin cambiar de escena. Para acciones que avanzan (alguien que anda, escala, cocina, baila), no para una vista quieta. Lo normal es 2; 4, en una subida.
 - {op:"transiciones", tipo, duracion?, ids?, direccion?, intensidad?}  En todas las uniones o en las de esos clips; sin tipo, las quita.   - {op:"cambiar_archivo", id, archivo}
 - {op:"camaras", id, cortes:[[segundo, cámara], …]}  En un clip multicámara: desde cada segundo del montaje, esa cámara.
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}
@@ -282,6 +286,57 @@ async function sourceOf(project, file) {
   return { ...source, total }
 }
 
+async function encode(canvas) {
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer())
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(text)
+}
+
+/**
+ * De un vistazo: una miniatura numerada de cada toma (`files`) o, sin ellos, de cada plano del montaje. Una sola imagen, la más grande que se ve entera.
+ */
+export async function glance(project, files, page = 1) {
+  const each = 60
+  const whole = files ? null : await sourceOf(project)
+  const all = files ?? layout(project)
+  const list = all.slice((page - 1) * each, page * each)
+  if (!list.length) throw new Error('No hay nada que enseñar.')
+  const [a, b] = FORMATS[project.format]
+  let [columns, w, h] = [1, 0, 0]
+  for (let n = 1; n <= list.length; n++) {
+    const wide = Math.min(1560 / n - 4, ((1040 / Math.ceil(list.length / n) - 20) * a) / b, 300)
+    if (wide > w + 0.5) [columns, w, h] = [n, wide, (wide * b) / a]
+  }
+  ;[w, h] = [Math.floor(w), Math.floor(h)]
+  const out = new OffscreenCanvas(columns * (w + 4), Math.ceil(list.length / columns) * (h + 20))
+  const ctx = out.getContext('2d', { alpha: false })
+  ctx.fillStyle = '#222'
+  ctx.fillRect(0, 0, out.width, out.height)
+  ctx.font = '600 13px sans-serif'
+  for (const [i, item] of list.entries()) {
+    const [x, y] = [(i % columns) * (w + 4), Math.floor(i / columns) * (h + 20)]
+    const number = (page - 1) * each + i + 1
+    let label = String(number)
+    if (whole) {
+      const t = (item.start + item.end) / 2
+      label += ` · ${clock(item.start)}`
+      await whole.draw(ctx, [x, y + 18, w, h], t)
+    } else {
+      try {
+        const source = await sourceOf(project, item)
+        const from = item.kind === 'image' ? 0 : visible([[0, source.total]], (await notesOf(item.id))?.bad)[0]?.[0] ?? 0
+        const k = Math.min(w / source.width, h / source.height)
+        const [dw, dh] = [source.width * k, source.height * k]
+        await source.draw(ctx, [x + (w - dw) / 2, y + 18 + (h - dh) / 2, dw, dh], Math.min(from + 1, source.total / 2 + from / 2))
+      } catch { label += ' (no se lee)' }
+    }
+    ctx.fillStyle = '#fff'
+    ctx.fillText(label, x + 3, y + 13, w - 4)
+  }
+  return { image: await encode(out), ...(all.length > each && { paginas: Math.ceil(all.length / each) }) }
+}
+
 /** Hoja con fotogramas y su segundo: { image (JPEG en base64), tiempos }. Sin `files`, los del montaje; con varios, unos pocos de cada uno. */
 export async function sheet(project, times, files = []) {
   const many = files.length > 1
@@ -310,10 +365,7 @@ export async function sheet(project, times, files = []) {
     ctx.fillStyle = '#fff'
     ctx.fillText(`${clock(t)} ${name}`, x + 4, y + 16, w - 8)
   }
-  const bytes = new Uint8Array(await (await out.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer())
-  let text = ''
-  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192))
-  return { image: btoa(text), tiempos: cells.map((c) => r2(c.t)) }
+  return { image: await encode(out), tiempos: cells.map((c) => r2(c.t)) }
 }
 
 /* ── Conocer los archivos ── */
@@ -322,11 +374,11 @@ export async function annotate(state) {
   const archivos = await Promise.all(state.archivos.map(async (a) => {
     const notes = await notesOf(a.id)
     if (!notes) return a
-    const { duration, width, height, best, shake, light, cuts, words, mics, music, when: shot } = notes
+    const { duration, width, height, best, bad, shake, light, cuts, words, mics, music, when: shot } = notes
     return {
       ...a, ...(duration && { duracion: duration, ...(width && { tamano: `${width}×${height}` }) }),
       ...(music && { musica: music }),
-      ...(best && { mejores_tramos: best, temblor: shake, luz: light, ...(cuts.length && { cambios_de_plano: cuts }) }),
+      ...(best && { mejores_tramos: best, temblor: shake, luz: light, ...(bad?.length && { no_se_ve: bad }), ...(cuts.length && { cambios_de_plano: cuts }) }),
       ...(words && { se_dice: phrases(words) }),
       ...(shot && { grabado: new Date(shot).toISOString().slice(0, 19) }),
       ...(mics && { su_audio: mics.map((m) => ({ archivo: m.audio, desfase: m.offset, cubre: [m.from, m.to] })) }),
@@ -514,6 +566,22 @@ const OPS = {
     added = need(next, added.id)
     return update(await withLut(next, valores, files), added.item.id, withMask(clean(FIELDS[added.list], valores, REQUIRED[added.list]), added.item, next))
   },
+  async partir_en_golpes(project, { id, veces = 2 }) {
+    need(project, id, 'clips')
+    if (![2, 3, 4].includes(veces)) throw new Error('«veces» es 2, 3 o 4')
+    return burst(project, id, veces)
+  },
+  /** Otra toma vista por 2 o 3 ventanas sobre lo que haya. */
+  async ventanas(project, { archivo, tiempo, duracion, cuantas = 2, desde = 0, entrada = 0 }, files) {
+    if (![2, 3].includes(cuantas)) throw new Error('«cuantas» es 2 o 3')
+    if (!number(0.3, 60)(duracion)) throw new Error('falta «duracion», en segundos')
+    if (!number(0, 10)(entrada) || entrada * (cuantas - 1) > duracion - 0.2) throw new Error('con esa «entrada» la última ventana no llega a verse')
+    const { id, ...media } = await bring(project, archivo, files)
+    if (media.kind !== 'video' && media.kind !== 'image') throw new Error(`«${media.name}» no es un vídeo ni una foto`)
+    if (media.kind === 'video' && desde + duracion > media.duration + 0.05) throw new Error(`«${media.name}» dura ${r2(media.duration)} s: no llega desde ${desde}`)
+    const next = { ...project, media: { ...project.media, [id]: media } }
+    return settle(openWindows(next, id, { at: when(tiempo), duration: duracion, from: desde, count: cuantas, wait: entrada, turn: turnOf(project) }), project)
+  },
   /** Varios vídeos o fotos a la vez, en bandas que llenan la pantalla. */
   async bandas(project, { archivos, tiempo, duracion, entrada = 0, en, sonido = false }, files) {
     if (!Array.isArray(archivos) || archivos.length < 2 || archivos.length > 60) throw new Error('«archivos» son de 2 a 60: [id o { archivo, desde }, …]')
@@ -656,7 +724,7 @@ const OPS = {
     if (!Array.isArray(tramos) || !tramos.length || tramos.some((t) => !Array.isArray(t) || !time(t[0]) || !time(t[1]) || t[1] <= t[0])) throw new Error('«tramos» es [[inicio, fin], …] en segundos del original')
     return dropParts(project, id, tramos)
   },
-  async montar_ritmo(project, { musica, archivos, cada = 2, desde, hasta, capa = false, sonido = false, orden = archivos === 'elegir' ? 'fecha' : 'dado', incluir = [], excluir = [], fotos = false }, files, say) {
+  async montar_ritmo(project, { musica, archivos, cada = 2, desde, hasta, capa = false, sonido = false, orden = archivos === 'elegir' ? 'fecha' : 'dado', incluir = [], excluir = [], fotos = false, golpes = false }, files, say) {
     need(project, musica, 'audio')
     const choosing = archivos === 'elegir'
     if (!choosing && (!Array.isArray(archivos) || !archivos.length)) throw new Error('falta «archivos»: "elegir", [id, …] o [{ archivo, tramos: [[inicio, fin]] }, …]')
@@ -679,11 +747,21 @@ const OPS = {
     for (const { archivo, tramos, start } of asked) {
       const item = await bring(project, archivo, files)
       if (item.kind !== 'video' && item.kind !== 'image') throw new Error(`«${item.name}» no es un vídeo ni una foto`)
-      takes.push({ item, parts: item.kind === 'image' ? [[0, 60]] : tramos ?? (start ? null : (await notesOf(archivo))?.best) ?? [[0, item.duration]] })
+      const notes = item.kind === 'image' ? null : await notesOf(archivo)
+      takes.push({ item, parts: item.kind === 'image' ? [[0, 60]] : tramos ?? visible((start ? null : notes?.best) ?? [[0, item.duration]], notes?.bad) })
     }
     const [next, report] = await toTheBeat(project, musica, takes, { every, from: desde, to: hasta, over: Boolean(capa), sound: Boolean(sonido), once: choosing })
+    let done = next
+    if (golpes) {
+      const known = new Set([...project.clips, ...project.overlays].map((c) => c.id))
+      const ids = next.clips.filter((c) => !known.has(c.id)).sort((a, b) => a.at - b.at).map((c) => c.id)
+      const { sube } = await hitTimes(next).catch(() => ({ sube: [] }))
+      const [split, spots] = await sprinkle(next, ids, sube)
+      done = split
+      report.golpes_en = spots
+    }
     say({ ...report, ...(chosen && { fuera: whyLeft(chosen.left), ...(report.tomas_puestas < slots && { huecos_sin_toma: slots - report.tomas_puestas, nota: 'No hay más momentos distintos. Llena el resto con sus fotos (fotos:true), alarga los planos (cada) o acaba ahí la canción; no metas repetidas.' }) }) })
-    return next
+    return done
   },
   async cambiar_archivo(project, { id, archivo }, files) {
     const { item } = need(project, id)

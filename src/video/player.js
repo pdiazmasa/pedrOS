@@ -1,4 +1,5 @@
 /** Reproduce el montaje: el sonido marca el tiempo y la imagen lo sigue. */
+import { warmEffects } from './effects'
 import { CanvasSink, EncodedPacketSink } from 'mediabunny'
 import { framesBackwards } from './backwards'
 import { hold, touch } from './background'
@@ -216,6 +217,7 @@ export class Player {
     this.places = layout(project)
     this.layers = [...this.places, ...layoutOverlays(project)]
     const everything = gather(project)
+    warmEffects(project)
     for (const load of [loadLuts, loadPaths, loadCutout, loadMattes]) load(everything).then((fresh) => { if (fresh && !this.playing && !this.closed) this.seek(this.time) }).catch((e) => this.onProblem?.(e.message))
     const fonts = fontsOf(everything).join()
     if (fonts !== this.fonts) { this.fonts = fonts; loadFonts(everything).then(() => { if (!this.playing) this.seek(this.time) }) }

@@ -18,6 +18,7 @@ function devicesOf({ texts, overlays, clips }) {
     words.some((t) => t.window) && 'letras con el vídeo dentro',
     words.some((t) => t.behind) && 'título por detrás de algo',
     pictures.some((a) => pictures.some((b) => b !== a && b.y !== a.y && b.at < a.at + lengthOf(a) && a.at < b.at + lengthOf(b))) && 'bandas de fotos o vídeos',
+    overlays.some((o) => o.mask === 'rect' && overlays.some((p) => p !== o && p.media === o.media && p.mask === 'rect' && Math.abs(p.at - o.at) < 3)) && 'otra toma por ventanas',
     [...words, ...clips, ...overlays].some((i) => i.keys?.size?.length > 3 || i.keys?.zoom?.length > 3) && 'crecer en los golpes',
     [...clips, ...overlays].some((i) => i.mask) && 'máscaras',
     texts.some((t) => t.shape === 'doodle') && 'dibujos',

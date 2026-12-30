@@ -9,6 +9,7 @@ import { far, limitOf } from './similar'
 import { sortFiles } from './tasks'
 
 const HOUR = 3600000
+const LEAST = 1 // s de imagen que se pueda ver
 const SAME = 0.65 // por debajo, son el mismo momento
 
 /**
@@ -23,7 +24,7 @@ export async function chooseTakes(files, format, { count, photos = false, keep =
   for (const file of await sortFiles(wanted, 'fecha')) {
     const notes = (await notesOf(file.id)) ?? {}
     const turned = file.kind === 'video' && notes.width && w !== h && (notes.width > notes.height) !== (w > h)
-    const why = keep.includes(file.id) ? null : !notes.signs?.length ? 'sin analizar' : turned ? (w > h ? 'es vertical' : 'es horizontal') : file.kind === 'video' && notes.duration < 1 ? 'dura menos de 1 s' : null
+    const why = keep.includes(file.id) ? null : !notes.signs?.length ? 'sin analizar' : turned ? (w > h ? 'es vertical' : 'es horizontal') : file.kind === 'video' && notes.duration < 1 ? 'dura menos de 1 s' : file.kind === 'video' && !clean([[0, notes.duration]], notes.bad).some(([x, y]) => y - x >= LEAST) ? 'a oscuras o tapada' : null
     if (why) left.push({ file, why }); else list.push({ file, notes })
   }
   // Lo mismo grabado seguido se parece más que lo mismo grabado otro día.
@@ -45,7 +46,16 @@ export async function chooseTakes(files, format, { count, photos = false, keep =
     gone.add(out)
     left.push({ file: list[out].file, why: `como «${list[out === j ? i : j].file.file.name}»` })
   }
-  return { chosen: list.filter((_, i) => !gone.has(i)).map((t) => t.file), left }
+  return (last = { chosen: list.filter((_, i) => !gone.has(i)).map((t) => t.file), left })
+}
+
+/** Lo último que se ha elegido, para poder verlo en una hoja. */
+let last = null
+export const lastChoice = () => last
+
+/** Los tramos de `parts` que se pueden enseñar, sin los que están a oscuras o tapados (`notes.bad`). */
+export function clean(parts, bad = []) {
+  return bad.reduce((list, [a, b]) => list.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, a], [b, y]].filter(([p, q]) => q - p > 0.8))), parts)
 }
 
 /** Las que se quedan fuera, en pocas palabras. */

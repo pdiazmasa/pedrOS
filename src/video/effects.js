@@ -25,9 +25,8 @@ function ready() {
   tried = true
   return (gpu = start())
 }
-/** El programa de un efecto, o null si la gráfica no puede con él. */
-function programOf(id) {
-  if (!ready()) return null
+/** Empieza a preparar el programa de un efecto. En Windows puede tardar décimas de segundo: se hace por detrás. */
+function begin(id) {
   const { gl, programs } = gpu
   if (programs.has(id)) return programs.get(id)
   const program = gl.createProgram()
@@ -36,20 +35,44 @@ function programOf(id) {
     out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); p.y = 1. - p.y; }`)
   add(gl.FRAGMENT_SHADER, HEAD + known.get(id).glsl + TAIL)
   gl.linkProgram(program)
-  let made = null
-  if (gl.getProgramParameter(program, gl.LINK_STATUS)) made = { program, ...Object.fromEntries(['k', 't', 'size'].map((name) => [name, gl.getUniformLocation(program, name)])) }
-  else if (!gl.isContextLost()) console.error('Efecto:', id, gl.getProgramInfoLog(program), gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)).join())
+  const made = { program, state: 'pending' }
   programs.set(id, made)
   return made
 }
+/** El programa de un efecto, esperando si hace falta, o null si la gráfica no puede con él. */
+function programOf(id) {
+  if (!ready()) return null
+  const { gl } = gpu
+  const made = begin(id)
+  if (made.state === 'pending') {
+    const { program } = made
+    if (gl.getProgramParameter(program, gl.LINK_STATUS)) Object.assign(made, { state: 'ready' }, Object.fromEntries(['k', 't', 'size'].map((name) => [name, gl.getUniformLocation(program, name)])))
+    else {
+      made.state = 'failed'
+      if (!gl.isContextLost()) console.error('Efecto:', id, gl.getProgramInfoLog(program), gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)).join())
+    }
+  }
+  return made.state === 'ready' ? made : null
+}
+/** Deja preparado un efecto sin parar nada. */
+export async function warmEffect(id) {
+  if (!known.get(id)?.glsl || !ready()) return
+  const { gl } = gpu
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
+  const made = begin(id)
+  while (parallel && made.state === 'pending' && !gl.isContextLost() && !gl.getProgramParameter(made.program, parallel.COMPLETION_STATUS_KHR)) await new Promise((resolve) => setTimeout(resolve, 15))
+  programOf(id)
+}
+/** Los efectos que usa un montaje. */
+const usedIn = (project) => new Set([
+  ...project.effects.map((e) => e.type), ...[...project.clips, ...project.overlays].flatMap((c) => (c.fx ?? []).map((f) => f.type)),
+  ...project.clips.map((c) => c.transition?.type).filter((t) => ['glitch', 'pixel', 'colors'].includes(t)).map((t) => (t === 'colors' ? 'rgb' : t)),
+])
+export const warmEffects = (project) => { for (const id of usedIn(project)) warmEffect(id) }
 /** Para exportar: mejor avisar que sacar el vídeo sin sus efectos. */
 export function requireEffects(project) {
   requireCrossings(project)
-  const used = new Set([
-    ...project.effects.map((e) => e.type), ...[...project.clips, ...project.overlays].flatMap((c) => (c.fx ?? []).map((f) => f.type)),
-    ...project.clips.map((c) => c.transition?.type).filter((t) => ['glitch', 'pixel', 'colors'].includes(t)).map((t) => (t === 'colors' ? 'rgb' : t)),
-  ])
-  for (const id of used) if (known.get(id)?.glsl && !programOf(id)) throw new Error(`Este ordenador no puede aplicar el efecto «${effectName(id)}».`)
+  for (const id of usedIn(project)) if (known.get(id)?.glsl && !programOf(id)) throw new Error(`Este ordenador no puede aplicar el efecto «${effectName(id)}».`)
 }
 
 /** En qué orden se aplican: los letreros de una cámara, siempre encima de lo demás. */

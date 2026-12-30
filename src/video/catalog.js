@@ -35,6 +35,14 @@ function shift(a, b, reach = 12) {
   }
   return best
 }
+/** Lo que no se puede enseñar: casi negro, el objetivo tapado o contra algo liso, o todo barrido. */
+function lost({ light, rows }, sharp) {
+  const level = mean(rows)
+  let sum = 0
+  for (const v of light) sum += (v - level) ** 2
+  const contrast = Math.sqrt(sum / light.length)
+  return (level < 20 && contrast < 30) || contrast < 10 || sharp < 1.6
+}
 function sharpness({ light }) {
   let sum = 0
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; sum += Math.abs(4 * light[i] - light[i - 1] - light[i + 1] - light[i - W] - light[i + W]) }
@@ -66,17 +74,24 @@ async function look(id) {
         // Un plano nuevo cambia el reparto de luz de golpe.
         if (before && mean([...now.rows].map((v, y) => Math.abs(v - before.rows[y]))) + mean([...now.columns].map((v, x) => Math.abs(v - before.columns[x]))) > 38) cuts.push(r2(times[i]))
         before = now
-      } else if (first) points.push({ t: times[i - 1], move: [shift(first.columns, now.columns), shift(first.rows, now.rows)], sharp: sharpness(now), light: mean(now.rows) })
+      } else if (first) {
+        const sharp = sharpness(now)
+        points.push({ t: times[i - 1], move: [shift(first.columns, now.columns), shift(first.rows, now.rows)], sharp, light: mean(now.rows), lost: lost(now, sharp) })
+      }
     }
     i++
     if (i % 8 === 0) await calm()
   }
   // El temblor es cuánto cambia el movimiento de un momento a otro: un paneo seguido no tiembla.
   points.forEach((p, n) => { const last = points[n - 1] ?? p; p.shake = Math.hypot(p.move[0] - last.move[0], p.move[1] - last.move[1]) })
+  const top = Math.max(...points.map((p) => p.sharp), 0.01)
+  // Mientras se coloca el móvil no se ve nada: al principio se pide algo más.
+  for (const p of points) { if (p.t > 1.5 || (!p.lost && p.sharp >= 0.4 * top)) break; p.lost = true }
+  const bad = []
+  for (const p of points) if (p.lost) { const from = Math.max(0, p.t - step / 2); if (bad.length && from - bad.at(-1)[1] < 0.01) bad.at(-1)[1] = p.t + step / 2; else bad.push([from, p.t + step / 2]) }
   const best = []
   const span = Math.min(3, duration)
-  const top = Math.max(...points.map((p) => p.sharp), 0.01)
-  const windows = points.filter((p) => p.t + span <= duration + 0.01).map((p) => { const inside = points.filter((q) => q.t >= p.t && q.t < p.t + span); return { t: p.t, score: mean(inside.map((q) => q.sharp)) / top - mean(inside.map((q) => q.shake)) * 0.35 } })
+  const windows = points.filter((p) => p.t + span <= duration + 0.01).map((p) => { const inside = points.filter((q) => q.t >= p.t && q.t < p.t + span); return { t: p.t, score: mean(inside.map((q) => q.sharp)) / top - mean(inside.map((q) => q.shake)) * 0.35 - mean(inside.map((q) => Number(q.lost))) } })
   windows.sort((a, b) => b.score - a.score)
   // Solo los que se acercan al mejor: un tramo movido o desenfocado no entra para rellenar.
   for (const w of windows) { if (best.length === 4 || w.score < windows[0].score - 0.3) break; if (best.every((b) => Math.abs(b - w.t) >= span)) best.push(w.t) }
@@ -84,13 +99,14 @@ async function look(id) {
   return {
     duration: r2(duration), width: video.displayWidth, height: video.displayHeight,
     best: best.sort((a, b) => a - b).map((t) => [r2(t), r2(t + span)]), shake: r2(mean(points.map((p) => p.shake))), light: light < 45 ? 'oscuro' : light > 190 ? 'muy claro' : 'normal', cuts: cuts.slice(0, 200),
+    bad: bad.map(([a, b]) => [r2(a), r2(Math.min(b, duration))]),
   }
 }
 
 /** Lo que falte por saber de un vídeo o una foto. */
 async function seeAll(id, kind, file) {
   const known = (await notesOf(id)) ?? {}
-  return { ...(kind === 'video' && !known.best && (await look(id))), signs: known.signs ?? (await signsOf(id, kind, file)) }
+  return { ...(kind === 'video' && !known.bad && (await look(id))), signs: known.signs ?? (await signsOf(id, kind, file)) }
 }
 /** Lo que hace falta saber de una canción para montar con ella. Si no lleva un tempo claro (una voz, un ambiente), nada. */
 async function hearSong(id) {
@@ -138,7 +154,7 @@ export async function study(files, what, language) {
   for (const { id, kind, file } of files) {
     const notes = (await notesOf(id)) ?? {}
     for (const task of what) {
-      const done = task === 'look' ? (kind === 'audio' ? (notes.music ?? undefined) !== undefined : notes.signs && (notes.best || kind !== 'video')) : kind === 'image' || (notes.words && notes.language === language)
+      const done = task === 'look' ? (kind === 'audio' ? (notes.music ?? undefined) !== undefined : notes.signs && (notes.bad || kind !== 'video')) : kind === 'image' || (notes.words && notes.language === language)
       if (done || kind === 'lut' || queue.some((q) => q.id === id && q.task === task)) continue
       queue.push({ id, kind, file, name: file.name, task, language })
       added++

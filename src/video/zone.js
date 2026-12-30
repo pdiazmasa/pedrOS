@@ -7,6 +7,7 @@ import { drawFrame } from './render'
 import { frameOf } from './frame'
 import { keyTime, resolve } from './keys'
 import { intoBox, noMask, outOfBox } from './mask'
+import { chase } from './track'
 import { find, FORMATS, frameSize, layout, layoutOverlays, placeOf, trim, update } from './model'
 
 /** Lleva las posiciones encontradas a claves, sin las que no hacen falta. `spots`: [[t, x, y, size], …]. */
@@ -28,45 +29,6 @@ function keysFrom(spots) {
   return { x: list.map(([t, x]) => [r(t), r(x)]), y: list.map(([t,, y]) => [r(t), r(y)]), size: list.map(([t,,, s]) => [r(t), r(s)]) }
 }
 
-const GRID = 22 // puntos por lado con que se compara
-const RATE = 10 // veces por segundo
-
-/** Luz de los puntos de una caja, sin su media y con tamaño 1. null si es todo liso. */
-function patch({ light, W, H }, cx, cy, w, h) {
-  const out = new Float32Array(GRID * GRID)
-  let sum = 0
-  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
-    const x = Math.min(W - 1, Math.max(0, Math.round(cx + ((i + 0.5) / GRID - 0.5) * w)))
-    const y = Math.min(H - 1, Math.max(0, Math.round(cy + ((j + 0.5) / GRID - 0.5) * h)))
-    sum += out[j * GRID + i] = light[y * W + x]
-  }
-  const mean = sum / out.length
-  let power = 0
-  for (let k = 0; k < out.length; k++) { out[k] -= mean; power += out[k] * out[k] }
-  if (power < out.length * 4) return null
-  const scale = 1 / Math.sqrt(power)
-  for (let k = 0; k < out.length; k++) out[k] *= scale
-  return out
-}
-const alike = (a, b) => { if (!a || !b) return -1; let sum = 0; for (let k = 0; k < a.length; k++) sum += a[k] * b[k]; return sum }
-
-/** Busca `model` cerca de donde estaba. Devuelve { x, y, w, score }. */
-function search(picture, models, last, ratio, reach) {
-  let best = { ...last, score: -1 }
-  const test = (x, y, w) => {
-    const seen = patch(picture, x, y, w, w * ratio)
-    const score = Math.max(...models.map((m) => alike(m, seen))) - (Math.abs(Math.log(w / last.w)) * 0.3 + (Math.hypot(x - last.x, y - last.y) / picture.W) * 0.25)
-    if (score > best.score) best = { x, y, w, score }
-  }
-  const step = Math.max(2, last.w / 14)
-  for (let y = last.y - reach; y <= last.y + reach; y += step) for (let x = last.x - reach; x <= last.x + reach; x += step) test(x, y, last.w)
-  for (let fine = step / 2; fine >= 0.5; fine /= 2) {
-    const { x, y, w } = best
-    for (const dy of [-fine, 0, fine]) for (const dx of [-fine, 0, fine]) for (const k of [0.96, 1, 1.04]) test(x + dx, y + dy, w * k)
-  }
-  return best
-}
-
 /** Sigue lo que hay bajo `item` ({ x, y, size, tall, at, duration }) desde `time`, hacia delante y hacia atrás. Devuelve { spots: [[segundos, x, y, ancho]], lost }. */
 async function follow(project, item, time, onProgress) {
   const { width: W, height: H } = frameSize(project.format, 270)
@@ -81,38 +43,12 @@ async function follow(project, item, time, onProgress) {
     const { data } = context.getImageData(0, 0, W, H)
     const light = new Float32Array(W * H)
     for (let i = 0; i < light.length; i++) light[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114
-    return { light, W, H }
+    return { light, rgb: data, W, H }
   }
   const ratio = item.tall ?? 1
   const begin = Math.min(item.at + item.duration - 0.05, Math.max(item.at, time))
   const start = { x: item.x * W, y: item.y * H, w: item.size * W }
-  const first = patch(await pictureAt(begin), start.x, start.y, start.w, start.w * ratio)
-  if (!first) throw new Error('Ahí no hay nada que seguir: es todo liso. Pon la zona encima de la cara o de la matrícula.')
-  const total = item.duration
-  const spots = [[begin, start]]
-  let lost = null
-  let done = 0
-  for (const way of [1, -1]) {
-    let last = start
-    let speed = [0, 0]
-    let recent = first
-    let weak = 0
-    for (let t = begin + way / RATE; way > 0 ? t < item.at + total : t > item.at - 1 / RATE; t += way / RATE) {
-      const at = Math.max(item.at, Math.min(item.at + total - 0.02, t))
-      const picture = await pictureAt(at)
-      const guess = { ...last, x: last.x + speed[0], y: last.y + speed[1] }
-      const found = search(picture, [first, recent], guess, ratio, Math.max(W * 0.045, last.w * 0.35))
-      weak = found.score < 0.5 ? weak + 1 : 0
-      if (weak > 4 || found.x < -last.w / 2 || found.y < -last.w / 2 || found.x > W + last.w / 2 || found.y > H + last.w / 2) { if (way > 0) lost = at; else lost ??= at; while (weak-- > 1) if (way > 0) spots.pop(); else spots.shift(); break }
-      if (!weak) {
-        speed = [(found.x - last.x) * 0.6, (found.y - last.y) * 0.6]
-        last = found
-        if (found.score > 0.75) recent = patch(picture, found.x, found.y, found.w, found.w * ratio) ?? recent
-      }
-      if (way > 0) spots.push([at, last]); else spots.unshift([at, last])
-      onProgress?.(Math.min(1, ++done / (total * RATE)))
-    }
-  }
+  const { spots, lost } = await chase(pictureAt, start, ratio, [item.at, item.at + item.duration], begin, onProgress)
   const list = spots.map(([t, { x, y, w }]) => [t - item.at, x / W, y / H, w / W])
   // Media con los de al lado: sin temblores.
   return { lost, spots: list.map(([t], i) => { const near = list.slice(Math.max(0, i - 1), i + 2); return [t, ...[1, 2, 3].map((k) => near.reduce((n, s) => n + s[k], 0) / near.length)] }) }

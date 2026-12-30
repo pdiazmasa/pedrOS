@@ -2,7 +2,8 @@
 import { facesIn } from './faces'
 import { CanvasSink } from 'mediabunny'
 import { loadCutout, personIn, SIDE } from './cutout'
-import { preview } from './library'
+import { notesOf, preview } from './library'
+import { whoTalks } from './talker'
 import { croppedSize, FORMATS, layout, layoutOverlays, clamp, placeOf } from './model'
 import { drawable, framesAt } from './player'
 import { boxOf, drawFrame } from './render'
@@ -27,18 +28,25 @@ export async function followPeople(project, clip) {
   const sink = new CanvasSink(await videoOf(clip.media), { width: 384, poolSize: 1 })
   const step = Math.max(0.25, (clip.out - clip.in) / 160)
   const spots = [] // [segundo, centro de 0 a 1 o null]
-  const faces = [] // [segundo, la cara más grande]
+  let faces = [] // [segundo, la cara en la que fijarse, de quién es]
+  const all = [] // [segundo, todas las caras]
   let canFace = true
   for (let t = clip.in; t < clip.out; t += step) {
     const frame = canFace ? await sink.getCanvas(t) : null
-    faces.push([t, frame && (await facesIn(frame.canvas).catch((e) => { console.warn('Caras:', e); canFace = false; return [] }))[0]])
+    all.push([t, frame ? await facesIn(frame.canvas).catch((e) => { console.warn('Caras:', e); canFace = false; return [] }) : []])
+  }
+  faces = all.map(([t, [face]]) => [t, face, 0])
+  if (!clip.reverse && all.filter(([, list]) => list.length > 1).length > all.length * 0.2) {
+    const { words } = (await notesOf(clip.media)) ?? {}
+    const close = new CanvasSink(await videoOf(clip.media), { width: 720, poolSize: 1 })
+    faces = (await whoTalks(all, async (t) => (await close.getCanvas(t))?.canvas, words?.length ? (t) => words.some((w) => t > w.in - 0.2 && t < w.out + 0.2) : undefined)) ?? faces
   }
   // Una mucho más pequeña que las demás no es una cara: suele ser una oreja o algo del fondo.
   const usual = faces.flatMap(([, f]) => (f ? [f.w] : [])).sort((a, b) => a - b)
   const least = (usual[usual.length >> 1] ?? 0) * 0.45
-  for (const [t, face] of faces) {
+  for (const [t, face, who] of faces) {
     // La cara, si se ve; si no, la silueta.
-    if (face && face.w >= least) { spots.push([t, face.x]); continue }
+    if (face && face.w >= least) { spots.push([t, face.x, who]); continue }
     const frame = await sink.getCanvas(t)
     const mask = frame && personIn(drawable(frame.canvas), { id: 'encuadre' })
     let [sum, total] = [0, 0]
@@ -50,25 +58,27 @@ export async function followPeople(project, clip) {
       const low = rows.findLastIndex((n) => n > SIDE * 0.03)
       for (let i = 0; i < mask.length; i++) if (mask[i] > 0.5) { const w = mask[i] * ((i / SIDE | 0) < top + (low - top) * 0.45 ? 1 : 0.1); sum += ((i % SIDE) + 0.5) * w; total += w }
     }
-    spots.push([t, total > SIDE * SIDE * 0.004 ? sum / total / SIDE : null])
+    spots.push([t, total > SIDE * SIDE * 0.004 ? sum / total / SIDE : null, who])
   }
   const seen = spots.filter(([, x]) => x !== null)
   if (!seen.length) throw new Error('No se ve a nadie en este clip.')
   const { l = 0, r = 0 } = clip.crop ?? {}
   const wide = box.w / W
-  const wanted = spots.map(([t]) => {
+  const wanted = spots.map(([t,, one]) => {
     // Media de alrededor: la cámara acompaña sin dar tirones.
     let [sum, total] = [0, 0]
-    for (const [s, x] of seen) { const w = Math.exp(-((s - t) ** 2) / 0.3) + 1e-6; sum += x * w; total += w }
+    for (const [s, x, who] of seen) { if (who !== one) continue; const w = Math.exp(-((s - t) ** 2) / 0.3) + 1e-6; sum += x * w; total += w }
     const center = (sum / total - l) / (1 - l - r)
-    return [r3(t), r3(clamp((clip.flip ? center - 0.5 : 0.5 - center) * wide, -spare, spare))]
-  })
+    return [r3(t), r3(clamp((clip.flip ? center - 0.5 : 0.5 - center) * wide, -spare, spare)), one]
+  }).filter(([, x]) => Number.isFinite(x))
+  // Al pasar de una persona a otra se salta de golpe, como un corte: barrer por en medio marea.
+  const jumps = wanted.flatMap((w, i) => (i && w[2] !== wanted[i - 1][2] ? [[r3(w[0] - 0.02), wanted[i - 1][1]]] : []))
   // Si casi no se mueve, basta un encuadre fijo.
   const values = wanted.map(([, x]) => x)
   const middle = [...values].sort((a, b) => a - b)[values.length >> 1]
   const { x: gone, ...keys } = clip.keys ?? {} // eslint-disable-line no-unused-vars
   if (Math.max(...values) - Math.min(...values) < 0.12) return { x: middle, keys: Object.keys(keys).length ? keys : undefined }
-  const kept = wanted.filter(([, x], i) => i === 0 || i === wanted.length - 1 || Math.abs(x - wanted[i - 1][1]) > 0.004 || Math.abs(wanted[i + 1][1] - x) > 0.004)
+  const kept = [...wanted.filter(([, x], i) => i === 0 || i === wanted.length - 1 || jumps.some(([t]) => Math.abs(t + 0.02 - wanted[i][0]) < 0.001) || Math.abs(x - wanted[i - 1][1]) > 0.004 || Math.abs(wanted[i + 1][1] - x) > 0.004).map(([t, x]) => [t, x]), ...jumps].sort((a, b) => a[0] - b[0])
   return { x: middle, keys: { ...keys, x: kept } }
 }
 

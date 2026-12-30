@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ANIMATION_GUIDE, annotate, describe, difference, guide, health, isStudy, operate, serve, sheet, startStudy } from './remote'
+import { ANIMATION_GUIDE, annotate, describe, difference, guide, glance, health, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { SOLO } from './agent'
 import { chatNow, setChat } from './chats'
 import { disk } from './disk'
 import { finishStudy } from './catalog'
+import { lastChoice } from './pick'
 import { notePast, otherLooks, otherVideos } from './past'
 import { touch } from './learn'
 import { jobsFor, jobsOf, markSeen, startJob } from './jobs'
@@ -100,6 +101,16 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
           const file = all.find((f) => f.id === key) ?? (now.media[key] && { id: key, kind: now.media[key].kind })
           if (!file) throw new Error(`No existe el archivo «${key}».`)
           return file
+        }
+        // De un vistazo: lo elegido, lo que se ha quedado fuera o cada plano del montaje.
+        const quick = /^(elegidas|fuera|planos)(?::(\d+))?$/.exec(archivo ?? '')
+        if (quick) {
+          const [, what, number] = quick
+          if (what === 'planos') return glance(now, null, Number(number) || 1)
+          const choice = lastChoice()
+          if (!choice) throw new Error('Antes hay que elegir: {op:"elegir_tomas"}.')
+          const shown = (what === 'elegidas' ? choice.chosen : choice.left.map((l) => l.file)).filter((f) => all.some((x) => x.id === f.id))
+          return { ...(await glance(now, shown, Number(number) || 1)), ids: shown.map((f) => f.id) }
         }
         const page = /^todos(?::(\d+))?$/.exec(archivo ?? '')
         const seen = all.filter((f) => f.kind === 'video' || f.kind === 'image')

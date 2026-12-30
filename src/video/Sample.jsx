@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { warmEffect } from './effects'
 import { newTransition } from './model'
 import { drawFrame } from './render'
 import { onShots, shots } from './shots'
@@ -66,10 +67,12 @@ export default function Sample({ text, transition, filter, color, grade, enter, 
   const rest = effect ? 0.12 : text ? (exit ? 0.6 : 0.4) : transition === 'black' || transition === 'white' ? 0.28 : transition === 'flash' ? 0.62 : transition === 'filmburn' || transition === 'ink' ? 0.42 : 0.5
   useEffect(() => {
     let drop = () => {}
+    let gone = false
+    const put = () => { if (!gone) drop = soon(() => ref.current && paint(rest)) }
     // Solo las que se ven; las demás, cuando se llegue a ellas.
-    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { watch.disconnect(); drop = soon(() => ref.current && paint(rest)) } }, { rootMargin: '150px' })
+    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { watch.disconnect(); if (effect) warmEffect(effect).then(put); else put() } }, { rootMargin: '150px' })
     watch.observe(ref.current)
-    return () => { watch.disconnect(); drop(); cancelAnimationFrame(frame.current) }
+    return () => { gone = true; watch.disconnect(); drop(); cancelAnimationFrame(frame.current) }
   }, [mine, JSON.stringify([text, transition, filter, color, grade, enter, exit, loop, effect])]) // eslint-disable-line react-hooks/exhaustive-deps  
   function play() {
     if (!transition && !enter && !exit && !loop && !effect) return
