@@ -32,7 +32,7 @@ function CaptionSample({ look }) {
     let alive = true
     loadFont(look.font).then(() => {
       if (!alive || !ref.current) return
-      const project = { format: '16:9', background: '#48484a', media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], captions: [{ id: 'c', at: 0, duration: 2, words: WORDS }], captionStyle: { ...CAPTIONS, ...look, size: 0.3, y: 0.5 } }
+      const project = { format: '16:9', background: '#3a3a3c', media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], captions: [{ id: 'c', at: 0, duration: 2, words: WORDS }], captionStyle: { ...CAPTIONS, ...look, size: 0.3, y: 0.5 } }
       drawFrame(ref.current.getContext('2d', { alpha: false }), 160, 90, project, 1.2, new Map())
     })
     return () => { alive = false }
@@ -81,7 +81,7 @@ export default function CaptionsPanel({ project, maker, clock, edit, endGroup, o
           <Segmented label="Idioma" options={LANGUAGES} value={language} onChange={setLanguage} />
           <button type="button" disabled={!project.clips.length} onClick={() => maker.start(project, language).catch(() => {})} className={`w-full ${any ? SECONDARY : PRIMARY}`}>{any ? 'Volver a crear' : 'Crear subtítulos'}</button>
         </>
-      ) : !any && <p className="text-sm text-muted-foreground">Instala la última versión de Editeitor para crear subtítulos.</p>}
+      ) : !any && <p className="text-sm text-muted-foreground">Reinicia Editeitor para actualizarlo.</p>}
 
       {!job && (
         <div className="grid grid-cols-2 gap-1.5">

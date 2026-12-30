@@ -25,7 +25,7 @@ function Curve({ points, onChange, onEnd }) {
   }
   return (
     <>
-      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Curva de velocidad" onDoubleClick={(e) => { const [p, v] = at(e); onChange([...points, [p, v]].sort((a, b) => a[0] - b[0])); onEnd() }} className="block h-32 w-full touch-none overflow-visible rounded bg-background">
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-label="Curva de velocidad" role="img" onDoubleClick={(e) => { const [p, v] = at(e); onChange([...points, [p, v]].sort((a, b) => a[0] - b[0])); onEnd() }} className="block h-32 w-full touch-none overflow-visible rounded bg-background">
         {[10, 2, 1, 0.5, 0.1].map((v) => <g key={v}><path d={`M0 ${yOf(v)}H${W}`} stroke="currentColor" strokeWidth={v === 1 ? 1 : 0.5} strokeDasharray={v === 1 ? '' : '3 3'} opacity=".25" /><text x="3" y={clamp(yOf(v) + 3, 9, H - 2)} fontSize="8" fill="currentColor" opacity=".5">{comma(v)}×</text></g>)}
         <path d={line(points)} fill="none" stroke="hsl(var(--link))" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         {points.map(([p, v], i) => (
@@ -38,7 +38,6 @@ function Curve({ points, onChange, onEnd }) {
           ><title>{comma(v)}×</title></circle>
         ))}
       </svg>
-      <p className="mt-1 text-[11px] text-muted-foreground">Arrastra los puntos. Doble clic: poner o quitar uno.</p>
     </>
   )
 }
@@ -68,9 +67,9 @@ export default function SpeedPanel({ item, video, nested, set, endGroup }) {
           <Slider label="Velocidad" log rest={1} value={speedOf(item)} min={SLOWEST} max={FASTEST} step={0.05} scale={1} digits={2} suffix="×" onChange={(v) => set({ speed: v === 1 ? undefined : v }, 'speed')} onEnd={endGroup} />
         </>
       )}
-      <p className="flex justify-between text-xs"><span className="text-muted-foreground">Duración</span><span className="tabular-nums">{comma(lengthOf({ ...item, curve: undefined, speed: undefined }))} s → {comma(lengthOf(item))} s</span></p>
+      {(item.curve || item.speed) && <p className="text-center text-xs tabular-nums text-muted-foreground">{comma(lengthOf({ ...item, curve: undefined, speed: undefined }))} s → <span className="text-foreground">{comma(lengthOf(item))} s</span></p>}
       {video && <div><p className="mb-1 text-xs text-muted-foreground">Cámara lenta fluida</p><Segmented label="Cámara lenta fluida" options={SMOOTH} value={item.smooth ?? 'none'} onChange={(mode) => set({ smooth: mode === 'none' ? undefined : mode })} /></div>}
-      <Toggle label="Cambiar el tono del audio" checked={Boolean(item.pitch)} onChange={(on) => set({ pitch: on || undefined })} />
+      <Toggle label="Cambiar el tono" checked={Boolean(item.pitch)} onChange={(on) => set({ pitch: on || undefined })} />
       {(item.curve || item.speed) && <button type="button" onClick={() => set({ curve: undefined, speed: undefined })} className={`w-full ${SECONDARY}`}>Volver a 1×</button>}
     </div>
   )

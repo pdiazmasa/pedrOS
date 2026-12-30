@@ -21,8 +21,8 @@ export default function Meter({ playing }) {
     return () => cancelAnimationFrame(frame)
   }, [playing])
   return (
-    <div ref={box} role="img" aria-label="Nivel del sonido" title="Nivel del sonido. Si llega al rojo, baja el volumen." className="flex w-5 shrink-0 justify-center gap-0.5 border-l border-border py-1.5 max-lg:hidden">
-      {[0, 1].map((i) => <span key={i} className="relative w-1.5 overflow-hidden rounded-sm bg-foreground/[.08]"><span data-bar className="absolute inset-0" style={{ background: 'linear-gradient(to top, #30d158 0 66%, #ffd60a 78% 88%, #ff453a 95%)', clipPath: 'inset(100% 0 0 0)' }} /><span className="absolute inset-x-0 h-0.5 opacity-0" /></span>)}
+    <div ref={box} role="img" aria-label="Nivel del sonido" title="Nivel del sonido. Si llega al rojo, baja el volumen." className="flex w-5 shrink-0 justify-center gap-0.5 py-2 max-lg:hidden">
+      {[0, 1].map((i) => <span key={i} className="relative w-1 overflow-hidden rounded-full bg-foreground/[.07]"><span data-bar className="absolute inset-0" style={{ background: 'linear-gradient(to top, #30d158 0 66%, #ffd60a 78% 88%, #ff453a 95%)', clipPath: 'inset(100% 0 0 0)' }} /><span className="absolute inset-x-0 h-0.5 opacity-0" /></span>)}
     </div>
   )
 }

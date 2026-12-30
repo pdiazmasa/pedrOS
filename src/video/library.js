@@ -8,7 +8,7 @@
 import { ALL_FORMATS, AudioBufferSink, CanvasSink, EncodedPacketSink, Input, StreamTarget } from 'mediabunny'
 import { pause, quick, steadily } from './background'
 import { disk, DiskFile, sourceOf } from './disk'
-import { convert, openAudio, openVideo, readsFast } from './media'
+import { openImage, convert, openAudio, openVideo, readsFast } from './media'
 import { onView, viewNow } from './view'
 
 /** Desde la versión 5, el programa crea los proxies con su propio motor de vídeo, fuera de la ventana. */
@@ -151,12 +151,12 @@ export async function card({ id, file, kind }) {
       input.dispose()
       value = { duration }
     } else if (kind === 'image') {
-      value = { url: shrink(await bitmap(file)) }
+      value = { url: await shrink(await bitmap(file)) }
     } else {
       const video = await openVideo(file)
       const packet = video.decodable && (await new EncodedPacketSink(video.track).getKeyPacket(Math.min(1, video.duration / 2), { metadataOnly: true }))
       const frame = packet && (await new CanvasSink(video.track, { height: 160 }).getCanvas(packet.timestamp))
-      value = { duration: video.duration, url: frame ? frame.canvas.toDataURL('image/jpeg', 0.7) : null, broken: !video.decodable && !canProxy }
+      value = { duration: video.duration, url: frame ? await urlOf(frame.canvas, 'image/jpeg', 0.7) : null, broken: !video.decodable && !canProxy }
       video.input.dispose()
     }
     await remember(`card:${id}`, value).catch(() => {})
@@ -165,11 +165,18 @@ export async function card({ id, file, kind }) {
 }
 
 const IPHONE = /\.hei[cf]$/i // la ventana no las lee: las convierte el programa
-const bitmap = async (file) => createImageBitmap(file instanceof DiskFile ? new Blob([IPHONE.test(file.name) ? await disk.photo(file.path) : await file.bytes()]) : file)
+const bitmap = async (file) => openImage(file instanceof DiskFile ? new Blob([IPHONE.test(file.name) ? await disk.photo(file.path) : await file.bytes()]) : file, file)
 function shrink(image, height = 160) {
-  const canvas = Object.assign(document.createElement('canvas'), { height, width: Math.max(1, Math.round((height * image.width) / image.height)) })
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round((height * image.width) / image.height)), height)
   canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, height)
-  return canvas.toDataURL('image/png')
+  return urlOf(canvas, 'image/png')
+}
+/** La imagen como dirección. Se comprime fuera del hilo de la ventana, para que la línea de tiempo no dé tirones. */
+async function urlOf(canvas, type, quality) {
+  let own = canvas
+  if (!(canvas instanceof OffscreenCanvas)) { own = new OffscreenCanvas(canvas.width, canvas.height); own.getContext('2d').drawImage(canvas, 0, 0) }
+  const blob = await own.convertToBlob({ type, quality })
+  return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob) })
 }
 const pictures = new Map() // id → promesa con la imagen
 /** Una foto o un logo, abierto. */
@@ -191,27 +198,38 @@ export async function still(id) {
   return shrink(image)
 }
 
-/** Abre archivos nuevos. Devuelve lo que se guarda en el proyecto: [{ id, name, size, kind, duration… }]. */
+/** Abre archivos nuevos. Devuelve lo que se guarda en el proyecto: [{ id, name, size, kind, duration… }], y en `bad`, el aviso si alguno no se ha podido leer. */
 export async function importFiles(picked) {
   const items = []
+  const bad = []
   for (const { file, handle } of picked) {
-    const id = await idOf(file)
-    const base = { id, name: file.name, size: file.size }
-    if (file.type?.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
-      const { duration } = await openAudio(file)
-      items.push({ ...base, kind: 'audio', duration })
-    } else if (/\.(png|jpe?g|webp|hei[cf])$/i.test(file.name)) {
-      const { width, height } = await bitmap(file)
-      items.push({ ...base, kind: 'image', width, height })
-    } else if (/\.cube$/i.test(file.name)) {
-      items.push({ ...base, kind: 'lut' })
-    } else {
-      const video = await openVideo(file)
-      if (!video.decodable && !canProxy) throw new Error(`Este navegador no puede leer ${file.name}.`)
-      items.push({ ...base, kind: 'video', duration: video.duration, width: video.width, height: video.height, fps: video.info.fps, ...((await video.track.canBeTransparent()) && { alpha: true }) })
+    try {
+      const id = await idOf(file)
+      const base = { id, name: file.name, size: file.size }
+      if (file.type?.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(file.name)) {
+        const { duration } = await openAudio(file)
+        if (!(duration > 0.05)) throw new Error(`«${file.name}» está vacío.`)
+        items.push({ ...base, kind: 'audio', duration })
+      } else if (/\.(png|jpe?g|webp|hei[cf])$/i.test(file.name)) {
+        const { width, height } = await bitmap(file)
+        items.push({ ...base, kind: 'image', width, height })
+      } else if (/\.cube$/i.test(file.name)) {
+        items.push({ ...base, kind: 'lut' })
+      } else {
+        const video = await openVideo(file)
+        if (!video.decodable && !canProxy) throw new Error(`Este navegador no puede leer «${file.name}».`)
+        if (!(video.duration > 0)) throw new Error(`«${file.name}» está vacío.`)
+        items.push({ ...base, kind: 'video', duration: video.duration, width: video.width, height: video.height, fps: video.info.fps, ...((await video.track.canBeTransparent()) && { alpha: true }) })
+      }
+      await keep(id, file, handle)
+    } catch (e) {
+      if (picked.length === 1) throw e
+      console.error('Importar:', file.name, e)
+      bad.push(e.message)
     }
-    await keep(id, file, handle)
   }
+  if (bad.length && !items.length) throw new Error(bad[0])
+  if (bad.length) items.bad = bad.length === 1 ? bad[0] : `${bad.length} archivos no se han podido leer. ${bad[0]}`
   return items
 }
 
@@ -239,6 +257,20 @@ export async function original(id, kind, ask = false) {
     console.warn('Original no disponible:', e) // movido o borrado
     return null
   }
+}
+
+/** Mira si los originales siguen en su sitio: se puede haber movido la carpeta o quitado el disco con el programa abierto. */
+export async function lookAgain(media) {
+  if (!disk) return
+  let back = false
+  await Promise.all(Object.keys(media).map(async (id) => {
+    const at = originals.get(id) ?? (await recall(`path:${id}`))
+    if (!at?.path) return
+    const there = (await disk.stat(at.path).catch(() => null))?.size === at.size
+    if (!there && originals.has(id)) { originals.delete(id); sources.delete(id); pictures.delete(id); if (!(await readCopy(id))) setStatus(id, { missing: true }) }
+    if (there && status.get(id)?.missing) { status.delete(id); back = true }
+  }))
+  if (back) await prepare(media)
 }
 
 /** Pide permiso para volver a leer los archivos de un proyecto (hace falta un toque del usuario). */
@@ -430,7 +462,7 @@ export async function full(id, kind) {
   let master = await recall(`completo:${id}`)
   if (!master || (await disk.stat(master.path).catch(() => null))?.size !== master.size) {
     await proxyReady(id)
-    master = await disk.makeProxy(id, file.path, { master: true })
+    master = await disk.makeProxy(id, file.path, { master: true }).catch((e) => { console.error('Copia completa:', e); throw new Error(`No se puede leer «${file.name}».`, { cause: e }) })
     await remember(`completo:${id}`, master)
   }
   return tracks(new DiskFile({ ...master, name: file.name, kind: 'video' }))
@@ -451,13 +483,14 @@ export function thumbnail(id, time) {
         const source = await preview(id, 'video')
         const packet = await new EncodedPacketSink(source.video).getKeyPacket(time, { metadataOnly: true })
         const frame = await new CanvasSink(source.video, { height: 96 }).getCanvas(packet?.timestamp ?? time)
-        const url = frame?.canvas.toDataURL('image/jpeg', 0.6) ?? null
+        const url = frame ? await urlOf(frame.canvas, 'image/jpeg', 0.6) : null
         if (url) remember(`thumb:${key}`, url).catch(() => {})
         return url
       })
     })()
     thumbs.set(key, promise)
-    promise.catch(() => thumbs.delete(key))
+    // Si no se puede leer, no se insiste en cada movimiento.
+    promise.catch(() => setTimeout(() => thumbs.delete(key), 5000))
   }
   return thumbs.get(key)
 }

@@ -815,7 +815,7 @@ export async function operate(project, operations, files, say = () => {}) {
       if (!Object.hasOwn(OPS, operation?.op)) throw new Error(`no existe; valen: ${Object.keys(OPS).join(', ')}`)
       next = settle(await OPS[operation.op](next, operation, files, say), next)
     } catch (e) {
-      throw new Error(`Operación ${i + 1} (${operation?.op}): ${e.message}. No se ha cambiado nada.`)
+      throw new Error(`Operación ${i + 1} (${operation?.op}): ${e.message.replace(/\.$/, '')}. No se ha cambiado nada.`)
     }
   }
   return tidy(next)

@@ -82,7 +82,7 @@ export function Fold({ title, detail, children }) {
 }
 
 /** Ventana: sube desde abajo en el móvil y sale centrada en el ordenador. */
-export function Sheet({ title, onClose, children }) {
+export function Sheet({ title, wide = false, onClose, children }) {
   const ref = useRef(null)
   useEffect(() => {
     const dialog = ref.current
@@ -96,7 +96,7 @@ export function Sheet({ title, onClose, children }) {
       aria-label={title}
       onCancel={(e) => { e.preventDefault(); onClose() }}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      className="m-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-lg bg-background font-sans text-foreground backdrop:bg-black/40 sm:m-auto sm:max-w-lg sm:rounded-lg"
+      className={`m-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-lg bg-background font-sans text-foreground backdrop:bg-black/40 sm:m-auto sm:rounded-lg ${wide ? 'sm:max-w-5xl' : 'sm:max-w-lg'}`}
     >
       <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
         <header className="mb-4 flex items-start justify-between gap-4">

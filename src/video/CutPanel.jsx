@@ -12,13 +12,13 @@ export default function CutPanel({ id, item, set, edit, picking, onColor }) {
   const state = useSyncExternalStore(onMattes, () => matteState(item))
   const working = useJobs(id).some((j) => j.op === 'recortar' && !j.done)
   const run = async (work) => { setSaid(''); setSaid(await work()) }
-  if (!canCut) return <Group title="Recorte de precisión"><p className="text-xs text-muted-foreground">Necesita la versión nueva del programa. Cierra Editeitor y vuelve a abrirlo para que se actualice.</p></Group>
+  if (!canCut) return <Group title="Recorte de precisión"><p className="text-xs text-muted-foreground">Reinicia Editeitor para actualizarlo.</p></Group>
 
   if (pick) {
     const marked = pick.points.length > 0 || pick.box
     return (
       <Group title={item.matte ? 'Corregir el recorte' : 'Elegir qué se recorta'}>
-        <p className="text-xs leading-relaxed text-foreground-secondary">Clic en la persona o el objeto. <b>Alt + clic</b> en lo que sobre. También puedes arrastrar un recuadro alrededor.{!marked && !item.matte && ' Sin marcar nada, se recorta a todas las personas.'}</p>
+        <p className="text-xs leading-relaxed text-foreground-secondary">Clic en lo que se queda, <b>Alt + clic</b> en lo que sobra.</p>
         {pick.points.length === 1 && !pick.box && !pick.prior && <div className="mt-2"><Segmented label="Cuánto" options={[{ id: 'whole', label: 'Todo entero' }, { id: 'part', label: 'Solo esa parte' }]} value={pick.whole ? 'whole' : 'part'} onChange={(v) => setWhole(v === 'whole')} /></div>}
         {pick.error && <p role="alert" className="mt-2 text-xs text-destructive">{pick.error}</p>}
         <button type="button" disabled={pick.busy || !pick.shade} onClick={() => run(finish)} className={`mt-2 w-full ${PRIMARY}`}>{item.in === undefined || item.matte?.photo ? 'Recortar' : 'Recortar todo el clip'}</button>
@@ -37,7 +37,7 @@ export default function CutPanel({ id, item, set, edit, picking, onColor }) {
       {!item.matte && <button type="button" disabled={working} onClick={() => { setSaid(''); start(item.id) }} className={`w-full ${PRIMARY}`}>{working ? 'Recortando otro clip…' : 'Elegir a quién recortar'}</button>}
       {item.matte && (missing || short) && (
         <>
-          <p className="text-xs text-foreground-secondary">{short ? 'Has alargado el clip y el recorte no llega.' : 'Este recorte se hizo en otro ordenador o no llegó a terminar.'}</p>
+          <p className="text-xs text-foreground-secondary">{short ? 'El recorte no cubre todo el clip.' : 'Falta el recorte en este ordenador.'}</p>
           <button type="button" disabled={working} onClick={() => run(() => cut(item.id, item.matte.marks ?? []))} className={`mt-2 w-full ${PRIMARY}`}>Repetir el recorte</button>
         </>
       )}

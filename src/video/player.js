@@ -84,6 +84,7 @@ export async function framesAt(project, layers, time, rough = false, cache = new
       frames.set(place.clip.id, withMatte(drawable(frame.canvas, frame.at, frame.next, place.clip.media, project.media[place.clip.media].alpha), place.clip.matte && frame.matte))
     } catch (e) {
       console.error('Fotograma:', e)
+      window.dispatchEvent(new Event('archivo-ilegible'))
     }
   }
   return frames
@@ -99,7 +100,7 @@ class Reader {
     this.current = null
     this.closed = false
     this.wake = null
-    this.fill(clip, from).catch((e) => { if (!this.closed) console.error('Lectura:', e) })
+    this.fill(clip, from).catch((e) => { if (!this.closed) { console.error('Lectura:', e); window.dispatchEvent(new Event('archivo-ilegible')) } })
   }
 
   async fill(clip, from) {

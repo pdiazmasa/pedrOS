@@ -45,9 +45,9 @@ export function FolderCard({ folder, naming, onNaming, onOpen, change }) {
   const save = (text) => { onNaming(null); if (text.trim() && text.trim() !== name) change((p) => renameFolder(p, id, text)) }
   return (
     <li {...drop} draggable={!disk && !naming} onDragStart={(e) => { e.dataTransfer.setData(FOLDER, id); e.dataTransfer.effectAllowed = 'copyMove' }} className="group relative">
-      <button type="button" aria-label={`Abrir la carpeta ${name}`} title={disk ? `${name} (carpeta del ordenador)` : name} onClick={() => onOpen(id)} className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded bg-surface-elevated ring-link hover:ring-1 ${over ? 'bg-link/25 ring-2' : ''}`}>
+      <button type="button" aria-label={`Abrir la carpeta ${name}`} title={disk ? `${name} (carpeta del ordenador)` : name} onClick={() => onOpen(id)} className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-md bg-foreground/[.06] ring-link hover:ring-1 ${over ? 'bg-link/25 ring-2' : ''}`}>
         <Shape className={`h-8 w-8 ${disk ? 'text-muted-foreground' : 'fill-current text-link'}`} strokeWidth={1.3} />
-        <span className="text-[10px] tabular-nums text-muted-foreground">{count === 1 ? '1 archivo' : `${count} archivos`}</span>
+        <span className="text-[10px] tabular-nums text-muted-foreground">{count}</span>
       </button>
       {!disk && !naming && (
         <span className="absolute right-1 top-1 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">

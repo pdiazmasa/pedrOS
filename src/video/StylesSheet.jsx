@@ -30,7 +30,7 @@ export default function StylesSheet({ current, onCurrent, learning, onLearning, 
             <textarea aria-label="Guía" value={style.guide} maxLength={20000} rows={14} onChange={(e) => change({ guide: e.target.value })} placeholder="Escribe aquí cómo te gusta editar este tipo de vídeos." className={`${FIELD} !h-auto resize-y py-2 text-[13px] leading-relaxed`} />
             <section>
               <h3 className="pb-1 font-semibold">Aprendido de tus retoques</h3>
-              {!style.lessons.length && <p className="text-xs text-muted-foreground">Nada todavía. Cuando retoques un montaje de Pedrito y lo exportes, lo apuntará aquí.</p>}
+              {!style.lessons.length && <p className="text-xs text-muted-foreground">Nada todavía</p>}
               <ul>{style.lessons.map((l) => <li key={l.id} className="flex items-center gap-2 border-t border-border/60 py-1.5 text-[13px]"><span className="min-w-0 flex-1">{l.text}</span><span className="shrink-0 text-xs tabular-nums text-muted-foreground">{l.times === 1 ? '1 vez' : `${l.times} veces`}</span><Icon icon={Trash2} label={`Quitar: ${l.text}`} title="Quitar" onClick={() => change({ lessons: style.lessons.filter((x) => x !== l) })} /></li>)}</ul>
             </section>
           </>

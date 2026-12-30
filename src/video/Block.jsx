@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import { Captions, EyeOff, SlidersHorizontal, Shapes, Smile, Sparkles, Type, WandSparkles } from 'lucide-react'
 import { effectLabel } from './effects'
 import { keyTimes } from './keys'
-import { PEAKS, stepFor, still, thumbnail, waveform } from './library'
+import { PEAKS, proxyReady, stepFor, still, thumbnail, waveform } from './library'
 import { doodleOf } from './doodles'
 import { shapeOf } from './shapes'
 import { captionText, clamp, isSticker, lengthOf, markersOf, speedOf, toggleMarker } from './model'
@@ -10,8 +10,8 @@ import { shotAt } from './nest'
 import { offsetOf, sourceFrom } from './speed'
 import { minutes } from './useTime'
 
-const NAME = 15 // tira con el nombre
-const TINT = { captions: 'bg-[#8a5a16]', texts: 'bg-[#8d3f36]', sticker: 'bg-[#9b3566]', adjust: 'bg-[#565b66]', effects: 'bg-[#6a3f8f]', filter: 'bg-[#2f6f63]', overlays: 'bg-[#3a4f86]', image: 'bg-[#94671c]', clips: 'bg-[#1d5a5c]', nest: 'bg-[#5b4bb5]', audio: 'bg-[#1f4470]' }
+const NAME = 15 // tira con el nombre, en lo que no tiene imagen
+const TINT = { captions: 'bg-[#8f6a12]', texts: 'bg-[#6146b5]', sticker: 'bg-[#a83c74]', adjust: 'bg-[#4c4e57]', effects: 'bg-[#8a3f9e]', filter: 'bg-[#23707d]', overlays: 'bg-[#1f4f94]', image: 'bg-[#1f4f94]', clips: 'bg-[#173a6b]', nest: 'bg-[#4845ad]', audio: 'bg-[#1c6b4c]' }
 
 /** Miniaturas del trozo que se ve. */
 const Strip = memo(function Strip({ media, info, from, width, px, speed, height, reverse, seen0, seen1 }) {
@@ -26,12 +26,12 @@ const Strip = memo(function Strip({ media, info, from, width, px, speed, height,
   const wanted = [...new Set(slots)].join()
   useEffect(() => {
     let alive = true
-    if (wanted) for (const slot of wanted.split(',').map(Number)) thumbnail(media, slot).then((url) => alive && url && setImages((now) => (now[slot] ? now : { ...now, [slot]: url }))).catch(() => {})
+    if (wanted) for (const slot of wanted.split(',').map(Number)) thumbnail(media, slot).catch(() => proxyReady(media).then(() => new Promise((r) => setTimeout(r, 5200))).then(() => (alive ? thumbnail(media, slot) : null))).then((url) => alive && url && setImages((now) => (now[slot] ? now : { ...now, [slot]: url }))).catch(() => {})
     return () => { alive = false }
   }, [media, wanted])
   const near = (slot) => images[slot] ?? images[Object.keys(images).reduce((best, key) => (Math.abs(key - slot) < Math.abs(best - slot) ? key : best), Infinity)]
   return (
-    <span className="absolute inset-x-0 flex overflow-hidden" style={{ top: NAME, height, paddingLeft: first * tile }} aria-hidden="true">
+    <span className="absolute inset-x-0 top-0 flex overflow-hidden" style={{ height, paddingLeft: first * tile }} aria-hidden="true">
       {slots.map((slot, i) => { const url = near(slot); return url && <img key={i} src={url} alt="" draggable="false" className="h-full shrink-0 object-cover" style={{ width: tile }} /> })}
     </span>
   )
@@ -74,7 +74,7 @@ const Still = memo(function Still({ media, height }) {
     still(media).then((image) => alive && setUrl(image)).catch(() => {})
     return () => { alive = false }
   }, [media])
-  return url && <span aria-hidden="true" className="absolute inset-x-0 bg-contain bg-repeat-x" style={{ top: NAME, height, backgroundImage: `url(${url})` }} />
+  return url && <span aria-hidden="true" className="absolute inset-x-0 top-0 bg-contain bg-repeat-x" style={{ height, backgroundImage: `url(${url})` }} />
 })
 
 const Wave = memo(function Wave({ media, kind, from, to, volume = 1, top: y, height, reverse }) {
@@ -130,7 +130,7 @@ function describe(item, list, info) {
 
 function Film({ item, list, info, all, lost, length, height, px, overlap, seen0, seen1 }) {
   const wave = list === 'clips' && !item.hold ? 16 : 0
-  const film = height - NAME - wave
+  const film = height - wave
   const sound = { media: item.media, kind: info.kind, from: item.in, to: item.out, reverse: item.reverse, volume: item.volume * (item.gain ?? 1) }
   const extra = info.kind === 'image' ? list === 'clips' && 'Foto' : item.hold ? 'Congelado' : speedLabel(item)
   if (info.kind === 'nest') {
@@ -139,13 +139,13 @@ function Film({ item, list, info, all, lost, length, height, px, overlap, seen0,
     const bars = seen ? Math.round(height * 0.2) : height - NAME
     return <>{seen && <NestStrip info={info} all={all} item={item} length={length} px={px} height={height - NAME - bars} seen0={seen0} seen1={seen1} />}<Inside project={info.project} item={item} px={(length * px) / Math.max(0.01, item.out - item.in)} top={height - bars} height={bars} /><Name text={info.name} extra={speedLabel(item)} />{overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}</>
   }
-  if (list === 'audio') return <><Wave key={`Wave-${lost}`} {...sound} top={NAME} height={film} /><Name text={info.name} extra={extra} /></>
+  if (list === 'audio') return <><Wave key={`Wave-${lost}`} {...sound} top={NAME} height={height - NAME} /><Name text={info.name} extra={extra} /></>
   return (
     <>
       {info.kind === 'image' ? <Still key={`Still-${lost}`} media={item.media} height={film} /> : <Strip key={`Strip-${lost}`} reverse={item.reverse} media={item.media} info={info} height={film} from={item.in} width={length * px} px={px} speed={item.hold ? 0 : (item.out - item.in) / lengthOf(item)} seen0={seen0} seen1={seen1} />}
-      {wave > 0 && <Wave key={`Wave-${lost}`} {...sound} top={NAME + film} height={wave} />}
+      {wave > 0 && <Wave key={`Wave-${lost}`} {...sound} top={film} height={wave} />}
       {lost && <span className="absolute inset-0 bg-red-500/50" />}
-      <Name text={lost ? `Falta ${info.name}` : info.name} extra={extra} />
+      {(lost || extra) && length * px > 30 && <span className="absolute left-1 top-1 max-w-[calc(100%-8px)] truncate rounded bg-black/65 px-1.5 text-[10px] leading-4">{lost ? 'Falta' : extra}</span>}
       {overlap > 0 && <span className="absolute inset-y-0 left-0 bg-[#fff]/25" style={{ width: overlap * px }} />}
     </>
   )
@@ -177,22 +177,23 @@ export default memo(function Block({ on, item, list, info, start, length, left, 
         onContextMenu={(e) => on.ask(e, item.id)}
         onDoubleClick={() => { if (info?.kind === 'nest') on.open(item.id) }}
         onKeyDown={(e) => { if (e.key === 'Enter') { if (chosen && info?.kind === 'nest') on.open(item.id); else on.select([item.id]) } }}
-        className={`relative block h-full w-full overflow-hidden rounded text-left text-[11px] text-[#fff] ${tint} ${chosen ? 'touch-none' : 'touch-manipulation'} ${cutting ? 'cursor-crosshair' : ''}`}
+        title={label}
+        className={`relative block h-full w-full overflow-hidden rounded-md text-left text-[11px] text-[#fff] ${tint} ${chosen ? 'touch-none' : 'touch-manipulation'} ${cutting ? 'cursor-crosshair' : ''}`}
       >
         {words !== undefined ? <Words icon={icon}>{words}</Words> : <Film item={item} list={list} info={info} length={length} height={height} px={px} {...film} />}
       </button>
       {chosen && (
         <>
-          <span className="pointer-events-none absolute inset-0 rounded ring-2 ring-inset ring-[#fff]" />
+          <span className="pointer-events-none absolute inset-0 rounded-md ring-2 ring-inset ring-[#ffd60a]" />
           {!cutting && alone && ['in', 'out'].map((edge) => (
-            <span key={edge} {...handlers(edge)} className={`absolute inset-y-0 flex w-3 cursor-ew-resize touch-none items-center justify-center max-lg:w-6 ${edge === 'in' ? 'left-0 rounded-l' : 'right-0 rounded-r'} bg-[#fff]`}>
-              <span className="h-3 w-0.5 bg-black/50" />
+            <span key={edge} {...handlers(edge)} className={`absolute inset-y-0 flex w-2.5 cursor-ew-resize touch-none items-center justify-center max-lg:w-6 ${edge === 'in' ? 'left-0 rounded-l-md' : 'right-0 rounded-r-md'} bg-[#ffd60a]`}>
+              <span className="h-3 w-0.5 bg-black/60" />
             </span>
           ))}
         </>
       )}
       {chosen && item.keys && keyTimes(item).map((t) => { const at = item.in !== undefined && !item.hold ? offsetOf(item, t) : t; return at >= -0.001 && at <= length + 0.001 && <span key={t} aria-hidden="true" className="pointer-events-none absolute bottom-1 z-10 h-2 w-2 -translate-x-1/2 rotate-45 border border-black/50 bg-[#fff]" style={{ left: at * px }} /> })}
-      {markersOf({ clip: item, start, end: start + length }).map((t) => <Marker key={t} x={(t - start) * px} top={NAME - 2} label={`Marcador del clip en ${minutes(t)}`} onSeek={() => on.seek(t)} onRemove={() => on.edit((p) => toggleMarker(p, t, item.id))} />)}
+      {markersOf({ clip: item, start, end: start + length }).map((t) => <Marker key={t} x={(t - start) * px} top={2} label={`Marcador del clip en ${minutes(t)}`} onSeek={() => on.seek(t)} onRemove={() => on.edit((p) => toggleMarker(p, t, item.id))} />)}
     </div>
   )
 })

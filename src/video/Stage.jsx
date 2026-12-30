@@ -60,7 +60,7 @@ export default function Stage({ ratio, children }) {
   }
   const up = () => { drag.current = null }
   return (
-    <div className="h-[42vh] overflow-hidden p-2 lg:h-auto lg:min-h-0 lg:flex-1">
+    <div className="h-[42vh] overflow-hidden p-2.5 lg:h-auto lg:min-h-0 lg:flex-1">
       <div ref={box} data-stage onPointerDownCapture={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className={`flex h-full w-full items-center justify-center [container-type:size] ${hand ? 'cursor-grab active:cursor-grabbing [&_*]:!cursor-[inherit]' : ''}`}>
         <div className="relative shrink-0" style={{ aspectRatio: ratio, width: `calc(min(100cqw, 100cqh * ${ratio}) * ${zoom})`, translate: `${x}px ${y}px` }}>{children}</div>
       </div>
@@ -72,7 +72,7 @@ export default function Stage({ ratio, children }) {
 export function ZoomBar() {
   const { zoom, hand } = useZoom()
   return (
-    <span className="ml-auto flex items-center">
+    <span className="flex items-center @max-[34rem]:hidden">
       {(zoom !== 1 || hand) && <Icon icon={Hand} label="Mover la imagen" title="Mover la imagen (también con la rueda o su botón)" active={hand} onClick={() => grabbing(!hand)} />}
       <Icon icon={ZoomOut} label="Alejar la imagen" title="Alejar (Ctrl + −)" onClick={() => zoomBy(1 / STEP)} />
       <button type="button" aria-label="Ajustar al visor" title="Ajustar al visor (Ctrl + 0)" onClick={fit} className={`h-6 min-w-12 rounded-full px-1.5 text-[11px] tabular-nums hover:bg-surface-elevated ${zoom === 1 ? 'text-muted-foreground' : 'text-link'}`}>{Math.round(zoom * 100)} %</button>

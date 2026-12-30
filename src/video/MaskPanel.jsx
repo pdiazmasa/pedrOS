@@ -48,7 +48,7 @@ export default function MaskPanel({ item, context, set, endGroup, brush, onBrush
       const [next, lost] = await followMask(project, item.id, clock.get(), (p) => setSaid(`Siguiendo… ${Math.round(p * 100)} %`))
       const { keys } = placeOf(next, item.id).clip
       edit((p) => update(p, item.id, { keys }))
-      setSaid(lost === null ? 'Listo. Repásalo.' : `Se pierde en ${lost.toFixed(1).replace('.', ',')} s. Desde ahí, muévela tú con fotogramas clave.`)
+      setSaid(lost === null ? 'Listo. Repásalo.' : `Se pierde en ${lost.toFixed(1).replace('.', ',')} s.`)
     } catch (e) {
       console.error('Máscara:', e)
       setSaid(e.message || 'No se ha podido seguir.')
@@ -74,7 +74,6 @@ export default function MaskPanel({ item, context, set, endGroup, brush, onBrush
             <>
               <Segmented label="Pincel" options={[{ id: 'paint', label: 'Pintar' }, { id: 'fill', label: 'Contorno' }, { id: 'erase', label: 'Borrar' }]} value={brush.erase ? 'erase' : brush.fill ? 'fill' : 'paint'} onChange={(v) => onBrush({ ...brush, erase: v === 'erase' || undefined, fill: v === 'fill' || undefined })} />
               {!brush.fill && <Slider label="Grosor" value={brush.size} min={0.01} max={0.5} onChange={(size) => onBrush({ ...brush, size })} />}
-              <p className="text-[11px] text-muted-foreground">{brush.fill ? 'Rodea lo que quieres dejar: al soltar se rellena.' : 'Pinta sobre el vídeo lo que quieres dejar. En azul, lo que se queda.'}</p>
               <button type="button" onClick={() => onBrush(null)} className={`mt-1 w-full ${PRIMARY}`}>Listo</button>
             </>
           ) : <button type="button" onClick={() => onBrush(PAINT)} className={`w-full ${SECONDARY}`}>{item.maskStrokes?.length ? 'Seguir pintando' : 'Pintar'}</button>}
@@ -91,7 +90,7 @@ export default function MaskPanel({ item, context, set, endGroup, brush, onBrush
           <Prop context={context} prop="maskSoft" label="Difuminar" rest={0} />
           {item.mask === 'rect' && <Slider label="Esquinas" rest={0} value={item.maskRound ?? 0} max={0.5} onChange={(v) => set({ maskRound: v || undefined }, 'maskRound')} onEnd={endGroup} />}
           <Toggle label="Al revés" checked={Boolean(item.maskInvert)} onChange={(on) => set({ maskInvert: on || undefined })} />
-          {!endless && !item.hold && <button type="button" disabled={working} title="Ponla sobre lo que tenga que seguir, en un momento en que se vea bien" onClick={follow} className={`mt-1 w-full ${SECONDARY}`}>Que siga lo que hay dentro</button>}
+          {!endless && !item.hold && <button type="button" disabled={working} title="Ponla sobre lo que tenga que seguir, en un momento en que se vea bien" onClick={follow} className={`mt-1 w-full ${SECONDARY}`}>Seguir lo que hay dentro</button>}
           {said && <p role="status" className="pt-1 text-xs text-muted-foreground">{said}</p>}
         </Group>
       )}

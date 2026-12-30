@@ -85,8 +85,8 @@ export function Slider({ label, value, min = 0, max = 1, step = 0.01, scale = 10
     <div className="group/slider flex items-center gap-1 py-[3px]">
       <div ref={bar} className="relative h-8 min-w-0 flex-1 overflow-hidden rounded-lg bg-foreground/[.07] transition-colors hover:bg-foreground/[.1] has-[.level:focus-visible]:ring-2 has-[.level:focus-visible]:ring-link">
         <span aria-hidden="true" className={`absolute inset-y-0 ${changed ? 'bg-link/35' : 'bg-foreground/[.1]'}`} style={{ left: `${Math.min(at, zero) * 100}%`, width: `${Math.abs(at - zero) * 100}%` }} />
-        {zero > 0.01 && zero < 0.99 && <span aria-hidden="true" className="absolute bottom-0 h-1.5 w-px bg-foreground/40" style={{ left: `${zero * 100}%` }} />}
-        <span aria-hidden="true" className={`absolute top-1/2 h-4 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-[height,background-color] group-hover/slider:h-5 ${changed ? 'bg-link' : 'bg-foreground/35 group-hover/slider:bg-foreground/70'}`} style={{ left: `clamp(4px, ${at * 100}%, 100% - 4px)` }} />
+        {zero > 0.01 && zero < 0.99 && <span aria-hidden="true" className="absolute bottom-0 h-1.5 w-px bg-foreground/40 opacity-0 transition-opacity group-hover/slider:opacity-100" style={{ left: `${zero * 100}%` }} />}
+        <span aria-hidden="true" className={`absolute top-1/2 h-4 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0 transition-opacity group-hover/slider:opacity-100 ${changed ? 'bg-link' : 'bg-foreground/70'}`} style={{ left: `clamp(4px, ${at * 100}%, 100% - 4px)` }} />
         <input
           type="range" aria-label={label} min="0" max="1" step="0.001" value={at} aria-valuetext={`${text(value * scale, digits)}${suffix}`}
           onChange={(e) => slide(Number(e.target.value))} onPointerUp={onEnd} onDoubleClick={reset}
@@ -109,7 +109,7 @@ export function Toggle({ label, checked, disabled, onChange, children }) {
   return (
     <label className={`flex min-h-9 items-center justify-between gap-3 text-[13px] text-foreground-secondary ${disabled ? 'opacity-50' : ''}`}>
       <span>{label}{children}</span>
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="relative h-4 w-7 shrink-0 cursor-pointer appearance-none rounded-full bg-border transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-3 before:w-3 before:rounded-full before:bg-[#fff] before:transition-transform checked:bg-primary checked:before:translate-x-3" />
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="relative h-[18px] w-8 shrink-0 cursor-pointer appearance-none rounded-full bg-border transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-3.5 before:w-3.5 before:rounded-full before:bg-[#fff] before:transition-transform checked:bg-primary checked:before:translate-x-[14px]" />
     </label>
   )
 }

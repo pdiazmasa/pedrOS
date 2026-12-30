@@ -14,14 +14,14 @@ const SNAP = 12 // px a los que se nota el imán
 const RULER = 28
 const FREE = 22 // hueco arriba, para soltar en una pista nueva
 const GAP = 3
-const HEIGHT = { captions: 24, texts: 28, effects: 26, overlays: 46, clips: 70, audio: 44 }
-const EMPTY = 22 // pista libre
+const HEIGHT = { captions: 26, texts: 26, effects: 26, overlays: 48, clips: 76, audio: 46 }
+const EMPTY = 20 // pista libre
 const ICONS = { captions: Captions, texts: Type, effects: Sparkles, overlays: Layers, clips: Film, audio: AudioLines }
 const LABELS = { captions: 'Subtítulos', texts: 'Texto y pegatinas', effects: 'Ajustes y efectos', overlays: 'Vídeo', clips: 'Vídeo base', audio: 'Audio' }
 
 function Playhead({ clock, px }) {
   const time = useTime(clock)
-  return <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 top-0 z-30 w-px bg-[#fff]" style={{ transform: `translateX(${PAD + time * px}px)` }}><span className="sticky top-1 -ml-[5px] block h-3.5 w-[11px] rounded-b-md rounded-t-sm border-2 border-[#fff] bg-background" /></div>
+  return <div aria-hidden="true" className="pointer-events-none absolute bottom-0 left-0 top-0 z-30 w-px bg-[#fff]" style={{ transform: `translateX(${PAD + time * px}px)` }}><span className="sticky top-1 -ml-[5px] block h-3.5 w-[11px] rounded-b-md rounded-t-[3px] bg-[#fff]" /></div>
 }
 
 function Ruler({ clock, ...props }) {
@@ -49,17 +49,17 @@ function TrackHead({ row, state, onChange }) {
   const name = `${LABELS[row.list]}${row.track !== undefined && row.list !== 'clips' ? ` ${row.track + 1}` : ''}`
   const toggle = (key, On, Off, on, off) => {
     const Icon = state[key] ? On : Off
-    return <button type="button" aria-label={`${state[key] ? on : off} ${name}`} title={state[key] ? on : off} aria-pressed={Boolean(state[key])} onClick={() => onChange({ [key]: state[key] ? undefined : true })} className={`rounded p-1 hover:bg-surface-elevated ${state[key] ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}><Icon className="h-3.5 w-3.5" strokeWidth={1.75} /></button>
+    return <button type="button" aria-label={`${state[key] ? on : off} ${name}`} title={state[key] ? on : off} aria-pressed={Boolean(state[key])} onClick={() => onChange({ [key]: state[key] ? undefined : true })} className={`rounded p-1 transition-opacity hover:bg-surface-elevated ${state[key] ? 'text-link' : 'text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/track:opacity-100'}`}><Icon className="h-3.5 w-3.5" strokeWidth={1.75} /></button>
   }
   const heard = ['clips', 'overlays', 'audio'].includes(row.list) && row.height > EMPTY
   const volume = state.volume ?? 1
   return (
-    <div className={`absolute inset-x-0 flex items-center border-b border-border/60 pl-2 ${heard ? 'pb-3' : ''}`} style={{ top: row.top, height: row.height }}>
-      <Shape className="mr-auto h-3.5 w-3.5 text-muted-foreground" strokeWidth={1.75} aria-label={name} />
+    <div className={`group/track absolute inset-x-0 flex items-center pl-3 pr-1 ${heard ? 'pb-2' : ''}`} style={{ top: row.top, height: row.height }}>
+      <Shape className="mr-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/80" strokeWidth={1.75} aria-label={name} />
       {toggle('locked', Lock, LockOpen, 'Desbloquear', 'Bloquear')}
       {row.list !== 'audio' && toggle('hidden', EyeOff, Eye, 'Mostrar', 'Ocultar')}
       {['clips', 'overlays', 'audio'].includes(row.list) && toggle('muted', VolumeX, Volume2, 'Activar sonido', 'Silenciar')}
-      {heard && <input type="range" aria-label={`Volumen de ${name}`} title={`Volumen de la pista: ${Math.round(volume * 100)} %. Doble clic: 100 %.`} min="0" max="2" step="0.05" value={volume} onChange={(e) => onChange({ volume: Math.abs(e.target.value - 1) < 0.04 ? undefined : Number(e.target.value) }, 'volumen')} onDoubleClick={() => onChange({ volume: undefined })} className={`absolute bottom-1.5 left-2 right-1.5 h-1 cursor-pointer ${volume === 1 ? 'opacity-40 hover:opacity-100' : ''} accent-[#0a84ff]`} />}
+      {heard && <input type="range" aria-label={`Volumen de ${name}`} title={`Volumen de la pista: ${Math.round(volume * 100)} %. Doble clic: 100 %.`} min="0" max="2" step="0.05" value={volume} onChange={(e) => onChange({ volume: Math.abs(e.target.value - 1) < 0.04 ? undefined : Number(e.target.value) }, 'volumen')} onDoubleClick={() => onChange({ volume: undefined })} className={`absolute bottom-1.5 left-3 right-2 h-1 cursor-pointer transition-opacity ${volume === 1 ? 'opacity-0 focus-visible:opacity-100 group-hover/track:opacity-100' : ''} accent-[#0a84ff]`} />}
     </div>
   )
 }
@@ -361,7 +361,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
 
   return (
     <div className="flex min-h-0 lg:flex-1">
-      <div className="relative w-24 shrink-0 overflow-hidden border-r border-border max-lg:hidden">
+      <div className="relative w-[92px] shrink-0 overflow-hidden border-r border-border max-lg:hidden">
         <div ref={heads} className="absolute inset-x-0 top-0">
           {rows.map((row) => <TrackHead key={`${row.list}-${row.track}`} row={row} state={stateOf(row)} onChange={(values, key) => edit((p) => setTrack(p, row.list, row.track, values), key && `${key}-${row.list}-${row.track}`)} />)}
         </div>
@@ -384,28 +384,29 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
             aria-label="Posición"
             aria-valuemin={0}
             aria-valuemax={Math.round(duration)}
-            className="sticky top-0 z-20 cursor-pointer touch-none outline-none border-b border-border bg-surface text-[11px] tabular-nums text-muted-foreground"
+            className="sticky top-0 z-20 cursor-pointer touch-none outline-none bg-surface text-[10px] tabular-nums text-muted-foreground"
             style={{ height: RULER }}
             onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }}
             onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e) }}
             onLostPointerCapture={() => setCaught(null)}
           >
-            {Array.from({ length: Math.floor((total + 240 / px) / step) + 1 }, (_, i) => (PAD + i * step * px < sight[0] - 80 || i * step * px > sight[1] ? null : <span key={i} className="pointer-events-none absolute bottom-0 h-3.5 border-l border-muted-foreground/40 pl-1 leading-none" style={{ left: PAD + i * step * px }}>{step < 1 ? `${minutes(i * step)},${Math.round((i * step * 10) % 10)}` : minutes(i * step)}</span>))}
+            {Array.from({ length: Math.floor((total + 240 / px) / step) + 1 }, (_, i) => (PAD + i * step * px < sight[0] - 80 || i * step * px > sight[1] ? null : <span key={i} className="pointer-events-none absolute bottom-1.5 h-2.5 border-l border-foreground/15 pl-1.5 leading-none" style={{ left: PAD + i * step * px }}>{step < 1 ? `${minutes(i * step)},${Math.round((i * step * 10) % 10)}` : minutes(i * step)}</span>))}
             {(project.markers ?? []).map((t) => <Marker key={t} x={PAD + t * px} label={`Marcador en ${minutes(t)}`} onSeek={() => onSeek(t)} onRemove={() => edit((p) => toggleMarker(p, t))} />)}
           </Ruler>
-          {rows.map((row) => <span key={`${row.list}-${row.track}`} aria-hidden="true" className={`pointer-events-none absolute inset-x-0 ${row.list === 'clips' ? 'bg-foreground/[.06]' : 'bg-foreground/[.025]'}`} style={{ top: row.top, height: row.height }} />)}
+          {rows.map((row) => <span key={`${row.list}-${row.track}`} aria-hidden="true" className={`pointer-events-none absolute inset-x-0 ${row.list === 'clips' ? 'bg-foreground/[.045]' : 'bg-foreground/[.02]'}`} style={{ top: row.top, height: row.height }} />)}
 
           {rows.map((row) => row.list !== 'clips' && project[row.list].filter((i) => (i.track ?? 0) === row.track).map((item) => draw(item, row.list, item.at, lengthOf(item), row)))}
           {places.map(({ clip, start, end, overlap }) => draw(clip, 'clips', start, end - start, clipsRow, overlap))}
           {!moving && joints.map(({ id, time, on }) => {
             if (PAD + time * px < sight[0] || PAD + time * px > sight[1]) return null
             const bringing = carried?.kind === 'transition'
+            if (!on && !bringing && lengthOf(find(project, id).item) * px < 34) return null
             const hit = bringing && target?.joint === id
             return (
               <span key={id} data-block className="absolute z-20 -translate-x-1/2" style={{ left: PAD + time * px, top: clipsRow.top, height: clipsRow.height }}>
                 {!on && <span className="pointer-events-none absolute left-1/2 w-0.5 -translate-x-1/2 bg-surface" style={{ height: clipsRow.height }} />}
                 {bringing && <span className={`pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-md border-2 transition-all ${hit ? 'w-10 border-[#ffd60a] bg-[#ffd60a]/50' : 'w-6 border-dashed border-[#ffd60a] bg-[#ffd60a]/20'}`} style={{ height: clipsRow.height }} />}
-                <button type="button" aria-label={on ? 'Transición entre clips' : 'Poner una transición aquí'} title={on ? 'Cambiar la transición' : 'Poner una transición aquí'} onClick={() => (on ? onTransition(id) : onJoint(id))} className={`absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded transition-all ${on ? 'h-6 w-6 bg-[#fff] text-black' : 'h-4 w-4 bg-[#fff]/80 text-black hover:h-6 hover:w-6 hover:bg-[#fff]'} ${bringing ? 'pointer-events-none' : ''}`}>{on ? <Blend className="h-3.5 w-3.5" /> : <Plus className="h-3 w-3" strokeWidth={2.5} />}</button>
+                <button type="button" aria-label={on ? 'Transición entre clips' : 'Poner una transición aquí'} title={on ? 'Cambiar la transición' : 'Poner una transición aquí'} onClick={() => (on ? onTransition(id) : onJoint(id))} className={`absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-all ${on ? 'h-6 w-6 rounded-md bg-[#fff] text-black' : 'group/joint h-2 w-2 rounded-full bg-[#fff] text-black before:absolute before:-inset-1.5 hover:h-6 hover:w-6'} ${bringing ? 'pointer-events-none' : ''}`}>{on ? <Blend className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5 opacity-0 group-hover/joint:opacity-100" strokeWidth={2.5} />}</button>
               </span>
             )
           })}

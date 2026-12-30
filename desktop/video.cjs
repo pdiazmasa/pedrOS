@@ -76,7 +76,7 @@ module.exports = ({ binary, folder, tell }) => {
           if (progress - shown >= 0.005) { shown = progress; tell({ id, progress }) }
         }
         const size = Math.max(240, Math.min(1080, Math.round(short)))
-        const filter = master ? 'format=yuv420p' : `scale='if(gt(iw,ih),-2,${size})':'if(gt(iw,ih),${size},-2)':flags=bilinear,format=yuv420p`
+        const filter = master ? "scale='trunc(iw/2)*2':'trunc(ih/2)*2',format=yuv420p" : `scale='if(gt(iw,ih),-2,${size})':'if(gt(iw,ih),${size},-2)':flags=bilinear,format=yuv420p`
         const rate = master ? ['-b:v', '90M', '-maxrate', '130M', '-bufsize', '180M', '-g', '25'] : ['-b:v', `${Math.round(6 * (size / 720) ** 2)}M`, '-g', '12', '-bf', '0']
         const convert = (decoder, scaling = filter) => run(['-y', ...decoder, '-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-vf', scaling, '-fps_mode', 'passthrough', '-c:v', ...option, ...rate, '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-ar', '48000', '-video_track_timescale', '90000', '-movflags', '+faststart', '-progress', 'pipe:1', temporary], { onLine, keep: job })
         // De lo más rápido a lo más compatible. Si la gráfica no sabe leer un vídeo, falla al empezar y se pasa a lo siguiente.

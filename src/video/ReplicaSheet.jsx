@@ -21,8 +21,8 @@ export default function ReplicaSheet({ videos, onPick, onRun, onFinish, canFinis
   if (done) {
     return (
       <Sheet title="Replicar un vídeo" onClose={onClose}>
-        <p className="mb-4 text-sm">Listo: {done.planos === 1 ? '1 plano' : `${done.planos} planos`} con los mismos cortes, sacados de {done.tomas === 1 ? 'una toma tuya' : `${done.tomas} tomas tuyas`}.</p>
-        {canFinish && <button type="button" onClick={onFinish} className={`mb-2 w-full ${PRIMARY}`}>Que Pedrito copie también los textos y efectos</button>}
+        <p className="mb-4 text-sm">{done.planos === 1 ? '1 plano' : `${done.planos} planos`} de {done.tomas === 1 ? '1 toma' : `${done.tomas} tomas`}.</p>
+        {canFinish && <button type="button" onClick={onFinish} className={`mb-2 w-full ${PRIMARY}`}>Copiar también textos y efectos</button>}
         <button type="button" onClick={onClose} className={`w-full ${canFinish ? SECONDARY : PRIMARY}`}>Ver el montaje</button>
       </Sheet>
     )
@@ -30,7 +30,6 @@ export default function ReplicaSheet({ videos, onPick, onRun, onFinish, canFinis
   return (
     <Sheet title="Replicar un vídeo" onClose={busy ? () => {} : onClose}>
       <div className="space-y-3 text-sm">
-        <p className="text-muted-foreground">Copia los cortes, los encuadres y el color de un vídeo, usando tus tomas.</p>
         <label className="block"><span className="mb-1 block font-semibold">Vídeo que imitar</span><span className="flex gap-1.5"><select aria-label="Vídeo que imitar" value={ref} disabled={busy} onChange={(e) => setRef(e.target.value)} className={FIELD}><option value="">Elige uno…</option>{videos.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select><button type="button" disabled={busy} onClick={async () => { const id = await onPick(); if (id) setRef(id) }} className={`shrink-0 ${SECONDARY}`}>Otro archivo…</button></span></label>
         {ref && (
           <fieldset disabled={busy}>
@@ -40,7 +39,6 @@ export default function ReplicaSheet({ videos, onPick, onRun, onFinish, canFinis
         )}
         <Toggle label="Con su sonido y su música" checked={sound} onChange={setSound} />
         <Toggle label="Acercarse a su color" checked={color} onChange={setColor} />
-        {sound && <p className="text-xs text-muted-foreground">Si la música tiene derechos, cámbiala antes de publicar.</p>}
         <button type="button" disabled={busy || !ref || !takes.length} onClick={run} className={`w-full ${PRIMARY}`}>{busy ? 'Trabajando…' : 'Replicar'}</button>
         <p role="status" className="min-h-5 text-center text-xs text-muted-foreground">{said}</p>
       </div>

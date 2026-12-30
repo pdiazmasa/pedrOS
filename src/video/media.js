@@ -6,6 +6,16 @@ import { sourceOf } from './disk'
 
 const even = (n) => Math.round(n / 2) * 2
 
+/** Lo que falla por dentro, dicho para quien edita. */
+function explain(file) {
+  return (e) => {
+    if (/unrecognizable|could not be decoded|unsupported/i.test(`${e.name} ${e.message}`)) throw new Error(`«${file.name}» está dañado o no se puede leer.`, { cause: e })
+    throw e
+  }
+}
+/** Una foto. `blob`: su contenido. */
+export const openImage = (blob, file) => createImageBitmap(blob).catch(explain(file))
+
 /** Bits y color a partir de la cabecera del códec (hvcC) o del perfil (H.264). */
 function pixels(codec, config) {
   if (codec === 'avc') {
@@ -22,8 +32,8 @@ function pixels(codec, config) {
 
 export async function openVideo(file) {
   const input = new Input({ source: sourceOf(file), formats: ALL_FORMATS })
-  const track = await input.getPrimaryVideoTrack()
-  if (!track) throw new Error('Este archivo no tiene vídeo.')
+  const track = await input.getPrimaryVideoTrack().catch(explain(file))
+  if (!track) throw new Error(`«${file.name}» no tiene vídeo.`)
   const audio = await input.getPrimaryAudioTrack()
   const [codec, config, width, height, duration, stats, decodable] = await Promise.all([
     track.getCodec(), track.getDecoderConfig(), track.getDisplayWidth(), track.getDisplayHeight(), input.computeDuration(), track.computePacketStats(200), track.canDecode(),
@@ -42,8 +52,8 @@ export async function openVideo(file) {
 /** Abre un audio (o el sonido de un vídeo). */
 export async function openAudio(file) {
   const input = new Input({ source: sourceOf(file), formats: ALL_FORMATS })
-  const track = await input.getPrimaryAudioTrack()
-  if (!track || !(await track.canDecode())) throw new Error('No se puede leer este audio.')
+  const track = await input.getPrimaryAudioTrack().catch(explain(file))
+  if (!track || !(await track.canDecode())) throw new Error(`No se puede leer el sonido de «${file.name}».`)
   return { input, duration: await input.computeDuration([track]) }
 }
 

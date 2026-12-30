@@ -60,7 +60,7 @@ export function StyleSample({ style, label }) {
     })
     return () => { alive = false }
   }, [style, label])
-  return <canvas ref={ref} width={160} height={90} className="block aspect-video w-full bg-[#48484a]" />
+  return <canvas ref={ref} width={160} height={90} className="block aspect-video w-full bg-[#3a3a3c]" />
 }
 
 /** Ajustes de una pegatina: qué dibujo es y cómo está puesta. */

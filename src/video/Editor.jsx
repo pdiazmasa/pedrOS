@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
+  Ellipsis, ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw,
 } from 'lucide-react'
 import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
@@ -12,7 +12,7 @@ import ExportSheet from './ExportSheet'
 import Inspector from './Inspector'
 import ChatPanel from './ChatPanel'
 import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
-import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
+import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, lookAgain, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
   clipsEnd, addCaptions, addCaption, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
@@ -27,6 +27,7 @@ import PickView from './PickView'
 import StickView from './StickView'
 import { coverWords } from './bleep'
 import { makeShort } from './shorts'
+import { setShots } from './shots'
 import { followSpot } from './zone'
 import { usePick } from './usePick'
 import { flatten, innerOf, isNest, nest, ownNest, putInner, unnest } from './nest'
@@ -81,7 +82,8 @@ const minutes = (s) => `${Math.floor(s / 60)}:${(Math.floor(s * 10) / 10 % 60).t
 /** Si el trabajo está guardado. */
 function Saved({ unsaved, pending }) {
   const Shape = unsaved ? CloudOff : Check
-  return <span role="status" className={`flex items-center gap-1 pr-1 text-[11px] max-lg:hidden ${unsaved ? 'text-[#ffd60a]' : 'text-muted-foreground'}`}><Shape className="h-3 w-3" />{unsaved ? 'Guardado solo aquí' : pending ? 'Guardando…' : 'Guardado'}</span>
+  const text = unsaved ? 'Sin conexión: guardado en este ordenador' : pending ? 'Guardando…' : 'Guardado'
+  return <span role="status" aria-label={text} title={text} className={`flex h-7 w-7 items-center justify-center max-lg:hidden ${unsaved ? 'text-[#ffd60a]' : pending ? 'animate-pulse text-foreground-secondary' : 'text-muted-foreground'}`}><Shape className="h-3.5 w-3.5" /></span>
 }
 /** El segundo actual. Va aparte para que solo se pinte esto mientras se reproduce. */
 function Elapsed({ clock, fps }) {
@@ -403,6 +405,7 @@ export default function Editor() {
     setError('')
     try {
       const items = await importFiles(picked)
+      if (items.bad) setError(items.bad)
       const at = { time: player.current.time, ...place }
       // El primer vídeo decide si el proyecto es vertical u horizontal.
       const first = !project.clips.length && items.find((i) => i.kind === 'video')
@@ -589,6 +592,7 @@ export default function Editor() {
     setError('')
     try {
       const items = await importFiles(picked)
+      if (items.bad) setError(items.bad)
       edit((p) => importMedia(p, items))
     } catch (e) {
       console.error('Importar:', e)
@@ -605,7 +609,7 @@ export default function Editor() {
       if (!shared) { await bring(picked); return }
       for (const { id, kind: type } of await importFiles(picked)) setCommon(await toggleCommon({ id, kind: type, file: await original(id, type) }))
     } catch (e) {
-      if (e.name !== 'AbortError') setError('No se ha podido abrir el archivo.')
+      if (e.name !== 'AbortError') setError(e.message || 'No se ha podido abrir el archivo.')
     }
   }
   /** Archivos arrastrados desde Windows: a la línea de tiempo si hay `place`; si no, al panel. */
@@ -655,6 +659,17 @@ export default function Editor() {
       if (e.name !== 'AbortError') setError('No se ha podido abrir el archivo.')
     }
   }
+
+  // Al volver al programa, y si algo no se deja leer, se mira si los archivos siguen en su sitio.
+  const media = project?.media
+  useEffect(() => {
+    if (!media || !disk) return undefined
+    let last = 0
+    const look = () => { if (document.hidden || performance.now() - last < 4000) return; last = performance.now(); lookAgain(media).catch((e) => console.warn('Archivos:', e)) }
+    window.addEventListener('focus', look)
+    window.addEventListener('archivo-ilegible', look)
+    return () => { window.removeEventListener('focus', look); window.removeEventListener('archivo-ilegible', look) }
+  }, [media])
 
   const gone = project ? [...new Set([...Object.keys(project.media).filter((m) => statusOf(m)?.missing), ...needed])].filter((m) => usedMedia(root)[m]).join('\n') : ''
   const missing = useMemo(() => (gone ? gone.split('\n') : []), [gone])
@@ -734,6 +749,17 @@ export default function Editor() {
     setSelected([key])
   }
   const allLuts = [...new Map([...files.filter((f) => f.kind === 'lut').map((f) => [f.id, { id: f.id, name: f.file.name }]), ...Object.entries(project?.media ?? {}).filter(([, m]) => m.kind === 'lut').map(([key, m]) => [key, { id: key, name: m.name }])]).values()]
+
+  // Las muestras de filtros y transiciones se hacen con el clip elegido y otro distinto.
+  const sampled = project && (() => {
+    const seen = (c) => c && ['video', 'image'].includes(project.media[c.media]?.kind)
+    const shot = (c) => ({ id: c.media, kind: project.media[c.media].kind, time: Math.round(((c.in ?? 0) + (c.out ?? c.in ?? 0)) / 2) })
+    const first = seen(found?.item) ? found.item : project.clips.find(seen)
+    const other = first && project.clips.find((c) => seen(c) && c.media !== first.media)
+    const loose = available.filter((f) => f.kind === 'video').map((f) => ({ id: f.id, kind: 'video', time: 1 }))
+    return JSON.stringify([...(first ? [shot(first)] : []), ...(other ? [shot(other)] : []), ...loose.filter((l) => l.id !== first?.media)].slice(0, 2))
+  })()
+  useEffect(() => { if (sampled) setShots(JSON.parse(sampled)) }, [sampled])
 
   /** Acciones del botón derecho en la línea de tiempo. */
   function contextMenu(key) {
@@ -922,20 +948,19 @@ export default function Editor() {
     },
     viewer: {
       title: 'Reproductor',
-      bar: <><span className="text-sm">Reproductor</span><ZoomBar /></>,
       body: (
-        <div ref={viewer} className="flex min-h-0 flex-1 flex-col bg-surface">
+        <div ref={viewer} className="flex min-h-0 flex-1 flex-col bg-black">
           <Stage ratio={ratio[0] / ratio[1]}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
               <Guides kind={view.guides} />
               {brush && found && !playing && <Brush project={project} id={found.item.id} clock={clock} brush={brush} edit={edit} endGroup={endGroup} />}
-              {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra un vídeo a la línea de tiempo para empezar</span>}
+              {!duration && <span className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">Arrastra aquí tus vídeos</span>}
               {sticking && !playing && <StickView said={sticking.said} busy={sticking.busy} ratio={ratio[0] / ratio[1]} onPick={stick} onStop={() => setSticking(null)} />}
               {picking.pick && !playing && <PickView project={project} picking={picking} clock={clock} onSeek={seek} />}
               {masked && !brush && !picking.pick && !playing && <MaskHandles key={`mask-${found.item.id}`} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} />}
               {found && !masked && !brush && !picking.pick && !playing && (['clips', 'texts', 'overlays', 'captions'].includes(found.list) || found.item.type === 'zone') && <Handles key={found.item.id} project={project} id={found.item.id} clock={clock} edit={edit} endGroup={endGroup} magnet={magnet} onOther={grab} onDouble={() => document.querySelector('[data-panel=settings] textarea')?.focus()} />}
           </Stage>
-          <div className="@container shrink-0 border-t border-border/60">
+          <div className="@container shrink-0 bg-surface">
             <div className="grid h-11 grid-cols-[1fr_auto_1fr] items-center px-3">
               <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap"><Elapsed clock={clock} fps={project.fps ?? 30} /><span className="text-xs tabular-nums text-muted-foreground @max-[26rem]:hidden">/ {timecode(duration, project.fps ?? 30)}</span></span>
               <span className="flex items-center gap-0.5">
@@ -948,9 +973,11 @@ export default function Editor() {
                 <Icon icon={SkipForward} label="Ir al final" title="Ir al final (Fin)" disabled={!duration} onClick={() => seek(duration)} className="@max-[26rem]:hidden" />
               </span>
               <span className="flex min-w-0 items-center justify-end gap-0.5">
-                <select aria-label="Calidad de visualización" title="Calidad de la vista previa. El vídeo exportado no cambia." value={view.quality} onChange={(e) => setView({ quality: e.target.value })} className="h-7 min-w-0 max-w-24 rounded bg-transparent px-0.5 text-xs text-foreground-secondary hover:bg-surface-elevated">{QUALITIES.map(([quality, label]) => <option key={quality} value={quality} className="bg-surface">{label}{quality === 'auto' ? '' : ` · ${quality}p`}</option>)}</select>
-                <Menu up className={view.guides ? 'text-link' : ''} label="Guías" icon={Grid3x3} items={GUIDES.map(([guide, label]) => ({ label, icon: view.guides === guide ? Check : undefined, onClick: () => setView({ guides: guide }) }))} />
-                <select aria-label="Formato" title="Forma del vídeo" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className="h-7 rounded bg-transparent px-0.5 text-xs text-foreground-secondary hover:bg-surface-elevated">{Object.keys(FORMATS).map((f) => <option key={f} className="bg-surface">{f}</option>)}</select>
+                <ZoomBar />
+                <Menu up className={view.guides ? 'text-link' : ''} label="Vista" icon={Grid3x3} items={[
+                  ...QUALITIES.map(([quality, label]) => ({ label: quality === 'auto' ? `Calidad ${label.toLowerCase()}` : `${label} · ${quality}p`, icon: view.quality === quality ? Check : undefined, onClick: () => setView({ quality }) })), null,
+                  ...GUIDES.map(([guide, label]) => ({ label, icon: view.guides === guide ? Check : undefined, onClick: () => setView({ guides: guide }) })),
+                ]} />
                 {pace !== 0 && Math.abs(pace) !== 1 && <span role="status" className="text-xs tabular-nums text-link">{pace}×</span>}
                 <Icon icon={Camera} label="Guardar fotograma" title="Guardar este fotograma como foto" disabled={!duration || busy} onClick={snap} className="@max-[30rem]:hidden" />
                 <Icon icon={Expand} label="Pantalla completa" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : viewer.current.requestFullscreen())} />
@@ -961,6 +988,7 @@ export default function Editor() {
       ),
     },
     settings: {
+      bar: !found && chosen.length > 1 ? <span className="px-1 text-sm font-semibold">{chosen.length} elementos</span> : null,
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape === 'doodle' ? 'Dibujo' : found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -972,21 +1000,22 @@ export default function Editor() {
               <Together chosen={chosen} edit={edit} endGroup={endGroup} />
               <button type="button" title="Ctrl+G" onClick={() => group(true)} className={SECONDARY}>Agrupar</button>
               <button type="button" title="Ctrl+Mayús+G" disabled={!chosen.some((c) => c.item.group)} onClick={() => group(false)} className={SECONDARY}>Desagrupar</button>
-              <p className="col-span-2 text-xs text-muted-foreground">Copiar el aspecto de un elemento: Ctrl+Alt+C. Pegarlo en los elegidos: Ctrl+Alt+V.</p>
             </div>
           ) : (
-            <div className="text-[13px]">
+            <div className="space-y-4 text-[13px]">
+              <div role="group" aria-label="Formato" className="grid grid-cols-8">
+                {Object.entries(FORMATS).map(([f, [w, h]]) => <button key={f} type="button" aria-pressed={project.format === f} onClick={() => edit((p) => ({ ...p, format: f }))} className={`flex h-16 flex-col items-center justify-end gap-2 rounded-lg pb-2 text-[11px] tabular-nums transition-colors ${project.format === f ? 'bg-foreground/[.1] text-foreground' : 'text-muted-foreground hover:text-foreground'}`}><span aria-hidden="true" className={`rounded-[3px] border-[1.5px] ${project.format === f ? 'border-link bg-link/20' : 'border-current'}`} style={w > h ? { width: 26, height: (26 * h) / w } : { height: 26, width: (26 * w) / h }} />{f}</button>)}
+              </div>
+              <div>
               {[
-                ['Nombre', <input key="n" aria-label="Nombre del proyecto" value={name} maxLength={80} onChange={(e) => rename(e.target.value)} onBlur={saveName} className={FIELD} />],
-                ['Formato', <select key="f" aria-label="Relación de aspecto" value={project.format} onChange={(e) => edit((p) => ({ ...p, format: e.target.value }))} className={FIELD}>{Object.keys(FORMATS).map((f) => <option key={f}>{f}</option>)}</select>],
                 ['Resolución', <select key="r" aria-label="Resolución" value={project.short ?? 1080} onChange={(e) => edit((p) => ({ ...p, short: Number(e.target.value) }))} className={FIELD}>{[480, 720, 1080, 1440, 2160].map((short) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${{ 480: '480p', 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K' }[short]} · ${width} × ${height}`}</option> })}</select>],
                 ['Imágenes/s', <select key="i" aria-label="Imágenes por segundo" value={project.fps ?? 30} onChange={(e) => edit((p) => ({ ...p, fps: Number(e.target.value) }))} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, project.fps ?? 30])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select>],
                 ['Fondo', <Color key="b" label="Color del fondo" value={project.background ?? '#000000'} onChange={(background) => edit((p) => ({ ...p, background }), 'background')} onEnd={endGroup} />],
                 ...(disk ? [['Carpeta', <span key="c" className="flex min-w-0 gap-1.5"><button type="button" title={folder ?? undefined} onClick={() => chooseFolder()} className={`min-w-0 flex-1 truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir carpeta'}</button>{drive && <button type="button" title="Elegir una carpeta de tu Google Drive" onClick={() => chooseFolder(drive)} className={`shrink-0 ${SECONDARY}`}>Drive</button>}</span>]] : []),
                 ...(canChat ? [['Gráfica', <select key="g" aria-label="Tarjeta gráfica" title="Al cambiarla se reinicia Editeitor" value={machine?.fast === false ? 'auto' : 'fast'} onChange={(e) => disk.setGpu(e.target.value)} className={FIELD}><option value="fast">La más potente</option><option value="auto">La que elija Windows</option></select>]] : []),
-                ['Proxies', <Toggle key="p" label={proxies.total ? `${proxies.done} de ${proxies.total} listos` : 'Al añadir vídeos en 4K'} checked={view.proxy} onChange={(proxy) => setView({ proxy })} />],
-                ['Duración', <span key="d" className="tabular-nums">{minutes(duration)}</span>],
+                ['Proxies', <Toggle key="p" label={proxies.total ? `${proxies.done} de ${proxies.total} listos` : 'En 4K'} checked={view.proxy} onChange={(proxy) => setView({ proxy })} />],
               ].map(([label, control]) => <Row key={label} label={label}>{control}</Row>)}
+              </div>
             </div>
           )}
         </div>
@@ -1013,14 +1042,16 @@ export default function Editor() {
           <Icon icon={ArrowRightToLine} label="Quitar lo de la derecha" title="Quitar lo de la derecha (W)" disabled={!under && !chosen.length} onClick={() => side('out')} />
           </>}</Under>
           <Icon icon={Trash2} label="Borrar" title="Borrar (Supr)" disabled={!chosen.length} onClick={erase} />
-          <Icon icon={Bookmark} label="Marcador" title="Poner o quitar un marcador (M)" disabled={!duration} onClick={mark} />
-          <Icon icon={Copy} label="Duplicar" title="Duplicar (Ctrl+D)" disabled={!chosen.length} onClick={double} />
-          <Icon icon={ListChecks} label="Repasar el montaje" title="Repasar el montaje: cortes fuera del golpe, huecos y repeticiones" disabled={!project.clips.length} onClick={() => setReviewing(true)} />
-          <Icon icon={FoldHorizontal} label="Juntar los clips" title="Quitar los huecos del vídeo base" disabled={!project.clips.length} onClick={() => edit(closeGaps)} />
           {canRecord && <Icon icon={Mic} label={recording ? 'Parar la grabación' : 'Grabar voz en off'} active={Boolean(recording)} onClick={voice} className={recording ? 'animate-pulse !text-red-500' : ''} />}
-          <Under clock={clock} places={places}>{(under) => <Icon icon={Snowflake} label="Congelar" title="Congelar el fotograma" disabled={!under} onClick={still} />}</Under>
+          <Menu left label="Más" icon={Ellipsis} fixed items={[
+            { label: 'Duplicar', icon: Copy, hint: 'Ctrl+D', disabled: !chosen.length, onClick: double },
+            { label: 'Congelar el fotograma', icon: Snowflake, disabled: !duration, onClick: still },
+            { label: 'Marcador', icon: Bookmark, hint: 'M', disabled: !duration, onClick: mark }, null,
+            { label: 'Juntar los clips', icon: FoldHorizontal, disabled: !project.clips.length, onClick: () => edit(closeGaps) },
+            { label: 'Repasar el montaje', icon: ListChecks, disabled: !project.clips.length, onClick: () => setReviewing(true) },
+          ]} />
           <span className="min-w-2 flex-1 truncate px-2 text-right text-xs tabular-nums text-muted-foreground" role="status">
-            {said ? <span className="text-foreground">Pedrito: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Creando proxies: ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
+            {said ? <span className="text-foreground">Pedrito: {said}</span> : packing || (busy ? 'Abriendo…' : proxies.done < proxies.total && `Proxies ${proxies.done + 1} de ${proxies.total} · ${Math.round(proxies.progress * 100)} %`)}
           </span>
           <Icon icon={Magnet} label="Imán" title="El cabezal y lo que arrastras se pegan a cortes y marcadores; en el visor, a bordes y centros. Con Alt, no." active={magnet} onClick={() => setMagnet(!magnet)} />
           <Icon icon={Maximize2} label="Ver todo" onClick={() => setPx(null)} />
@@ -1048,8 +1079,8 @@ export default function Editor() {
   }
 
   return (
-    <main className="studio min-h-screen bg-background px-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] font-sans text-foreground lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden lg:pb-1.5">
-      <header className="flex h-12 shrink-0 items-center gap-1 pt-[env(safe-area-inset-top)] lg:h-10">
+    <main className="studio min-h-screen bg-surface pb-[max(0.5rem,env(safe-area-inset-bottom))] font-sans text-foreground lg:flex lg:h-dvh lg:min-h-0 lg:flex-col lg:overflow-hidden lg:pb-0">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2 pt-[env(safe-area-inset-top)] lg:h-11">
         <Icon icon={ChevronLeft} label="Volver" title="Proyectos" onClick={() => navigate('/video')} />
         <Menu left label="Distribución" className="max-lg:hidden" icon={LayoutDashboard} items={[
           ...[['auto', 'Según el vídeo'], ['wide', 'Para vídeo horizontal'], ['tall', 'Para vídeo vertical']].map(([mode, label]) => ({ label, icon: workspace.mode === mode ? Check : undefined, onClick: () => workspace.setMode(mode) })),
@@ -1059,7 +1090,7 @@ export default function Editor() {
         <Saved unsaved={unsaved} pending={pending} />
         <Icon icon={Keyboard} label="Atajos" title="Atajos (?)" onClick={() => setHelp(true)} className="max-lg:hidden" />
         {fresh && <button type="button" onClick={() => window.newVersion()} className="h-7 rounded-full bg-[#30d158]/20 px-3 text-xs text-[#7ee2a8] hover:bg-[#30d158]/30">Actualizar Editeitor</button>}
-        {canChat && <button type="button" aria-pressed={chatting} onClick={openChat} className={`flex items-center gap-1.5 ${SECONDARY} ${chatting ? '!bg-[#d97757] !text-black' : ''}`}><Sparkles className="h-3.5 w-3.5" />Pedrito</button>}
+        {canChat && <button type="button" aria-pressed={chatting} onClick={openChat} className={`flex items-center gap-1.5 ${SECONDARY} ${chatting ? '!bg-foreground !text-background' : ''}`}><Sparkles className="h-3.5 w-3.5" />Pedrito</button>}
         <Menu label="Sacar el proyecto" icon={PackageOpen} items={[
           { label: 'Guardar una copia del proyecto', icon: FileDown, disabled: !project, onClick: () => download(JSON.stringify(payload()), `${fileName()}.editator`, 'application/json') },
           ...(canChat ? [{ label: 'Guardar con todos sus archivos…', icon: FolderDown, disabled: !project, onClick: pack }] : []),
@@ -1070,7 +1101,7 @@ export default function Editor() {
       <LoadError failed={failed} onRetry={reload} />
       <ErrorNote>{error}</ErrorNote>
       {missing.length > 0 && (
-        <div role="alert" className="mb-1.5 flex shrink-0 items-center justify-between gap-4 rounded-md bg-surface py-1 pl-3 pr-1 text-sm">
+        <div role="alert" className="flex shrink-0 items-center justify-between gap-4 border-b border-border bg-[#ff9f0a]/10 py-1 pl-4 pr-2 text-[13px]">
           <span className="min-w-0 truncate">{locked ? 'Chrome pide permiso para leer tus vídeos' : `Falta ${project.media[missing[0]].name}`}</span>
           <span className="flex shrink-0 gap-1">
             {!locked && <button type="button" onClick={() => { setSelected([]); setNeeded([]); edit((p) => compact(dropMedia(p, [missing[0]]))) }} className={SECONDARY}>Quitar</button>}
@@ -1078,8 +1109,8 @@ export default function Editor() {
           </span>
         </div>
       )}
-      {!chatting && <JobBar jobs={jobs} className="mb-1.5 shrink-0 rounded-md bg-surface px-3 py-2" />}
-      <div className="flex min-h-0 gap-1.5 lg:flex-1">
+      {!chatting && <JobBar jobs={jobs} className="shrink-0 border-b border-border px-4 py-2" />}
+      <div className="flex min-h-0 lg:flex-1">
         <div className="flex min-w-0 flex-1 flex-col">{project && <Workspace panels={panels} workspace={workspace} />}</div>
         {chatting && project && <ChatPanel key={ask} ask={ask} chat={chat} range={range} chosen={selected.length} onClose={() => setChatting(false)} onStyles={() => setStyling(true)} />}
       </div>
@@ -1091,7 +1122,7 @@ export default function Editor() {
         onRun={replica} canFinish={Boolean(canChat)} onClose={() => setCopying(false)}
         onFinish={() => { setCopying(false); if (!chatting) openChat(); setAsk(`Acabo de replicar «${replicaOf.current.name}» con mis tomas a partir del segundo ${replicaOf.current.from}. Compara los dos vídeos plano a plano y copia lo que falte: textos con su letra, color y sitio, subtítulos, zooms, transiciones y efectos.`) }}
       />}
-      {naming && <Sheet title="Guardar preajuste" onClose={() => setNaming(null)}><form onSubmit={(e) => { e.preventDefault(); savePreset(new FormData(e.currentTarget).get('name'), naming); setNaming(null) }} className="space-y-3"><input name="name" aria-label="Nombre del preajuste" autoFocus required maxLength={40} placeholder={naming.list === 'texts' ? 'Título de Mágico Man' : 'Color de la calle'} className={FIELD} /><p className="text-sm text-muted-foreground">{naming.list === 'texts' ? 'Lo tendrás en la pestaña Texto.' : naming.list === 'audio' ? 'Lo tendrás en la pestaña Audio.' : 'Lo tendrás en la pestaña Filtros.'}</p><button className={`w-full ${PRIMARY}`}>Guardar</button></form></Sheet>}
+      {naming && <Sheet title="Guardar preajuste" onClose={() => setNaming(null)}><form onSubmit={(e) => { e.preventDefault(); savePreset(new FormData(e.currentTarget).get('name'), naming); setNaming(null) }} className="space-y-3"><input name="name" aria-label="Nombre del preajuste" autoFocus required maxLength={40} placeholder="Nombre" className={FIELD} /><button className={`w-full ${PRIMARY}`}>Guardar</button></form></Sheet>}
       {styling && <StylesSheet current={root.style} onCurrent={(style) => editRoot((p) => ({ ...p, style }))} learning={chat.learning} onLearning={chat.setLearning} onClose={() => setStyling(false)} />}
       {help && <Shortcuts onClose={() => setHelp(false)} />}
       {exporting && <ExportSheet project={root} range={top ? null : range} name={name} folder={folder} onMissing={(ids) => { setNeeded(ids); setExporting(false) }} onClose={() => setExporting(false)} />}

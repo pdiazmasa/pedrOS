@@ -33,16 +33,14 @@ function Setup({ state, onInstall, onSignIn, onCheck }) {
   }, [state, onCheck])
   return (
     <div className="space-y-3 p-3 text-sm">
-      <p>Pedrito funciona con <strong>Claude Code</strong>, con tu propia cuenta de Claude. Gasta del límite de tu plan, igual que la app.</p>
+      <p>Pedrito usa tu cuenta de Claude y gasta de tu plan.</p>
       <ol className="space-y-2">
         <li className="flex items-center gap-2">{state.installed ? <Check className="h-4 w-4 text-[#7ee2a8]" /> : <span className="w-4 text-center">1</span>}<span className="flex-1">Instalar Claude Code</span>{!state.installed && <button type="button" onClick={onInstall} className={PRIMARY}>Instalar</button>}</li>
         <li className="flex items-center gap-2"><span className="w-4 text-center">2</span><span className="flex-1">Entrar con tu cuenta</span>{state.installed && <button type="button" onClick={onSignIn} className={PRIMARY}>Entrar</button>}</li>
       </ol>
-      <p className="text-xs text-muted-foreground">Se abre una ventana de Windows con el instalador oficial de Anthropic. Editeitor no ve tu contraseña.</p>
       {!state.installed && (
         <div className="space-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
-          <p>La app de Claude lleva Claude Code dentro, pero solo para ella. Editeitor necesita el programa suelto.</p>
-          <p>Si no se abre ninguna ventana, abre PowerShell desde el menú Inicio, pega esto y pulsa Intro:</p>
+          <p>Si no se abre, pega esto en PowerShell:</p>
           <button type="button" title="Copiar" onClick={() => navigator.clipboard.writeText(ORDER).then(() => setCopied(true), () => {})} className="w-full select-text rounded bg-background px-2 py-1.5 text-left font-mono text-foreground">{ORDER}</button>
           {copied && <p role="status">Copiado</p>}
         </div>
@@ -90,10 +88,10 @@ export default function ChatPanel({ chat, ask = '', range, chosen, onClose, onSt
   }
   const ready = state?.installed && state.signedIn
   return (
-    <section aria-label="Pedrito" className="flex min-h-0 flex-col overflow-hidden rounded-md bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:w-[340px] lg:shrink-0">
-      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border pl-3 pr-1">
-        <Sparkles className="h-3.5 w-3.5 text-[#d97757]" /><span title={`Conversación del proyecto «${chat.name}»`} className="min-w-0 flex-1 truncate text-sm">Pedrito <span className="text-xs text-muted-foreground">{chat.name}</span></span>
-        <select aria-label="Modelo" value={model} onChange={(e) => chat.setModel(e.target.value)} className="h-6 rounded border border-border bg-surface px-1 text-[11px]"><option value="">Automático</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
+    <section aria-label="Pedrito" className="flex min-h-0 flex-col overflow-hidden border-l border-border bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-50 lg:w-[340px] lg:shrink-0">
+      <div className="flex h-11 shrink-0 items-center gap-0.5 border-b border-border pl-3 pr-1.5">
+        <span title={`Conversación del proyecto «${chat.name}»`} className="min-w-0 flex-1 truncate text-sm font-semibold">Pedrito</span>
+        <select aria-label="Modelo" value={model} onChange={(e) => chat.setModel(e.target.value)} className="h-7 rounded bg-transparent px-1 text-xs text-foreground-secondary hover:bg-surface-elevated"><option value="">Automático</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
         {chat.grant && <Icon icon={FolderPlus} label="Dejar que Pedrito busque en otra carpeta" title="Dejar que Pedrito busque en otra carpeta: por ejemplo, la de tus vídeos anteriores" onClick={async () => { const path = await chat.grant(); if (path) { setText((t) => `${t}${t ? '\n' : ''}Puedes mirar en la carpeta ${path}`); input.current?.focus() } }} />}
         <Icon icon={BookOpen} label="Así editas" title="Así editas: lo que Pedrito sabe de tu estilo" onClick={onStyles} />
         <Icon icon={Plus} label="Conversación nueva" disabled={busy} onClick={chat.clear} />
@@ -104,8 +102,7 @@ export default function ChatPanel({ chat, ask = '', range, chosen, onClose, onSt
           <div className="min-h-0 flex-1 select-text space-y-3 overflow-y-auto p-3 text-[13px] leading-snug">
             {!messages.length && (
               <div className="space-y-1.5">
-                <p className="pb-1 text-muted-foreground">Soy Pedrito. Dime qué quieres y lo hago en el montaje. Lo ves al momento y se puede deshacer.</p>
-                {IDEAS.map(([label, start]) => <button key={label} type="button" onClick={() => { setText(start); input.current.focus() }} className="block w-full rounded-md border border-border px-3 py-2 text-left hover:bg-surface-elevated">{label}</button>)}
+                {IDEAS.map(([label, start]) => <button key={label} type="button" onClick={() => { setText(start); input.current.focus() }} className="block w-full rounded-lg bg-foreground/[.06] px-3 py-2.5 text-left transition-colors hover:bg-foreground/[.12]">{label}</button>)}
               </div>
             )}
             {messages.map((m, i) => (

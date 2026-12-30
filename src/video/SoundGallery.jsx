@@ -43,9 +43,9 @@ export default function SoundGallery({ kind, query, busy, onAdd }) {
           </div>
         </section>
       ))}
-      {failed ? <p className="p-3 text-center text-xs text-muted-foreground">No se ha podido abrir la galería. ¿Hay conexión?<button type="button" onClick={() => { setFailed(false); setTurn(turn + 1) }} className={`mx-auto mt-2 block ${SECONDARY}`}>Reintentar</button></p>
-        : !lists ? <p role="status" className="p-3 text-center text-xs text-muted-foreground">Abriendo la galería…</p>
-          : !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">No hay nada con ese nombre.</p>}
+      {failed ? <p className="p-3 text-center text-xs text-muted-foreground">Sin conexión<button type="button" onClick={() => { setFailed(false); setTurn(turn + 1) }} className={`mx-auto mt-2 block ${SECONDARY}`}>Reintentar</button></p>
+        : !lists ? <p role="status" className="p-3 text-center text-xs text-muted-foreground">Abriendo…</p>
+          : !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Nada</p>}
     </>
   )
 }

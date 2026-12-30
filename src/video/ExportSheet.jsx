@@ -86,7 +86,7 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
       await saving?.finish(false).catch(() => {})
       if (e.name !== 'AbortError') {
         console.error('Exportar:', e)
-        setError(e.message || 'No se ha podido exportar.')
+        setError(/ENOSPC|no space/i.test(e.message) ? 'No queda espacio en el disco.' : /EACCES|EPERM|EBUSY/.test(e.message) ? 'No se puede escribir en esa carpeta o el archivo está abierto en otro programa.' : e.message || 'No se ha podido exportar.')
       }
     } finally {
       setProgress(null)
@@ -121,14 +121,14 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
         <div className="space-y-2">
           <Row label="Nombre"><input aria-label="Nombre del archivo" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} className={FIELD} /></Row>
           {disk && <Row label="Carpeta"><button type="button" title={folder ?? undefined} onClick={async () => { const path = await disk.pickFolder(folder); if (path) setFolder(path) }} className={`w-full truncate text-left ${SECONDARY}`}>{folder ?? 'Elegir'}</button></Row>}
-          <Row label="Formato"><select aria-label="Formato del archivo" value={format} onChange={(e) => choose({ format: e.target.value })} className={FIELD}><option value="mp4">Vídeo MP4</option><option value="mov" disabled={Boolean(disk) && !canSaveDirect}>Vídeo MOV</option><option value="m4a">Solo el sonido, M4A</option><option value="wav">Solo el sonido, WAV</option><option value="gif">GIF, sin sonido</option></select></Row>
+          <Row label="Formato"><select aria-label="Formato del archivo" value={format} onChange={(e) => choose({ format: e.target.value })} className={FIELD}><option value="mp4">MP4</option><option value="mov" disabled={Boolean(disk) && !canSaveDirect}>MOV</option><option value="m4a">Sonido M4A</option><option value="wav">Sonido WAV</option><option value="gif">GIF</option></select></Row>
           {film && <><Row label="Resolución"><select aria-label="Resolución" value={options.short} onChange={(e) => choose({ short: Number(e.target.value) })} className={FIELD}>{SIZES.map(([short, label]) => { const { width, height } = frameSize(project.format, short); return <option key={short} value={short}>{`${label} · ${width} × ${height}`}</option> })}</select></Row>
           <Row label="Tasa de bits"><select aria-label="Tasa de bits" value={options.quality} onChange={(e) => choose({ quality: Number(e.target.value) })} className={FIELD}>{QUALITIES.map(([quality, label]) => <option key={quality} value={quality}>{`${label} · ${Math.round(bitrateFor(project, { ...options, quality }) / 1e6)} Mbps`}</option>)}</select></Row>
           <Row label="Codificación"><select aria-label="Codificación" value={options.codec} onChange={(e) => choose({ codec: e.target.value })} className={FIELD}><option value="hevc">HEVC</option><option value="avc">H.264</option></select></Row>
           <Row label="Imágenes/s"><select aria-label="Imágenes por segundo al exportar" value={options.fps} onChange={(e) => choose({ fps: Number(e.target.value) })} className={FIELD}>{[...new Set([24, 25, 30, 50, 60, options.fps])].sort((a, b) => a - b).map((f) => <option key={f}>{f}</option>)}</select></Row></>}
           {range && <Toggle label="Solo la franja marcada" checked={part} onChange={setPart} />}
-          {film && <Toggle label="Flujo óptico en todo el vídeo" checked={options.flow} onChange={(flow) => choose({ flow })}><span className="ml-1 text-muted-foreground">(tarda más)</span></Toggle>}
-          <p className="pt-1 text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))}{film && ` · unos ${Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB`}{format === 'gif' && ' · 12 imágenes por segundo. Mejor corto: los GIF pesan mucho.'}</p>
+          {film && <Toggle label="Flujo óptico" checked={options.flow} onChange={(flow) => choose({ flow })}></Toggle>}
+          <p className="pb-1 pt-2 text-center text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))}{film && ` · unos ${Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB`}{format === 'gif' && ' · mejor corto'}</p>
           <button type="button" onClick={start} className={`w-full ${PRIMARY}`}>Exportar</button>
         </div>
       )}

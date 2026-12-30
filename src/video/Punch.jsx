@@ -26,7 +26,7 @@ export default function Punch({ project, item, list, edit }) {
         <Segmented label="En qué golpes" options={WHEN} value={when} onChange={setWhen} />
         {effect === 'sacudida'
           ? <Slider label="Cuánto gira" value={force.sacudida} rest={4} min={1} max={20} step={0.5} scale={1} digits={1} suffix="°" onChange={(v) => setForce({ ...force, sacudida: v })} />
-          : <Slider label={effect === 'crecer' ? 'Crece en cada golpe' : 'Fuerza'} value={force[effect] - 1} min={0.02} max={0.8} step={0.01} onChange={(v) => setForce({ ...force, [effect]: 1 + v })} />}
+          : <Slider label={'Fuerza'} value={force[effect] - 1} min={0.02} max={0.8} step={0.01} onChange={(v) => setForce({ ...force, [effect]: 1 + v })} />}
         <div className="flex gap-2">
           <button type="button" onClick={apply} className={`flex-1 ${PRIMARY}`}>Aplicar</button>
           {moved && <button type="button" onClick={() => { edit((p) => calmDown(p, item.id)); setSaid('') }} className={SECONDARY}>Quitar</button>}

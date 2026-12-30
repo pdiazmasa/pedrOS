@@ -32,9 +32,11 @@ export function Icon({ icon, label, active, className = '', ...props }) {
 }
 
 /** Botón que abre una lista de acciones. `items`: [{ label, icon?, hint?, disabled?, onClick } | null para una línea]. */
-export function Menu({ label, icon, items, children, up = false, left = false, className = '' }) {
+export function Menu({ label, icon, items, children, up = false, left = false, fixed = false, className = '' }) {
   const [open, setOpen] = useState(false)
   const root = useRef(null)
+  const [at, setAt] = useState(null) // con `fixed`, sitio en la ventana: dentro de una barra que se desplaza, el menú se cortaría
+  const flip = () => { if (fixed) { const box = root.current.getBoundingClientRect(); setAt({ left: box.left, top: box.bottom + 4 }) } setOpen(!open) }
   useEffect(() => {
     if (!open) return undefined
     const away = (event) => { if (event.type === 'keydown' ? event.key === 'Escape' : !root.current.contains(event.target)) { event.stopPropagation(); setOpen(false) } }
@@ -44,18 +46,18 @@ export function Menu({ label, icon, items, children, up = false, left = false, c
   }, [open])
   return (
     <span ref={root} className="relative">
-      {children ? <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)} className={className}>{children}</button> : <Icon icon={icon} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={className} />}
-      {open && <MenuList items={items} onDone={() => setOpen(false)} className={`${left ? 'left-0' : 'right-0'} ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`} />}
+      {children ? <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={flip} className={className}>{children}</button> : <Icon icon={icon} label={label} aria-haspopup="menu" aria-expanded={open} onClick={flip} className={className} />}
+      {open && <MenuList items={items} onDone={() => setOpen(false)} style={at ?? undefined} className={at ? '!fixed' : `${left ? 'left-0' : 'right-0'} ${up ? 'bottom-full mb-1' : 'top-full mt-1'}`} />}
     </span>
   )
 }
 export function MenuList({ items, onDone, className = '', style }) {
   return (
-    <span role="menu" style={style} className={`absolute z-[60] block min-w-52 rounded-lg border border-border bg-surface-elevated p-1 text-sm shadow-2xl ${className}`}>
+    <span role="menu" style={style} className={`absolute z-[60] block min-w-52 rounded-lg border border-foreground/[.12] bg-surface-elevated/95 p-1 text-sm backdrop-blur-xl ${className}`}>
       {items.map((item, i) => {
         if (!item) return <span key={i} className="my-1 block h-px bg-border" />
         const Shape = item.icon
-        return <button key={item.label} type="button" role="menuitem" disabled={item.disabled} onClick={() => { onDone(); item.onClick() }} className="flex h-8 w-full items-center gap-2.5 whitespace-nowrap rounded px-2.5 text-left text-[13px] hover:bg-primary hover:text-primary-foreground disabled:pointer-events-none disabled:opacity-40">{Shape ? <Shape className="h-4 w-4 shrink-0 opacity-80" strokeWidth={1.75} /> : <span className="w-4" />}<span className="flex-1">{item.label}</span>{item.hint && <span className="pl-4 text-[11px] opacity-60">{item.hint}</span>}</button>
+        return <button key={item.label} type="button" role="menuitem" disabled={item.disabled} onClick={() => { onDone(); item.onClick() }} className="flex h-8 w-full items-center gap-2.5 whitespace-nowrap rounded-[5px] px-2.5 text-left text-[13px] hover:bg-primary hover:text-primary-foreground disabled:pointer-events-none disabled:opacity-40">{Shape ? <Shape className="h-4 w-4 shrink-0 opacity-80" strokeWidth={1.75} /> : <span className="w-4" />}<span className="flex-1">{item.label}</span>{item.hint && <span className="pl-4 text-[11px] opacity-60">{item.hint}</span>}</button>
       })}
     </span>
   )

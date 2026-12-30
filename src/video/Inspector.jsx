@@ -200,7 +200,7 @@ function Sound({ item, media, set, context, endGroup, children }) {
         <Toggle label="Voz de estudio" checked={Boolean(item.studio)} onChange={(on) => set({ studio: on ? 0.6 : undefined })} />
         {item.studio > 0 && <Slider label="Cuánto" value={item.studio} min={0.1} onChange={(studio) => set({ studio }, 'studio')} onEnd={endGroup} />}
         <Toggle label="Reducir ruido" checked={Boolean(item.denoise)} onChange={(on) => set({ denoise: on || undefined })} />
-        <Toggle label="Normalizar intensidad" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
+        <Toggle label="Normalizar" checked={Boolean(item.gain)} disabled={state === 'Midiendo…'} onChange={normalize}>{state && <span className="ml-2 text-muted-foreground">{state}</span>}</Toggle>
       </Group>
       <Group title="Ecualizador">{BANDS.map(([id, label]) => <Slider key={id} label={label} min={-12} max={12} step={0.5} scale={1} digits={1} rest={0} suffix="dB" value={item.eq?.[id] ?? 0} onChange={(v) => { const eq = { ...item.eq, [id]: v || undefined }; set({ eq: Object.values(eq).some(Boolean) ? eq : undefined }, `eq-${id}`) }} onEnd={endGroup} />)}</Group>
       <Slider label="Aparición" rest={0} value={item.fadeIn ?? 0} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(v) => set({ fadeIn: v || undefined }, 'fadeIn')} onEnd={endGroup} />
@@ -297,7 +297,6 @@ function Brushes({ item, set, brush, onBrush }) {
       <Group title="Brocha">
         <Segmented label="Brocha" options={[{ id: 'off', label: 'Ninguna' }, { id: 'erase', label: 'Quitar' }, { id: 'keep', label: 'Conservar' }]} value={brush ? (brush.erase ? 'erase' : 'keep') : 'off'} onChange={(mode) => onBrush(mode === 'off' ? null : { size: 0.08, ...brush, erase: mode === 'erase' })} />
         {brush && <Slider label="Tamaño" value={brush.size} min={0.01} max={0.4} onChange={(size) => onBrush({ ...brush, size })} />}
-        {brush && <p className="text-[11px] text-muted-foreground">Pinta sobre el vídeo. Lo pintado se queda en el mismo sitio todo el clip.</p>}
         {item.brush && <button type="button" onClick={() => set({ brush: undefined })} className={`mt-1 w-full ${SECONDARY}`}>Borrar lo pintado</button>}
       </Group>
   )
@@ -343,7 +342,6 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       <div className="space-y-3">
         <textarea key={captionText(item)} aria-label="Texto del subtítulo" rows={2} defaultValue={captionText(item)} onBlur={(e) => e.target.value.trim() !== captionText(item) && edit((p) => writeCaption(p, item.id, e.target.value))} className={`${FIELD} !h-auto resize-none py-2`} />
         <Slider label="Duración" value={item.duration} min={0.2} max={10} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ duration }, 'duration')} onEnd={endGroup} />
-        <p className="pt-1 text-xs text-muted-foreground">Aspecto de todos los subtítulos</p>
         <FontPicker value={project.captionStyle.font} onChange={(font) => edit((p) => styleCaptions(p, { font }))} />
         <CaptionStyle style={project.captionStyle} edit={edit} endGroup={endGroup} />
       </div>
@@ -379,8 +377,8 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
   return (
     <div className="space-y-3">
-      <div role="tablist" className="-mx-3 -mt-3 flex overflow-x-auto border-b border-border px-1.5 [scrollbar-width:none]">
-        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null); picking.stop() }} className={`-mb-px h-9 shrink-0 border-b-2 px-2 text-xs ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
+      <div role="tablist" className="sticky -top-3 z-20 -mx-3 -mt-3 flex h-11 overflow-x-auto border-b border-border bg-surface px-1.5 [scrollbar-width:none]">
+        {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => { onSection(id); onBrush(null); picking.stop() }} className={`-mb-px shrink-0 border-b-2 px-2 text-[13px] ${section === id ? 'border-link font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>{label}</button>)}
       </div>
 
       {section === 'image' && list === 'texts' && <>{item.shape === 'doodle' ? <DoodlePanel item={item} set={set} context={context} endGroup={endGroup} drawing={project.drawing} onDrawing={(drawing, key) => edit((p) => ({ ...p, drawing }), key)} /> : item.shape ? <ShapePanel item={item} set={set} context={context} endGroup={endGroup} /> : isSticker(item) ? <StickerPanel item={item} set={set} context={context} /> : <TextPanel item={item} set={set} context={context} endGroup={endGroup} />}{reader && <Group title="Leer en voz alta">{reader}</Group>}<Toggle label="Detrás de las personas" checked={Boolean(item.behind)} onChange={(on) => set({ behind: on || undefined })} /></>}
@@ -426,7 +424,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
       {section === 'sound' && (
         <Sound item={item} media={media} set={set} context={context} endGroup={endGroup}>
-          {list === 'audio' && <Toggle label="Bajar cuando se habla" checked={Boolean(item.duck)} disabled={!captions && !item.duck} onChange={(on) => set({ duck: on || undefined })}>{!captions && <span className="ml-1 text-muted-foreground">(necesita subtítulos)</span>}</Toggle>}
+          {list === 'audio' && <Toggle label="Bajar cuando se habla" checked={Boolean(item.duck)} disabled={!captions && !item.duck} onChange={(on) => set({ duck: on || undefined })}>{!captions && <span className="ml-1 text-muted-foreground">· con subtítulos</span>}</Toggle>}
           {list === 'clips' && !nested && (
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button type="button" onClick={() => edit((p) => detachAudio(p, item.id))} className={SECONDARY}>Separar audio</button>
@@ -439,9 +437,8 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       {section === 'speed' && <SpeedPanel item={item} nested={nested} video={list !== 'audio' && !nested} set={set} endGroup={endGroup} />}
       {section === 'motion' && <Punch project={project} item={item} list={list} edit={edit} />}
       {section === 'motion' && list !== 'clips' && onStick && (
-        <Group title="Pegar a lo que se mueve">
-          <button type="button" onClick={() => onStick(item.id)} className={`w-full ${SECONDARY}`}>Señalar en el visor</button>
-          <p className="text-xs text-muted-foreground">Un nombre que acompaña a una persona, una flecha sobre un coche… Ponlo antes en su sitio y ve a un momento en que se vea bien lo que tiene que seguir.</p>
+        <Group title="Seguir algo">
+          <button type="button" title="Un nombre que acompaña a una persona, una flecha sobre un coche…" onClick={() => onStick(item.id)} className={`w-full ${SECONDARY}`}>Señalar en el visor</button>
           {item.keys?.x && <button type="button" onClick={() => set({ keys: undefined })} className={`w-full ${QUIET}`}>Dejarlo quieto</button>}
         </Group>
       )}

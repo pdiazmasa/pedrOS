@@ -24,7 +24,7 @@ function Sample({ item, drawing }) {
     button?.addEventListener('pointerleave', rest)
     return () => { alive = false; cancelAnimationFrame(frame); button?.removeEventListener('pointerenter', play); button?.removeEventListener('pointerleave', rest) }
   }, [item, key]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <canvas ref={ref} width={128} height={128} className="block aspect-square w-full rounded bg-[#5b6b60]" />
+  return <canvas ref={ref} width={128} height={128} className="block aspect-square w-full rounded-md bg-[#6b6b70]" />
 }
 const ITEMS = new Map(DOODLES.map((d) => [d.id, newDoodle(d.id)]))
 

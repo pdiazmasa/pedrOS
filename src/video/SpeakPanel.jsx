@@ -33,10 +33,10 @@ export default function SpeakPanel({ folder, text: first = '', short = false, on
     await player.current.play()
   })
   const make = () => run(async () => { hush(); const made = await speak(text, how, folder, setSaid); await onDone(made, how); setSaid('Puesto en el montaje.') })
-  if (!canSpeak) return <p className="p-3 text-center text-sm text-muted-foreground">Para esto hace falta la última versión del programa de Windows. Ciérralo y vuelve a abrirlo.</p>
+  if (!canSpeak) return <p className="p-3 text-center text-sm text-muted-foreground">Reinicia Editeitor para actualizarlo.</p>
   return (
     <div className="space-y-2.5">
-      {!short && <textarea aria-label="Texto que leer" rows={6} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} placeholder="Escribe o pega aquí lo que quieres que se lea…" className={`${FIELD} !h-auto resize-y py-2 leading-relaxed`} />}
+      {!short && <textarea aria-label="Texto que leer" rows={6} value={text} maxLength={20000} onChange={(e) => setText(e.target.value)} placeholder="Texto" className={`${FIELD} !h-auto resize-y py-2 leading-relaxed`} />}
       <div className="flex gap-1.5">
         <select aria-label="Voz del narrador" value={how.voice} onChange={(e) => { hush(); change({ voice: e.target.value }) }} className={FIELD}>
           <optgroup label="Mujer">{VOICES.filter((v) => v.woman).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</optgroup>
@@ -45,9 +45,9 @@ export default function SpeakPanel({ folder, text: first = '', short = false, on
         <button type="button" disabled={busy} onClick={trying ? hush : sample} className={`flex shrink-0 items-center gap-1.5 ${SECONDARY}`}>{trying ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}{trying ? 'Parar' : 'Probar'}</button>
       </div>
       <Slider label="Velocidad" value={how.speed} min={0.7} max={1.5} step={0.05} scale={1} digits={2} rest={1} suffix="×" onChange={(speed) => change({ speed })} />
-      <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={how.captions} onChange={(e) => change({ captions: e.target.checked })} className="accent-[#0a84ff]" />Poner también los subtítulos</label>
+      <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={how.captions} onChange={(e) => change({ captions: e.target.checked })} className="accent-[#0a84ff]" />Con subtítulos</label>
       <button type="button" disabled={busy || !text.trim()} onClick={make} className={`flex w-full items-center justify-center gap-1.5 ${PRIMARY}`}>{busy && <LoaderCircle className="h-4 w-4 animate-spin" />}Leer en voz alta</button>
-      <p role="status" className="min-h-4 text-xs text-muted-foreground">{said || (short ? '' : 'La primera vez se baja la voz (130 MB). Después funciona sin internet.')}</p>
+      <p role="status" className="min-h-4 text-xs text-muted-foreground">{said}</p>
     </div>
   )
 }

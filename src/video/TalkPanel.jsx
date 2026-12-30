@@ -105,15 +105,15 @@ export default function TalkPanel({ project, files, clock, edit, onSeek, onCover
     event.stopPropagation()
   }
 
-  if (!voices.length) return <p className="p-3 text-center text-sm text-muted-foreground">Pon en el montaje un vídeo o una grabación con voz.</p>
+  if (!voices.length) return <p className="p-3 text-center text-sm text-muted-foreground">Pon en el montaje algo con voz</p>
   if (!data) return <p role="status" className="p-3 text-center text-sm text-muted-foreground">Leyendo…</p>
   const missing = data.missing
   return (
     <div className="space-y-2">
       {missing.length > 0 && (
         <div className="space-y-2 rounded-lg bg-surface-elevated p-3 text-sm">
-          <p>{!words.length ? 'Escucho lo que se dice y te lo enseño escrito. Al borrar una frase, el vídeo se corta solo.' : `Falta escuchar ${missing.length === 1 ? 'un archivo' : `${missing.length} archivos`}.`}</p>
-          {waiting ? <p role="status" className="text-muted-foreground">Escuchando… Puedes seguir editando.</p>
+          <p>{!words.length ? 'Borra una frase y el vídeo se corta solo.' : `Falta escuchar ${missing.length === 1 ? '1 archivo' : `${missing.length} archivos`}.`}</p>
+          {waiting ? <p role="status" className="text-muted-foreground">Escuchando…</p>
             : canTranscribe() ? <button type="button" onClick={() => { const known = missing.map((id) => files.find((f) => f.id === id) ?? { id, kind: project.media[id].kind, file: { name: project.media[id].name } }); study(known, ['listen'], 'es').then(() => setTurn((n) => n + 1), (e) => setSaid(e.message)) }} className={`w-full ${PRIMARY}`}>Pasar a texto</button> : <p className="text-muted-foreground">Hace falta el programa de Windows.</p>}
         </div>
       )}
@@ -125,7 +125,7 @@ export default function TalkPanel({ project, files, clock, edit, onSeek, onCover
             <button type="button" title="Lo que se dice dos veces seguidas. En rojo." onClick={() => clean({ repeticiones: true }, 'Repeticiones')} className={SECONDARY}>Repeticiones</button>
           </div>
           {chosen ? <button type="button" onClick={() => erase(...chosen)} className={`flex w-full items-center justify-center gap-1.5 ${PRIMARY}`}><Scissors className="h-4 w-4" />{chosen[0] === chosen[1] ? 'Quitar la palabra' : `Quitar ${chosen[1] - chosen[0] + 1} palabras`} (Supr)</button>
-            : <p role="status" className="py-1 text-xs text-muted-foreground">{said || 'Marca palabras con el ratón y pulsa Supr.'}</p>}
+            : <p role="status" className="py-1 text-xs text-muted-foreground">{said || 'Marca palabras para cortarlas'}</p>}
           {chosen && (
             <div className="grid grid-cols-3 gap-1.5">
               <button type="button" title="Suena un pitido encima y lo dicho no se oye" onClick={() => cover(true)} className={SECONDARY}>Pitido</button>
@@ -144,7 +144,7 @@ export default function TalkPanel({ project, files, clock, edit, onSeek, onCover
           <p className={`!h-auto text-center text-[11px] ${QUIET} pointer-events-none`}>{words.length} palabras · {Math.round(voices.reduce((n, v) => n + lengthOf(v), 0))} s</p>
         </>
       )}
-      {!words.length && !missing.length && <p className="p-3 text-center text-sm text-muted-foreground">Aquí no habla nadie.</p>}
+      {!words.length && !missing.length && <p className="p-3 text-center text-sm text-muted-foreground">No habla nadie</p>}
     </div>
   )
 }

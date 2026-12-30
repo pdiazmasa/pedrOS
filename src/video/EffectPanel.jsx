@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Color, Group, Prop, Slider } from './controls'
+import { Color, Group, Prop, Row, Slider } from './controls'
 import { EFFECTS } from './effects'
 import { FIELD, QUIET, SECONDARY, Segmented } from './kit'
 import { update } from './model'
@@ -21,7 +21,7 @@ function ZonePanel({ item, set, endGroup, context }) {
       const [next, lost] = await followZone(project, item.id, clock.get(), (p) => setSaid(`Siguiendo… ${Math.round(p * 100)} %`))
       const { keys } = next.effects.find((e) => e.id === item.id)
       edit((p) => update(p, item.id, { keys }))
-      setSaid(lost === null ? lens ? 'Listo.' : 'Listo. Repasa que la tape siempre.' : `La he perdido en ${minutes(lost)}. Ve ahí, colócala y corta la zona (S) para seguir desde ese punto.`)
+      setSaid(lost === null ? lens ? '' : 'Listo. Repásalo.' : `Se pierde en ${minutes(lost)}. Colócala ahí y corta (S) para seguir.`)
     } catch (e) { console.error('Seguir:', e); setSaid(e.message) } finally { setBusy(false) }
   }
   const lens = item.look === 'lens'
@@ -29,7 +29,7 @@ function ZonePanel({ item, set, endGroup, context }) {
     <div className="space-y-3">
       {lens && <Segmented label="Forma" options={[{ id: 'oval', label: 'Redonda' }, { id: 'box', label: 'Cuadrada' }]} value={item.shape} onChange={(shape) => set({ shape })} />}
       {lens && <Slider label="Aumento" value={item.amount ?? 0.4} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />}
-      {lens && <Color label="Borde" value={item.fill ?? '#ffffff'} onChange={(fill) => set({ fill }, 'fill')} onEnd={endGroup} />}
+      {lens && <Row label="Borde"><Color label="Borde" value={item.fill ?? '#ffffff'} onChange={(fill) => set({ fill }, 'fill')} onEnd={endGroup} /></Row>}
       {!lens && <Segmented label="Cómo se tapa" options={[{ id: 'blur', label: 'Desenfocar' }, { id: 'pixel', label: 'Pixelar' }, { id: 'solid', label: 'Cubrir' }]} value={item.look} onChange={(look) => set({ look })} />}
       {!lens && <Segmented label="Forma" options={[{ id: 'oval', label: 'Cara' }, { id: 'box', label: 'Matrícula' }]} value={item.shape} onChange={(shape) => set({ shape, tall: shape === 'box' ? 0.3 : 1.25 })} />}
       {lens ? null : item.look === 'solid' ? <Color label="Color" value={item.fill ?? '#000000'} onChange={(fill) => set({ fill }, 'fill')} onEnd={endGroup} /> : <Slider label="Intensidad" value={item.amount ?? 0.7} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />}
@@ -38,8 +38,8 @@ function ZonePanel({ item, set, endGroup, context }) {
         <Prop context={context} prop="x" label="Horizontal" min={-0.2} max={1.2} step={0.002} digits={1} rest={0.5} />
         <Prop context={context} prop="y" label="Vertical" min={-0.2} max={1.2} step={0.002} digits={1} rest={0.5} />
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={1.5} step={0.002} digits={1} />
-        <button type="button" disabled={busy} onClick={follow} className={`w-full ${SECONDARY}`}>{lens ? 'Que siga lo que amplía' : 'Que siga lo que tapa'}</button>
-        <p role="status" className="text-xs text-muted-foreground">{said || 'Colócala encima en el visor y pulsa el botón: se moverá con lo que hay debajo.'}</p>
+        <button type="button" disabled={busy} onClick={follow} className={`w-full ${SECONDARY}`}>Seguir lo que hay debajo</button>
+        {said && <p role="status" className="text-xs text-muted-foreground">{said}</p>}
         {item.keys && !busy && <button type="button" onClick={() => { set({ keys: undefined }); setSaid('') }} className={`w-full ${QUIET}`}>Dejarla quieta</button>}
       </Group>
     </div>
@@ -52,7 +52,6 @@ export default function EffectPanel({ item, set, endGroup, context, ...rest }) {
   if (item.type === 'adjust') {
     return (
       <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">Cambia el color de todo lo que tiene debajo.</p>
         <Slider label="Intensidad" value={item.amount ?? 1} onChange={(amount) => set({ amount }, 'amount')} onEnd={endGroup} />
         <ColorLook item={item} set={set} endGroup={endGroup} lut {...rest} />
         <GradePanel item={item} set={set} endGroup={endGroup} />

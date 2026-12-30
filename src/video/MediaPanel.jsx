@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { CopyPlus, Layers2, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
+import { Check, CopyPlus, Layers2, AudioLines, Blend, Captions, FolderOpen, FolderPlus, Plus, Search, Smile, Sparkles, SquarePlay, Star, TextSelect, Trash2, Type, WandSparkles } from 'lucide-react'
 import { carryFiles, draggable } from './carry'
 import { FIELD, Icon, PRIMARY, QUIET, SECONDARY, Segmented } from './kit'
 import { card } from './library'
 import { EFFECTS } from './effects'
 import { FILTERS } from './look'
-import { TRANSITIONS } from './model'
+import { clamp, FORMATS, TRANSITIONS } from './model'
 import { TEXT_STYLES } from './fonts'
 import { FolderCard, Trail } from './Folders'
 import Sample from './Sample'
@@ -25,16 +25,17 @@ const TABS = [
   { id: 'talk', label: 'Voz', icon: TextSelect }, { id: 'sticker', label: 'Pegatinas', icon: Smile }, { id: 'effect', label: 'Efectos', icon: Sparkles }, { id: 'transition', label: 'Transiciones', icon: Blend }, { id: 'captions', label: 'Subtítulos', icon: Captions }, { id: 'filter', label: 'Filtros', icon: WandSparkles },
 ]
 const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-2 gap-y-2.5'
+const SHELF = 'flex flex-wrap gap-1.5 after:grow-[999] after:content-[""]'
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** Pestañas del módulo: van en su barra. */
 export function MediaTabs({ tab, onTab }) {
   return (
-    <div role="tablist" className="@container flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+    <div role="tablist" className="@container flex min-w-0 flex-1 overflow-x-auto py-1 [scrollbar-width:none]">
       {TABS.map(({ id, label, icon }) => {
         const Shape = icon
         return (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} aria-label={label} title={label} onClick={() => onTab(id)} className={`flex h-12 min-w-8 flex-auto flex-col items-center justify-center gap-1 px-1 text-[10px] leading-none @min-[34rem]:text-[11px] ${tab === id ? 'text-link' : 'text-foreground-secondary hover:text-foreground'}`}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} aria-label={label} title={label} onClick={() => onTab(id)} className={`flex h-12 min-w-8 flex-auto flex-col items-center justify-center gap-1.5 rounded-lg px-1 text-[10px] leading-none transition-colors @min-[34rem]:text-[11px] ${tab === id ? 'text-link' : 'text-muted-foreground hover:text-foreground'}`}>
             <Shape className="h-[18px] w-[18px]" strokeWidth={1.6} /><span className={tab === id ? '' : '@max-[22rem]:hidden'}>{label}</span>
           </button>
         )
@@ -43,7 +44,8 @@ export function MediaTabs({ tab, onTab }) {
   )
 }
 
-function Card({ item, used, proxy, common, disabled, chosen, carried, onChoose, onAdd, onCommon }) {
+const ROW = 96 // alto de cada fila
+function Card({ item, tall, used, proxy, common, disabled, chosen, carried, onChoose, onAdd, onCommon }) {
   const ref = useRef(null)
   const [info, setInfo] = useState(null)
   useEffect(() => {
@@ -58,17 +60,36 @@ function Card({ item, used, proxy, common, disabled, chosen, carried, onChoose, 
   }, [item.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const broken = info?.broken
+  const [ratio, setRatio] = useState(tall ? 9 / 16 : 16 / 9)
+  const name = item.file.name
+  const drag = {
+    draggable: !broken, title: broken ? `${name}: no se puede leer` : name,
+    onClick: (e) => { if (!e.target.closest('button')) onChoose(item.id, e.ctrlKey || e.metaKey) },
+    onDragStart: (e) => { e.dataTransfer.setData('text/editator', item.id); carryFiles(e, carried); e.dataTransfer.effectAllowed = 'copy' },
+    onDoubleClick: () => !broken && !disabled && onAdd(item),
+  }
+  const star = <button type="button" aria-label={`${common ? 'Quitar de' : 'Guardar en'} comunes: ${name}`} title={common ? 'Quitar de comunes' : 'Tenerlo en todos los proyectos'} aria-pressed={common} onClick={() => onCommon(item)} className={`rounded-full p-1 focus-visible:opacity-100 group-hover:opacity-100 ${common ? 'text-[#ffd60a]' : 'opacity-0'}`}><Star className={`h-3.5 w-3.5 ${common ? 'fill-current' : ''}`} /></button>
+  const plus = !broken && <button type="button" aria-label={`Añadir ${name}`} disabled={disabled} onClick={() => onAdd(item)} className="rounded-full bg-primary p-1 text-primary-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"><Plus className="h-3.5 w-3.5" strokeWidth={2.5} /></button>
+  if (item.kind === 'audio') {
+    return (
+      <li ref={ref} {...drag} className={`group flex h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-foreground/[.07] ${broken ? 'opacity-40' : 'cursor-grab'} ${chosen ? 'bg-foreground/[.1]' : ''}`}>
+        <AudioLines className={`h-4 w-4 shrink-0 ${used ? 'text-link' : 'text-muted-foreground'}`} strokeWidth={1.75} />
+        <span className="min-w-0 flex-1 truncate">{name.replace(/\.[^.]+$/, '')}</span>
+        {star}{plus}
+        <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{info?.duration ? clock(info.duration) : ''}</span>
+      </li>
+    )
+  }
+  // En filas de la misma altura, cada una con su forma: nada se recorta ni queda con negro.
   return (
-    <li ref={ref} draggable={!broken} onClick={(e) => { if (!e.target.closest('button')) onChoose(item.id, e.ctrlKey || e.metaKey) }} onDragStart={(e) => { e.dataTransfer.setData('text/editator', item.id); carryFiles(e, carried); e.dataTransfer.effectAllowed = 'copy' }} onDoubleClick={() => !broken && !disabled && onAdd(item)} title={item.file.name} className={`group relative ${broken ? 'opacity-40' : 'cursor-grab'}`}>
-      <div className={`flex aspect-video items-center justify-center overflow-hidden rounded bg-background ring-link group-hover:ring-1 ${chosen ? 'ring-2' : ''}`}>
-        {info?.url ? <img src={info.url} alt="" draggable="false" className="h-full w-full object-contain" /> : item.kind === 'audio' && <AudioLines className="h-7 w-7 text-link" strokeWidth={1.5} />}
-      </div>
-      {used && <span className="absolute left-1 top-1 rounded-sm bg-black/75 px-1 text-[10px] text-[#fff]">Añadido</span>}
-      {proxy !== undefined && <span title="Proxy: copia ligera para editar" className={`absolute bottom-6 left-1 rounded-sm bg-black/75 px-1 text-[10px] tabular-nums ${proxy === 1 ? 'text-[#7ee2a8]' : 'text-[#fff]'}`}>{proxy === 1 ? 'Proxy' : `Proxy ${Math.round(proxy * 100)} %`}</span>}
-      {info?.duration && <span className="absolute right-1 top-1 rounded-sm bg-black/60 px-1 text-[10px] tabular-nums text-[#fff] group-hover:opacity-0">{clock(info.duration)}</span>}
-      <button type="button" aria-label={`${common ? 'Quitar de' : 'Guardar en'} comunes: ${item.file.name}`} title={common ? 'Quitar de comunes' : 'Guardar en comunes, para todos los proyectos'} aria-pressed={common} onClick={() => onCommon(item)} className={`absolute bottom-6 right-1 rounded-full bg-black/70 p-1 focus:opacity-100 group-hover:opacity-100 ${common ? 'text-[#ffd60a]' : 'text-[#fff] opacity-0'}`}><Star className={`h-3 w-3 ${common ? 'fill-current' : ''}`} /></button>
-      {!broken && <button type="button" aria-label={`Añadir ${item.file.name}`} disabled={disabled} onClick={() => onAdd(item)} className="absolute right-1 top-1 rounded-full bg-primary p-1 text-primary-foreground opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100"><Plus className="h-3.5 w-3.5" /></button>}
-      <span className="mt-1 block truncate text-[11px] text-muted-foreground">{broken ? 'No se puede leer' : item.file.name}</span>
+    <li ref={ref} {...drag} style={{ flex: `${ratio} 1 ${ratio * ROW}px`, height: ROW, maxWidth: ratio * ROW * 1.6 }} className={`group relative overflow-hidden rounded-md bg-foreground/[.06] ${broken ? 'opacity-40' : 'cursor-grab'} ${chosen ? 'outline-2 -outline-offset-2 outline-link' : ''}`}>
+      {info?.url && <img src={info.url} alt="" draggable="false" onLoad={(e) => setRatio(clamp(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight, 0.5, 2.4))} className="h-full w-full animate-appear object-cover" />}
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-1 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] font-medium tabular-nums text-[#fff]">
+        {used && <Check aria-label="Está en el montaje" className="h-3 w-3" strokeWidth={3} />}
+        {proxy !== undefined && proxy < 1 && <span title="Copia ligera para editar">{Math.round(proxy * 100)} %</span>}
+        <span className="ml-auto">{info?.duration ? clock(info.duration) : ''}</span>
+      </span>
+      <span className="absolute right-1 top-1 flex items-center gap-0.5 text-[#fff] [&_svg]:drop-shadow">{star}{plus}</span>
     </li>
   )
 }
@@ -79,11 +100,11 @@ function Presets({ list, onUse }) {
   if (!mine.length) return null
   return (
     <section className="mb-3">
-      <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">Tus preajustes</h3>
+      <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">Tuyos</h3>
       <div className={GRID}>
         {mine.map((p) => (
           <span key={p.id} className="group relative block">
-            <button type="button" aria-label={`Preajuste ${p.name}`} title={list === 'texts' ? 'Poner este texto' : 'Ponérselo a lo elegido'} onClick={() => onUse(p.id)} className="w-full text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary">{list === 'texts' ? <StyleSample style={p.item} label={(p.item.text ?? p.name).slice(0, 12)} /> : list === 'clips' ? <Sample filter={p.item.filter} color={p.item.color} grade={p.item.grade} /> : <span className="flex aspect-video items-center justify-center bg-surface-elevated"><Star className="h-5 w-5 text-link" /></span>}</span><span className="block truncate">{p.name}</span></button>
+            <button type="button" aria-label={`Preajuste ${p.name}`} title={list === 'texts' ? 'Poner este texto' : 'Ponérselo a lo elegido'} onClick={() => onUse(p.id)} className="w-full text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent transition-[outline-color] hover:outline-link">{list === 'texts' ? <StyleSample style={p.item} label={(p.item.text ?? p.name).slice(0, 12)} /> : list === 'clips' ? <Sample filter={p.item.filter} color={p.item.color} grade={p.item.grade} /> : <span className="flex aspect-video items-center justify-center bg-surface-elevated"><Star className="h-5 w-5 text-link" /></span>}</span><span className="block truncate">{p.name}</span></button>
             <button type="button" aria-label={`Borrar el preajuste ${p.name}`} title="Borrar" onClick={() => dropPreset(p.id)} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-[#fff] opacity-0 focus:opacity-100 group-hover:opacity-100"><Trash2 className="h-3 w-3" /></button>
           </span>
         ))}
@@ -97,6 +118,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
+  const tall = FORMATS[project.format][0] < FORMATS[project.format][1]
   const isMedia = tab === 'video' || tab === 'audio'
   const sounds = tab === 'audio' && canSfx && ['efectos', 'musica'].includes(place) ? place : null
   const reading = tab === 'audio' && canSfx && place === 'narrador'
@@ -131,7 +153,7 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
     setPicked([])
     setNaming(id)
   }
-  const cardOf = (item) => <Card key={item.id} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />
+  const cardOf = (item) => <Card key={item.id} tall={tall} item={item} chosen={picked.includes(item.id)} carried={picked.includes(item.id) ? picked : [item.id]} onChoose={choose} used={used.has(item.id)} proxy={proxyOf(item.id)} common={starred.has(item.id)} onCommon={onCommon} disabled={busy} onAdd={onAdd} />
   return (
     <div className="flex min-h-0 flex-1 flex-col" onDrop={(e) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); onDropFiles(e.dataTransfer) }}>
       {isMedia && !reading && (
@@ -156,31 +178,32 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
       {isMedia && <div className={`px-2 pb-1 ${reading ? 'pt-2' : ''}`}><Segmented label="Archivos" options={[{ id: 'project', label: 'Este vídeo' }, { id: 'common', label: 'Comunes' }, ...(tab === 'audio' && canSfx ? [{ id: 'efectos', label: 'Efectos' }, { id: 'musica', label: 'Música' }, { id: 'narrador', label: 'Narrador' }] : [])]} value={sounds ?? (reading ? 'narrador' : place === 'common' ? 'common' : 'project')} onChange={setPlace} /></div>}
       {sorted?.trail.length > 0 && <Trail trail={sorted.trail} onOpen={setHere} change={onShelf} />}
       <div key={`${tab}-${place}`} className="min-h-0 flex-1 overflow-y-auto p-2.5">
-        {isMedia && place === 'common' && !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Guarda aquí lo que uses en todos los vídeos, como un final o un logo: pulsa la estrella de un archivo o Importar.</p>}
+        {isMedia && place === 'common' && !shown.length && <p className="p-3 text-center text-xs text-muted-foreground">Lo que marques con la estrella estará en todos los proyectos.</p>}
         {sounds && <SoundGallery key={sounds} kind={sounds} query={query} busy={busy} onAdd={onSound} />}
         {isMedia && !sounds && !reading && place === 'project' && !files.some((f) => (tab === 'video' ? ['video', 'image'].includes(f.kind) : f.kind === tab)) && (
           <button type="button" onClick={() => (canFolder && !folder ? onFolder() : onPick(tab))} className="flex w-full flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground hover:border-link hover:text-foreground">
             <FolderOpen className="h-7 w-7" strokeWidth={1.4} />
-            <span>{canFolder && !folder ? 'Elige la carpeta donde están tus vídeos. Puede ser de Google Drive.' : `Pulsa para añadir ${tab === 'audio' ? 'música o sonidos' : 'vídeos y fotos'}, o arrástralos desde Windows.`}</span>
+            <span>{canFolder && !folder ? 'Elegir carpeta' : tab === 'audio' ? 'Añadir audio' : 'Añadir vídeos y fotos'}</span>
           </button>
         )}
-        {sorted?.trail.length > 0 && !sorted.files.length && !sorted.folders.length && <p className="p-3 text-center text-xs text-muted-foreground">Carpeta vacía. Arrastra archivos hasta aquí desde «Medios».</p>}
+        {sorted?.trail.length > 0 && !sorted.files.length && !sorted.folders.length && <p className="p-3 text-center text-xs text-muted-foreground">Vacía</p>}
         {alike?.busy && tab === 'video' && <p role="status" className="pb-2 text-center text-xs text-muted-foreground">{alike.busy}</p>}
         {grouped && !grouped.length && <p className="pb-2 text-center text-xs text-muted-foreground">No hay tomas parecidas.</p>}
-        {grouped && grouped.map((ids) => { const list = ids.map((id) => shown.find((f) => f.id === id)).filter(Boolean); return list.length > 1 && <section key={ids[0]} aria-label="Tomas parecidas" className="mb-3 rounded-lg bg-surface-elevated p-2"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{list.length} parecidas</h3><ul className={GRID}>{list.map(cardOf)}</ul></section> })}
+        {grouped && grouped.map((ids) => { const list = ids.map((id) => shown.find((f) => f.id === id)).filter(Boolean); return list.length > 1 && <section key={ids[0]} aria-label="Tomas parecidas" className="mb-3 rounded-lg bg-surface-elevated p-2"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{list.length} parecidas</h3><ul className={SHELF}>{list.map(cardOf)}</ul></section> })}
         {grouped && grouped.length > 0 && visible.length > 0 && <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">Únicas</h3>}
-        {isMedia && !sounds && !reading && <ul className={GRID}>{sorted?.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}{visible.map(cardOf)}</ul>}
+        {sorted?.folders.length > 0 && !sounds && !reading && <ul className={`mb-3 ${GRID}`}>{sorted.folders.map((f) => <FolderCard key={f.id} folder={f} naming={naming === f.id} onNaming={setNaming} onOpen={(id) => { setHere(id); setPicked([]) }} change={onShelf} />)}</ul>}
+        {isMedia && !sounds && !reading && <ul className={tab === 'audio' ? 'space-y-0.5' : SHELF}>{visible.map(cardOf)}</ul>}
         {tab === 'talk' && talk}
         {reading && narrator}
         <Presets list={{ text: 'texts', filter: 'clips', audio: 'audio', effect: 'effects' }[tab]} onUse={onPreset} />
         {tab === 'text' && (
           <div className={GRID}>
-            {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded hover:ring-2 hover:ring-primary"><StyleSample style={values} label={label} /></button>)}
+            {TEXT_STYLES.map(({ id, label, values }) => <button key={id} type="button" aria-label={label} {...draggable('text', id)} onClick={() => onText(id)} className="overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent transition-[outline-color] hover:outline-link"><StyleSample style={values} label={label} /></button>)}
           </div>
         )}
         {tab === 'sticker' && (
           <div className="mb-4 space-y-3">
-            <h2 className="text-sm font-semibold">Dibujos animados</h2>
+            <h2 className="text-sm font-semibold">Dibujos</h2>
             <DrawingStyle drawing={project.drawing} onChange={onDrawing} />
             <DoodleGrid drawing={project.drawing} own={[...new Map(project.texts.filter((t) => t.parts).map((t) => [JSON.stringify(t.parts), t])).values()]} onPick={(id) => onShape(`doodle:${id}`)} onOwn={onOwnDoodle} extra={(id) => draggable('shape', `doodle:${id}`)} />
           </div>
@@ -189,27 +212,27 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
         {tab === 'sticker' && <div className="grid grid-cols-[repeat(auto-fill,minmax(3rem,1fr))] gap-1">{STICKERS.map((s) => <button key={s} type="button" aria-label={`Pegatina ${s}`} {...draggable('sticker', s)} onClick={() => onSticker(s)} className="aspect-square rounded text-3xl leading-none hover:bg-surface-elevated">{s}</button>)}</div>}
         {tab === 'effect' && (
           <>
-            <div className="mb-2.5 grid grid-cols-2 gap-1.5">
-              <button type="button" title="Desenfoca o tapa una cara, una matrícula…" {...draggable('effect', 'zone')} onClick={() => onEffect('zone')} className={SECONDARY}>Tapar una zona</button>
-              <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={SECONDARY}>Capa de ajuste</button>
-              <button type="button" title="Amplía un detalle, como una lupa" {...draggable('effect', 'lens')} onClick={() => onEffect('lens')} className={`col-span-2 ${SECONDARY}`}>Lupa</button>
+            <div className="mb-3 grid grid-cols-3 gap-1.5">
+              <button type="button" title="Desenfoca o tapa una cara, una matrícula…" {...draggable('effect', 'zone')} onClick={() => onEffect('zone')} className={SECONDARY}>Tapar</button>
+              <button type="button" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={SECONDARY}>Ajuste</button>
+              <button type="button" title="Amplía un detalle, como una lupa" {...draggable('effect', 'lens')} onClick={() => onEffect('lens')} className={SECONDARY}>Lupa</button>
             </div>
             <div className={GRID}>
-              {EFFECTS.map(({ id, label }) => <button key={id} type="button" {...draggable('effect', id)} onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample effect={id} /></span>{label}</button>)}
+              {EFFECTS.map(({ id, label }) => <button key={id} type="button" {...draggable('effect', id)} onClick={() => onEffect(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent transition-[outline-color] hover:outline-link"><Sample effect={id} /></span>{label}</button>)}
             </div>
           </>
         )}
         {tab === 'captions' && children}
         {tab === 'transition' && (
           [...new Set(TRANSITIONS.slice(1).map((t) => t.group))].map((group) => <section key={group} className="mb-3"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{group}</h3><div className={GRID}>
-            {TRANSITIONS.filter((t) => t.group === group).map(({ id, label }) => <button key={id} type="button" {...draggable('transition', id)} onClick={() => onTransition(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample transition={id} /></span>{label}</button>)}
+            {TRANSITIONS.filter((t) => t.group === group).map(({ id, label }) => <button key={id} type="button" {...draggable('transition', id)} onClick={() => onTransition(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent transition-[outline-color] hover:outline-link"><Sample transition={id} /></span>{label}</button>)}
           </div></section>)
         )}
         {tab === 'filter' && (
           <>
           <button type="button" title="Cambia el color de todo lo que tenga debajo" {...draggable('effect', 'adjust')} onClick={() => onEffect('adjust')} className={`mb-2.5 w-full ${SECONDARY}`}>Capa de ajuste</button>
           {[...new Set(FILTERS.map((f) => f.group))].map((group) => <section key={group} className="mb-3"><h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{group}</h3><div className={GRID}>
-            {FILTERS.filter((f) => f.group === group).map(({ id, label }) => <button key={label} type="button" {...draggable('filter', id)} onClick={() => onFilter(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded hover:ring-2 hover:ring-primary"><Sample filter={{ id, amount: 1 }} /></span>{label}</button>)}
+            {FILTERS.filter((f) => f.group === group).map(({ id, label }) => <button key={label} type="button" {...draggable('filter', id)} onClick={() => onFilter(id)} className="text-left text-[11px] text-muted-foreground hover:text-foreground"><span className="mb-1 block overflow-hidden rounded-md outline-2 -outline-offset-2 outline-transparent transition-[outline-color] hover:outline-link"><Sample filter={{ id, amount: 1 }} /></span>{label}</button>)}
           </div></section>)}
           </>
         )}

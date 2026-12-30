@@ -41,6 +41,13 @@ export async function deleteProject(project, others) {
 const DELAY = 800
 const STEPS = 100
 
+/** Lo mismo por dentro, sin mirar el orden de las claves (la base de datos las reordena) ni las que no tienen valor. */
+function alike(a, b) {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return (a ?? null) === (b ?? null)
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => alike(a[k], b[k]))
+}
+
 export function useProject(id) {
   const [state, setState] = useState({ project: null, name: '', past: [], future: [], failed: false })
   const [unsaved, setUnsaved] = useState(false) // no se ha podido guardar
@@ -56,7 +63,7 @@ export function useProject(id) {
 
   const apply = useCallback((next) => { current.current = next.project; title.current = next.name; setState(next) }, [])
 
-  /** Guarda en este ordenador lo que hay ahora. `dirty`: aún no está en la nube. */
+/** Guarda en este ordenador lo que hay ahora. `dirty`: aún no está en la nube. */
   const keep = useCallback(() => {
     clearTimeout(draft.current)
     draft.current = null
@@ -64,8 +71,13 @@ export function useProject(id) {
     keepDraft({ id, name: title.current, updated_at: new Date().toISOString(), rev: saved.current.rev, project: current.current, dirty: current.current !== saved.current.project }).catch((e) => console.warn('Copia local:', e))
   }, [id])
 
+  const sent = useRef([]) // lo que se mandó a guardar y no se sabe si llegó
   /** Pone la versión de fuera; la que había se recupera con Deshacer. */
   const accept = useCallback((row) => {
+    // Lo que mandamos sí llegó, pero se perdió la respuesta: no hay nada nuevo que poner, y lo de ahora sigue sin subir.
+    const arrived = sent.current.find((project) => alike(row.data, project))
+    sent.current = []
+    if (arrived) { saved.current = { rev: row.rev, project: arrived }; return }
     const data = tidy(row.data)
     saved.current = { rev: row.rev, project: data }
     group.current = null
@@ -82,20 +94,21 @@ export function useProject(id) {
     if (!saved.current || project === saved.current.project) { setPending(false); return }
     saving.current = true
     try {
-      const rows = await unwrap(supabase.from('video_projects').update({ data: project }).eq('id', id).eq('rev', saved.current.rev).select('rev'))
-      if (rows.length) saved.current = { rev: rows[0].rev, project }
+      const rows = await unwrap(supabase.from('video_projects').update({ data: project }).eq('id', id).eq('rev', saved.current.rev).select('rev').abortSignal(AbortSignal.timeout(20000)))
+      if (rows.length) { saved.current = { rev: rows[0].rev, project }; sent.current = [] }
       else accept(await unwrap(supabase.from('video_projects').select('name, data, rev').eq('id', id).single()))
       setUnsaved(false)
       setPending(current.current !== saved.current.project)
       keep()
     } catch (e) {
       console.error('Guardar proyecto:', e)
+      sent.current = [...sent.current, project].slice(-5)
       setUnsaved(true)
       timer.current = setTimeout(save, 5000)
     } finally {
       saving.current = false
     }
-    if (current.current !== project && saved.current.project === project) timer.current = setTimeout(save, DELAY)
+    if (current.current !== saved.current?.project && !sent.current.length) timer.current = setTimeout(save, DELAY)
   }, [accept, id, keep])
 
   const load = useCallback(async () => {
