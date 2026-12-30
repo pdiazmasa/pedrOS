@@ -18,14 +18,14 @@ import CutPanel, { QuickCut } from './CutPanel'
 import { isCrossing } from './crossing'
 import { hushJoints } from './jointSound'
 import { canSound } from './whoosh'
-import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, resetPlace, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption } from './model'
+import { isSticker, BLENDS, captionText, cutSilences, detachAudio, joined, layout, newTransition, putTransition, rampJoint, resetPlace, splitAt, styleCaptions, toClip, toOverlay, TRANSITIONS, transitionOf, update, updateClips, writeCaption, voicesOf } from './model'
 import { hearMusic, marksOf } from './beats'
 import Punch from './Punch'
 import { BANDS } from './sound'
 import SpeedPanel from './SpeedPanel'
 import FxPanel from './FxPanel'
 import GradePanel from './GradePanel'
-import { gainOf } from './tasks'
+import { gainOf, markVoices } from './tasks'
 import { minutes } from './useTime'
 import TextPanel, { StickerPanel } from './TextPanel'
 import Sample from './Sample'
@@ -370,7 +370,6 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
       setBusy(false)
     }
   }
-  const captions = project.captions.length > 0
   const apart = Boolean(item.matte && item.person)
   const mine = apart && whose === 'person'
   const shown = mine ? { ...item, color: undefined, filter: undefined, lut: undefined, grade: undefined, ...item.person } : item
@@ -425,7 +424,7 @@ export default function Inspector({ project, found, edit, endGroup, clock, onSee
 
       {section === 'sound' && (
         <Sound item={item} media={media} set={set} context={context} endGroup={endGroup}>
-          {list === 'audio' && <Toggle label="Bajar cuando se habla" checked={Boolean(item.duck)} disabled={!captions && !item.duck} onChange={(on) => set({ duck: on || undefined })}>{!captions && <span className="ml-1 text-muted-foreground">· con subtítulos</span>}</Toggle>}
+          {list === 'audio' && <Toggle label="Bajar cuando se habla" checked={Boolean(item.duck)} onChange={async (on) => { if (!on) { set({ duck: undefined }); return } const known = await markVoices(project); edit((p) => update({ ...p, media: { ...p.media, ...Object.fromEntries(Object.entries(known.media).filter(([id, m]) => m.talk && p.media[id])) } }, item.id, { duck: true })) }}>{item.duck && !voicesOf(project).length && <span className="ml-1 text-muted-foreground">· falta transcribir la voz</span>}</Toggle>}
           {list === 'clips' && !nested && (
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button type="button" onClick={() => edit((p) => detachAudio(p, item.id))} className={SECONDARY}>Separar audio</button>

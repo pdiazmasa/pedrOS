@@ -177,6 +177,17 @@ export function dropParts(project, id, holes) {
   return keepParts(project, id, without([[item.in, item.out]], holes))
 }
 
+/** Apunta en qué archivos del montaje se habla, según su transcripción, para que la música baje ahí. */
+export async function markVoices(project) {
+  const media = { ...project.media }
+  for (const [id, m] of Object.entries(media)) {
+    if (m.talk || !['audio', 'video'].includes(m.kind)) continue
+    const notes = await notesOf(id)
+    if (notes?.words?.length > 2 && !notes.music) media[id] = { ...m, talk: true }
+  }
+  return Object.keys(media).some((id) => media[id] !== project.media[id]) ? { ...project, media } : project
+}
+
 /* ── Al ritmo ── */
 /** Segundos del montaje en los que cambia de plano. */
 export async function slotsOf(project, musicId, { every = 2, from, to }) {

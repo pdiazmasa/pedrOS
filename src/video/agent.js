@@ -240,7 +240,13 @@ export const SOLO = {
     if (!chosen.length) throw new Error('no hay tomas analizadas: usa antes {op:"analizar"}')
     return { elegidas: chosen.map((f) => ({ id: f.id, nombre: f.file.name })), fuera: whyLeft(left) }
   },
-  golpes: async ({ desde = 0, hasta = Infinity }, { live }) => hitTimes(live.current.project, desde, hasta),
+  golpes: async ({ desde = 0, hasta = Infinity }, { live }) => {
+    const { pulso, tresillo, fuertes, ...rest } = await hitTimes(live.current.project, desde, hasta)
+    // Una canción entera son cientos de números: enteros solo si se pide un tramo.
+    const long = pulso.length > 48
+    const strong = long ? [...fuertes].sort((a, b) => b.force - a.force).slice(0, 32).sort((a, b) => a.at - b.at) : fuertes
+    return { ...rest, fuertes: strong.map((h) => [h.at, h.force]), ...(!long && { pulso, tresillo }), nota: `sube: segundos en que la canción gana fuerza (guarda ahí lo mejor); baja: en que se calma. fuertes: [segundo, fuerza de 0 a 1].${long ? ' Solo los 32 más fuertes; para verlos todos, el pulso y el tresillo, pide un tramo con desde y hasta.' : ''}` }
+  },
   guia_animacion: async () => ({ guia: ANIMATION_GUIDE }),
   async sonar_transiciones({ ids, quitar }, { live, done }) {
     const before = live.current.project

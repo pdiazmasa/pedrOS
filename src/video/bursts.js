@@ -1,19 +1,48 @@
 /** Recursos de Pedro, medidos en sus proyectos: partir una toma en golpes que saltan hacia delante y abrir ventanas a otra toma. */
-import { notesOf } from './library'
+import { CanvasSink } from 'mediabunny'
+import { notesOf, preview } from './library'
 import { find, FORMATS, lengthOf, newId, slip, splitAt } from './model'
 import { clean } from './pick'
 import { sourceFrom } from './speed'
 
-const JUMP = 3.5 // s que suele saltar entre trozo y trozo
+const JUMPS = [3.5, 5, 2.5, 7] // s que puede saltar entre trozo y trozo, del más suyo al menos
+const CLEAR = 13 // de 255: cuánto tiene que cambiar la imagen para que se note el salto
 const LEAST = 0.8 // s: con menos, no parece un corte sino un fallo
 const r3 = (n) => Math.round(n * 1000) / 1000
 
+/** Cuánto cambia la imagen entre los trozos, mirada en pequeño: lo que menos cambia entre dos seguidos. */
+async function changeOf(id, times) {
+  const video = (await preview(id, 'video'))?.video
+  if (!video) return Infinity
+  const [w, h] = [18, 18]
+  const context = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })
+  const seen = []
+  for await (const frame of new CanvasSink(video, { width: w, height: h, fit: 'fill', poolSize: 1 }).canvasesAtTimestamps(times)) {
+    if (!frame) continue
+    context.drawImage(frame.canvas, 0, 0)
+    seen.push(context.getImageData(0, 0, w, h).data)
+  }
+  const apart = seen.slice(1).map((b, i) => { const a = seen[i]; let sum = 0; for (let k = 0; k < a.length; k += 4) sum += Math.abs(a[k] - b[k]) + Math.abs(a[k + 1] - b[k + 1]) + Math.abs(a[k + 2] - b[k + 2]); return sum / (w * h * 3) })
+  return Math.min(...apart)
+}
+/** Los saltos posibles, el que más se nota primero: [{ starts, change }]. */
+async function choose(item, media, parts, bad) {
+  const options = []
+  for (const jump of JUMPS) {
+    const starts = startsOf(item, media, parts, bad, jump)
+    if (!starts || options.some((o) => Math.abs(o.starts.at(-1) - starts.at(-1)) < 0.3)) continue
+    const half = (item.out - item.in) / parts / 2
+    options.push({ starts, change: await changeOf(item.media, starts.map((s) => s + half)) })
+    if (options.at(-1).change > CLEAR * 1.6) break
+  }
+  return options.sort((a, b) => b.change - a.change)
+}
 /** Dónde empezaría cada trozo en el original, o null si la toma no da para tanto. */
-function startsOf(item, media, parts, bad) {
+function startsOf(item, media, parts, bad, wanted = JUMPS[2]) {
   const piece = (item.out - item.in) / parts
   const [from, to] = clean([[0, media.duration]], bad).find(([a, b]) => item.in >= a - 0.05 && item.in < b) ?? [0, media.duration]
   const room = to - from - piece
-  const jump = Math.min(JUMP, room / (parts - 1))
+  const jump = Math.min(wanted, room / (parts - 1))
   if (jump < piece + LEAST) return null
   const first = Math.max(from, Math.min(item.in, to - piece - jump * (parts - 1)))
   return Array.from({ length: parts }, (_, i) => first + i * jump)
@@ -25,10 +54,12 @@ export async function canBurst(project, id, parts = 2) {
   return list === 'clips' && media?.kind === 'video' && !item.hold && !item.curve && !item.reverse && !item.matte && Boolean(startsOf(item, media, parts, (await notesOf(item.media))?.bad))
 }
 /** La misma toma en trozos iguales y seguidos; cada uno, unos segundos más adelante. Lo que ocupa no cambia. */
-export async function burst(project, id, parts = 2) {
+export async function burst(project, id, parts = 2, least = 0) {
   if (!(await canBurst(project, id, parts))) throw new Error('esa toma es corta para partirla en golpes: hace falta que siga pasando algo más adelante')
   const { item } = find(project, id)
-  const starts = startsOf(item, project.media[item.media], parts, (await notesOf(item.media))?.bad)
+  const [best] = await choose(item, project.media[item.media], parts, (await notesOf(item.media))?.bad)
+  if (best.change < least) return null
+  const { starts } = best
   const length = lengthOf(item)
   const before = new Set(project.clips.map((c) => c.id))
   let next = splitAt(project, id, Array.from({ length: parts - 1 }, (_, i) => sourceFrom(item, (length * (i + 1)) / parts)))
@@ -54,7 +85,9 @@ export async function sprinkle(project, ids, ups = []) {
       const long = lengthOf(placed[i])
       const parts = i === up && long >= 1.1 && (await canBurst(next, placed[i].id, 4)) ? 4 : 2
       if (long / parts < 0.25 || !(await canBurst(next, placed[i].id, parts))) continue
-      next = await burst(next, placed[i].id, parts)
+      const done = await burst(next, placed[i].id, parts, CLEAR)
+      if (!done) continue
+      next = done
       spots.push(r3(placed[i].at))
       last = i
       break

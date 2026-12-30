@@ -8,7 +8,7 @@ import { ANIMATIONS } from './animate'
 import { hearMusic, marksOf } from './beats'
 import { calmDown, hitTimes, punch, PUNCHES, WHEN } from './hits'
 import { phrases, progress, study } from './catalog'
-import { burst, openWindows, sprinkle, turnOf } from './bursts'
+import { burst, canBurst, openWindows, sprinkle, turnOf } from './bursts'
 import { chooseTakes, clean as visible, whyLeft } from './pick'
 import { alikeGroups } from './similar'
 import { LOOPS } from './animate'
@@ -28,10 +28,9 @@ import { loadLuts, LOGS } from './lut'
 import { loadMattes, matteState } from './matte'
 import {
   BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
-  clipsEnd, roll,
-} from './model'
+  clipsEnd, roll, voicesOf } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
-import { cleanTalk, dropParts, gainOf, placePairs, slotsOf, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
+import { cleanTalk, dropParts, gainOf, markVoices, placePairs, slotsOf, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
 import { drawFrame } from './render'
@@ -377,7 +376,7 @@ export async function annotate(state) {
     const { duration, width, height, best, bad, shake, light, cuts, words, mics, music, when: shot } = notes
     return {
       ...a, ...(duration && { duracion: duration, ...(width && { tamano: `${width}×${height}` }) }),
-      ...(music && { musica: music }),
+      ...(music && { musica: music }), ...(music === false && { musica: 'sin un tempo claro: corta con {op:"golpes"}, en «fuertes»' }),
       ...(best && { mejores_tramos: best, temblor: shake, luz: light, ...(bad?.length && { no_se_ve: bad }), ...(cuts.length && { cambios_de_plano: cuts }) }),
       ...(words && { se_dice: phrases(words) }),
       ...(shot && { grabado: new Date(shot).toISOString().slice(0, 19) }),
@@ -545,7 +544,7 @@ async function withLut(project, values, files) {
 }
 
 const OPS = {
-  async anadir(project, { archivo, tiempo, posicion, capa, valores }, files) {
+  async anadir(project, { archivo, tiempo, posicion, capa, valores }, files, say) {
     const item = await bring(project, archivo, files)
     if (item.kind === 'lut') throw new Error('una LUT se pone con «cambiar» en un clip')
     const before = new Set(['clips', 'audio', 'overlays'].flatMap((l) => project[l].map((i) => i.id)))
@@ -564,11 +563,14 @@ const OPS = {
     }
     if (!valores) return next
     added = need(next, added.id)
+    if (item.duration && valores.out > item.duration + 0.05) say(`«${item.name}» dura ${r2(item.duration)} s: «out» se queda ahí y lo que falte es un hueco`)
+    if (valores.duck) next = await markVoices(next)
     return update(await withLut(next, valores, files), added.item.id, withMask(clean(FIELDS[added.list], valores, REQUIRED[added.list]), added.item, next))
   },
   async partir_en_golpes(project, { id, veces = 2 }) {
     need(project, id, 'clips')
     if (![2, 3, 4].includes(veces)) throw new Error('«veces» es 2, 3 o 4')
+    if (!(await canBurst(project, id, veces))) throw new Error(`«${project.media[need(project, id).item.media]?.name}» es corta para partirla en ${veces} golpes: no sigue lo bastante después de lo que se ve. Prueba con menos golpes o con otra toma`)
     return burst(project, id, veces)
   },
   /** Otra toma vista por 2 o 3 ventanas sobre lo que haya. */
@@ -620,15 +622,21 @@ const OPS = {
     const [next, id] = addText(project, 0, TEXT_STYLES.find((t) => t.id === estilo)?.values)
     return update(next, id, clean(FIELDS.texts, valores, REQUIRED.texts))
   },
-  async cambiar(project, { id, ids, valores }, files) {
+  async cambiar(project, { id, ids, valores }, files, say) {
     if (ids !== undefined) {
       const all = ids === 'clips' ? project.clips.map((c) => c.id) : ids
       if (!Array.isArray(all) || !all.length) throw new Error('«ids» es una lista, o "clips" para todos los de la pista principal')
-      for (const one of all) project = await OPS.cambiar(project, { id: one, valores }, files)
+      for (const one of all) project = await OPS.cambiar(project, { id: one, valores }, files, say)
       return project
     }
     const { list, item } = need(project, id)
     const values = clean(FIELDS[list], valores, REQUIRED[list])
+    const total = project.media[item.media]?.duration
+    if (total && values.out > total + 0.05) say?.(`«${project.media[item.media].name}» dura ${r2(total)} s: «out» se queda ahí`)
+    if (values.duck) {
+      project = await markVoices(project)
+      if (!voicesOf(project).length) say?.('«duck» no hace nada todavía: transcribe la voz o ponle subtítulos')
+    }
     if (values.hold && !item.hold) throw new Error('«hold» solo vale para fotos y congelados; usa «congelar»')
     if ('hold' in values && !values.hold) throw new Error('«hold» no se puede quitar')
     if ('duration' in values && item.duration === undefined) throw new Error('un vídeo encima se acorta con in/out')
@@ -678,7 +686,7 @@ const OPS = {
     return update(next, id, values)
   },
   filtro(project, { filtro, tiempo, duracion = 3, intensidad = 1 }) {
-    const values = clean(FIELDS.effects, { filter: { id: filtro, amount: 1 }, amount: intensidad, at: when(tiempo), duration: duracion })
+    const values = clean(FIELDS.effects, { filter: { id: filtro, amount: intensidad }, at: when(tiempo), duration: duracion })
     return addEffect(project, 'filter', tiempo, values)[0]
   },
   nuevo_subtitulo(project, { tiempo, duracion = 2, texto }) {

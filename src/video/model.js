@@ -24,7 +24,7 @@ export { lengthOf, speedOf } from './speed'
  *         Los clips van en la pista de abajo, cada uno en su `at` y con los huecos que se quieran. `in`/`out`: trozo del original. `transition`: cómo entra este clip desde el anterior (se solapan).
  *         `x`/`y`: cuánto se aparta del centro, en partes del fotograma. `gain`: volumen para normalizar. `pitch`: el tono cambia con la velocidad.
  * audio:  [{ id, media, at, in, out, volume, fade, fadeIn?, speed?, duck?: true }]   `at`: segundo del montaje en que empieza.
- *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja cuando hay subtítulos (voz).
+ *         `fade`/`fadeIn`: segundos de fundido al final y al principio. `duck`: baja donde se habla (`voicesOf`).
  *         Con `shape` es una forma (shapes.js) en vez de letras.
  * texts:  [{ id, text, at, duration, x, y, size, color, gradient? (segundo color), bend? (curva, de -1 a 1), font?, bold?: false, italic?, stroke?: { color, width }, box?: { color, opacity },
  *           shadow?: { color, blur }, align?, spacing?, line?, angle?, opacity?, enter?, exit?, keys? }]   `x`/`y`: centro, de 0 a 1. `size`: parte del lado corto.
@@ -756,14 +756,22 @@ export function writeCaption(project, id, text) {
   return update(project, id, { words: parts.map((part) => { const start = at; at += ((until - from) * part.length) / total; return { w: part, in: round(start), out: round(at) } }) })
 }
 
+/** Si en un archivo se habla: lo dice su transcripción (`markVoices`, tasks.js) o que es una locución hecha aquí. */
+const speaks = (project, item) => { const media = project.media[item.media]; return item.volume !== 0 && (media?.talk || /^Voz\b/.test(media?.name ?? '')) }
+/** Dónde se habla en el montaje: { at, end } en orden. Los subtítulos y, sin ellos, los trozos de los archivos en que hay voz. */
+export const voicesOf = (project, places = layout(project)) => [
+  ...placeCaptions(project), ...project.audio.filter((a) => !a.duck && speaks(project, a)).map((a) => ({ at: a.at, end: a.at + lengthOf(a) })),
+  ...(project.captions.length ? [] : places.filter(({ clip }) => !clip.hold && speaks(project, clip)).map(({ start, end }) => ({ at: start, end }))),
+].sort((a, b) => a.at - b.at)
+
 /** Todo lo que suena, en segundos del montaje: { media, at, in, out, volume, speed, fadeIn, fadeOut, dips? }. */
 export function soundtrack(project) {
   const end = durationOf(project)
   const places = layout(project)
   // Tramos con voz, para bajar la música: se juntan los que van seguidos.
   const dips = []
-  for (const { at, end: until } of project.audio.some((a) => a.duck) ? placeCaptions(project) : []) {
-    if (dips.length && at - dips.at(-1).end < 1.2) dips.at(-1).end = until
+  for (const { at, end: until } of project.audio.some((a) => a.duck) ? voicesOf(project, places) : []) {
+    if (dips.length && at - dips.at(-1).end < 1.2) dips.at(-1).end = Math.max(until, dips.at(-1).end)
     else dips.push({ at, end: until })
   }
   /** Con lo que hace falta para que suene: lo del elemento, más dónde empieza y los fundidos. */

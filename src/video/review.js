@@ -69,7 +69,8 @@ export async function review(project) {
   const dark = []
   for (const { clip, start } of places) {
     const notes = clip.hold || isNest(project, clip) ? null : await notesOf(clip.media)
-    const lost = (notes?.bad ?? []).reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, clip.out) - Math.max(a, clip.in)), 0)
+    if (!notes?.bad?.length) continue
+    const lost = notes.bad.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, clip.out) - Math.max(a, clip.in)), 0)
     if (lost < 0.3 && lost < (clip.out - clip.in) * 0.4) continue
     const good = clean([[0, notes.duration]], notes.bad).find(([a, b]) => b - a >= clip.out - clip.in)
     dark.push({ id: clip.id, en: r2(start), ...(good ? { se_ve_bien_desde: r2(good[0]) } : { nota: 'ningún trozo suyo se ve bien: cambia la toma' }) })
