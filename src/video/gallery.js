@@ -16,7 +16,9 @@ export function gallery() {
 export const urlOf = (item) => BASE + item.f
 
 const simple = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-export const looksLike = (item, query) => simple(query).split(/\s+/).every((w) => simple(`${item.n} ${item.g}`).includes(w))
+// Como se suelen pedir y como se llaman aquí.
+const SAME = { whoosh: 'barrido', swoosh: 'barrido', swish: 'barrido', zas: 'barrido', aire: 'barrido', boom: 'golpe', impacto: 'golpe', punch: 'golpe', hit: 'golpe', click: 'clic', brillo: 'magia', destello: 'magia', chispa: 'magia', camara: 'camara de fotos', foto: 'camara de fotos', shutter: 'camara de fotos', dinero: 'caja registradora', reloj: 'tictac', pedo: 'eructo', risas: 'risa', aplauso: 'aplausos', publico: 'multitud', disco: 'rasguno', scratch: 'rasguno', glitch: 'fallo digital', tambor: 'redoble', chasquido: 'clic' }
+export const looksLike = (item, query) => { const name = simple(`${item.n} ${item.g}`); return simple(query).trim().split(/\s+/).every((w) => name.includes(w) || (SAME[w] && name.includes(SAME[w]))) }
 
 /** Baja uno a la carpeta del proyecto. Devuelve el archivo, listo para importar. */
 export async function takeSound(item, folder) {

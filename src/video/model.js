@@ -33,7 +33,7 @@ export { lengthOf, speedOf } from './speed'
  * Otros ajustes de clips y capas: reverse?: true, crop?: { l, t, r, b } (partes que se quitan de cada lado), blend? (solo capas), loop?: { type, speed } (animate.js),
  *         ease?: true (claves suaves). Textos: behind?: true (detrás de las personas).
  * captions: [{ id, at, duration, words: [{ w, in, out }] }]   Subtítulos: van por su cuenta, como los textos. `in`/`out`: segundos desde que empieza el subtítulo.
- * captionStyle: { style, size, y, highlight: false | true (color) | 'box' (caja), font?, color?, accent?, back?, upper?, only? (palabra a palabra) }   Aspecto de todos los subtítulos.
+ * captionStyle: { style, size, y, highlight: false | true (color) | 'box' (caja), font?, color?, accent?, back?, upper?, bare? (sin puntos, comas ni exclamaciones), only? (palabra a palabra) }   Aspecto de todos los subtítulos.
  */
 export const FORMATS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5], '3:4': [3, 4], '4:3': [4, 3], '21:9': [21, 9], '2:1': [2, 1] }
 /** `dirs`: hacia dónde puede ir. `time`: lo que suele durar. Las tres primeras secciones se hacen en crossing.js. */
@@ -112,6 +112,34 @@ function settleClips(clips, before) {
 export function closeGaps(project) {
   let previous = null
   return { ...project, clips: project.clips.map((clip) => { previous = { ...clip, at: previous ? round(previous.at + lengthOf(previous) - overlapOf(clip, previous)) : 0 }; return previous }) }
+}
+/** Deja `gap` segundos en negro antes de un clip: lo que empieza ahí o después se corre entero. */
+export function openGap(project, id, gap) {
+  const { start } = placeOf(project, id)
+  // Un letrero o un subtítulo que acababa justo después no se queda sobre el negro.
+  const move = (item) => (item.at >= start - 0.02 ? { ...item, at: round(item.at + gap) } : item.duration && item.at + item.duration > start && item.at + item.duration < start + gap && start - item.at >= 0.3 ? { ...item, duration: round(start - item.at) } : item)
+  const clips = project.clips.map((c) => (c.id === id ? { ...move({ ...c, at: Math.max(c.at, start) }), transition: undefined } : move(c)))
+  // Un filtro o un efecto que cogía los dos planos los sigue cogiendo.
+  const stretch = (item) => (item.at < start - 0.02 && item.at + item.duration > start + 0.02 ? { ...item, duration: round(item.duration + gap) } : move(item))
+  return { ...project, ...Object.fromEntries(['overlays', 'texts', 'captions', 'audio'].map((list) => [list, project[list].map(move)])), effects: project.effects.map(stretch), clips, ...(project.markers && { markers: project.markers.map((m) => (m >= start - 0.02 ? round(m + gap) : m)) }) }
+}
+/** Capítulo: negro y un rótulo enorme que sigue un poco sobre el plano que viene. `small`: la hora, debajo. Devuelve [proyecto, ids]. */
+export function addChapter(project, id, title, { small, gap = 2.5, over = 2, look } = {}) {
+  const { start } = placeOf(project, id)
+  const [w, h] = FORMATS[project.format]
+  const duration = gap + over
+  const words = String(title).trim().toLocaleUpperCase('es')
+  // Anton: cada letra ocupa unas 0,46 veces su alto.
+  const size = round(Math.min(0.42, (0.78 * w) / Math.min(w, h) / Math.max(3, words.length) / 0.46))
+  const style = { color: '#ffffff', stroke: undefined, font: 'Anton', ...look }
+  const y = small ? 0.43 : 0.5
+  let [next, big] = addText(openGap(project, id, gap), start, { ...style, text: words, duration, size, y })
+  const ids = [big]
+  if (small) {
+    const [with2, key] = addText(next, start, { ...style, text: String(small), duration, size: round(size * 0.3), y: round(y + (size * 0.72 * Math.min(w, h)) / h) })
+    next = with2; ids.push(key)
+  }
+  return [next, ids]
 }
 /** Corre `by` segundos los clips que van seguidos a partir de la posición `index`. */
 function shiftRun(clips, index, by) {
@@ -706,17 +734,34 @@ const PAUSE = 0.7 // un silencio así empieza otro subtítulo
 /** Subtítulos que se ven, con segundos del montaje: [{ id, at, end, words: [{ w, at, end }] }]. */
 export const placeCaptions = (project) => shownCaptions(project).map(({ id, at, duration, words }) => ({ id, at, end: at + duration, words: words.map((w) => ({ w: w.w, at: at + w.in, end: at + w.out })) })).sort((a, b) => a.at - b.at)
 
+const letters = (words) => words.reduce((sum, w) => sum + w.w.length + 1, -1)
+// Con estas no acaba un subtítulo: van con lo que sigue.
+const LINKS = /^(y|o|e|u|a|de|del|al|el|la|los|las|un|una|unos|unas|en|con|por|para|que|se|me|te|le|lo|mi|tu|su|sin|si|no|es|muy|más|como|porque|pero|the|an|of|to|in|on|for|and|or|my|your)$/i
+/** Parte una frase larga en trozos parecidos, mejor en una coma o una pausa y nunca detrás de una palabra de enlace. */
+function halve(words, limit) {
+  if (letters(words) <= limit || words.length < 2) return [words]
+  const parts = Math.ceil(letters(words) / limit)
+  const aim = letters(words) / parts
+  let best = null
+  for (let i = 1; i < words.length; i++) {
+    const head = letters(words.slice(0, i))
+    const end = words[i - 1]
+    const cost = Math.abs(head - aim) / aim + (head > limit ? 3 : 0) + (LINKS.test(end.w) ? 0.5 : 0) - (/[,;:]$/.test(end.w) ? 0.35 : 0) - Math.min(0.3, Math.max(0, words[i].in - end.out))
+    if (!best || cost < best.cost) best = { i, cost }
+  }
+  return [...halve(words.slice(0, best.i), limit), ...halve(words.slice(best.i), limit)]
+}
 /** Reparte en subtítulos cortos las palabras, con segundos del montaje. Sustituye a los que hubiera. */
 export function buildCaptions(project, words) {
   const [w, h] = FORMATS[project.format]
   const limit = w < h ? 26 : 42
-  const groups = []
+  const phrases = []
   for (const word of words) {
-    const last = groups.at(-1)
-    const length = last?.reduce((sum, x) => sum + x.w.length + 1, 0)
-    if (last && word.in - last.at(-1).out < PAUSE && length + word.w.length < limit && !/[.?!…]$/.test(last.at(-1).w)) last.push(word)
-    else groups.push([word])
+    const last = phrases.at(-1)
+    if (last && !word.fresh && word.in - last.at(-1).out < PAUSE && !/[.?!…]$/.test(last.at(-1).w)) last.push(word)
+    else phrases.push([word])
   }
+  const groups = phrases.flatMap((phrase) => halve(phrase, limit))
   const captions = groups.map((group, i) => {
     const at = round(group[0].in)
     const end = Math.max(group.at(-1).out, at + MIN)
@@ -725,12 +770,15 @@ export function buildCaptions(project, words) {
   })
   return { ...project, captions }
 }
-/** Palabras de cada archivo (`wordsOf(id)`, segundos del original) → segundos del montaje, según los clips que hay ahora. */
+/** Palabras de cada archivo (`wordsOf(id)`, segundos del original) → segundos del montaje, según los clips que hay ahora. `fresh`: antes de ella se ha quitado algo, así que empieza otro subtítulo. */
 export function placeWords(project, wordsOf) {
-  return layout(project).flatMap(({ clip, start }) => (clip.hold || clip.reverse ? [] : (wordsOf(clip.media) ?? [])
-    .filter((w) => (w.in + w.out) / 2 >= clip.in && (w.in + w.out) / 2 < clip.out)
-    .map((w) => ({ w: w.w, in: start + offsetOf(clip, Math.max(w.in, clip.in)), out: start + offsetOf(clip, Math.min(w.out, clip.out)) }))))
-    .sort((a, b) => a.in - b.in)
+  let last = null // la última palabra puesta: { media, i, out }
+  return layout(project).flatMap(({ clip, start }) => (clip.hold || clip.reverse ? [] : (wordsOf(clip.media) ?? []).flatMap((w, i) => {
+    if ((w.in + w.out) / 2 < clip.in || (w.in + w.out) / 2 >= clip.out) return []
+    const follows = last?.media === clip.media && i === last.i + 1 && w.in - last.out < PAUSE
+    last = { media: clip.media, i, out: w.out }
+    return [{ w: w.w, in: start + offsetOf(clip, Math.max(w.in, clip.in)), out: start + offsetOf(clip, Math.min(w.out, clip.out)), ...(!follows && { fresh: true }) }]
+  }))).sort((a, b) => a.in - b.in)
 }
 
 /** Añade subtítulos de palabras sueltas sin quitar los que hay. */

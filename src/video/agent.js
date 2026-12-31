@@ -6,7 +6,7 @@ import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { hitTimes } from './hits'
 import { ADJUST } from './look'
-import { importFiles, original } from './library'
+import { importFiles, notesOf, original } from './library'
 import { hushJoints, soundJoints } from './jointSound'
 import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, LENS, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
@@ -227,6 +227,12 @@ export const SOLO = {
     return styleOf(file.id, file.kind)
   },
   async leer_habla({ id, palabras }, { live }) {
+    const file = live.current.files.find((f) => f.id === id)
+    if (file) {
+      const words = (await notesOf(id))?.words
+      if (!words) throw new Error(`falta transcribir: ${file.file?.name ?? id}`)
+      return { segundos_del_original: true, ...(palabras ? { palabras: words.map((w) => [r2(w.in), r2(w.out), w.w]) } : { frases: phrases(words) }) }
+    }
     const { item } = find(live.current.project, id) ?? {}
     if (!item?.media) throw new Error(`no existe «${id}»`)
     const { words, missing } = await wordsOf(live.current.project, item)

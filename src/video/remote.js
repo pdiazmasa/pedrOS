@@ -27,7 +27,7 @@ import { ADJUST, FILTERS } from './look'
 import { loadLuts, LOGS } from './lut'
 import { loadMattes, matteState } from './matte'
 import {
-  BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
+  addChapter, BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
   clipsEnd, roll, voicesOf } from './model'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
 import { cleanTalk, dropParts, gainOf, markVoices, placePairs, slotsOf, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
@@ -78,7 +78,7 @@ Trabajos habituales:
 - Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje, mira también ver_fotogramas con archivo:"planos", y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
 Para montar desde un guion o una idea:
-1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, el ritmo de cada canción y qué archivos enseñan casi lo mismo: salen juntos en «tomas_parecidas», y de cada grupo se usa uno, salvo que cuenten cosas distintas) y, si hay gente hablando o voz en off, {op:"transcribir"}; van solas, sin otras operaciones. Espera a que acaben para lo que dependa de ellas.
+1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, el ritmo de cada canción y qué archivos enseñan casi lo mismo: salen juntos en «tomas_parecidas», y de cada grupo se usa uno, salvo que cuenten cosas distintas) y, si hay gente hablando o voz en off, {op:"transcribir"}; espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8. Para verlo todo de un vistazo, una sola imagen con una miniatura numerada de cada uno: archivo:"elegidas" y "fuera" (lo que ha dado elegir_tomas) y "planos" (cada plano del montaje, en orden).
 3. Reparte el guion en planos: para lo que se dice, busca la frase en «se_dice» y corta de su inicio a su fin con 0,1-0,2 s de margen; para lo que se ilustra, usa «mejores_tramos». Varía el tamaño de plano y no repitas tomas.
 4. Si hay música, ponla primero (con valores.in puedes empezarla más adelante), usa «ritmo» y haz caer los cortes en los marcadores. De cada canción, «analizar» da en «musica» el tempo, los segundos que duran 1, 2 y 4 golpes, dónde sube y baja, y cuándo deja de sonar: empieza por donde interese y guarda lo mejor de la imagen para la subida. Los planos que no hablan, con volume 0: si no, se cuela el ruido de la cámara. Con voz: duck en la música y normaliza las voces.
@@ -113,9 +113,9 @@ Operaciones para «editar» (en orden):
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity, volume o los de máscara. Sin puntos, los quita.
-- {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Va sola, sin otras operaciones. Explicación completa: ver_montaje la da en «guia_animacion».
+- {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Explicación completa: ver_montaje la da en «guia_animacion».
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
-Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», siguen solas):
+Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que las demás. Algunas tardan: si dicen «en_marcha», siguen solas y lo que venía detrás queda pendiente:
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
 - {op:"pegar", id, tiempo, x, y, size?:0.12, alto?:1, crecer?:false}  Un texto, un dibujo, una pegatina o una capa se mueve con lo que hay en (x, y) en «tiempo»: un nombre que va con alguien, una flecha pegada a un coche. Ponlo antes en su sitio. Elige algo con contraste. Dura lo que dure el elemento.
@@ -127,19 +127,19 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
   Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Para pasar un título por detrás de algo (behind) sin quitar el fondo, color:{}. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
 
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
-- {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id, palabras?:true}  - {op:"estilo", archivo}
+- {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id (de un clip o de un archivo, sin ponerlo en el montaje), palabras?:true}  - {op:"estilo", archivo}
 - {op:"estilo_pedro", estilo?:"vlog"|"personal"|"profesional"}  Con «estilo», además lo deja elegido para el proyecto.   - {op:"repasar"}   - {op:"aprender", estilo, lecciones:[{texto, id?}]}  Apunta gustos suyos vistos en sus retoques; con «id», refuerza uno ya apuntado.
 - {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
 - {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
-- {op:"golpes", desde?, hasta?}  Va sola. Los golpes de la canción en segundos del montaje: sube y baja (dónde la canción gana o pierde fuerza), fuertes (con su fuerza; el bombo y el bajo entran de repente: son los que se notan), pulso, compas y tresillo (0, 3/4 y 1 1/2 de pulso desde un golpe fuerte, a contratiempo). Úsalos para algo más que cortar.
+- {op:"golpes", desde?, hasta?}  Los golpes de la canción en segundos del montaje: sube y baja (dónde la canción gana o pierde fuerza), fuertes (con su fuerza; el bombo y el bajo entran de repente: son los que se notan), pulso, compas y tresillo (0, 3/4 y 1 1/2 de pulso desde un golpe fuerte, a contratiempo). Úsalos para algo más que cortar.
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…, contando desde el primero de un compás; 0.5: también los medios).
 - {op:"poner_parejas", videos?:[ids], orden?:"fecha"|"nombre"|"dado", tiempo?}  Cada vídeo con su audio, en un subproyecto que dura lo mismo que el vídeo. Si el vídeo ya estaba en el montaje, se cambia ahí mismo con sus cortes.
 - {op:"ordenar", por:"fecha"|"nombre"}  Pone los clips por orden de grabación, seguidos.
 - {op:"limpiar_habla", ids?, silencio?:0.5, muletillas?:true, repeticiones?:true, mas?:["en plan"], acercar?:1.08}  Quita las pausas más largas que «silencio» (menos al principio y al final), muletillas y palabras o frases dichas dos veces seguidas. «mas»: otras muletillas que quitar siempre. «acercar»: zoom en un trozo de cada dos; no lo uses salvo que lo pida su guía. Mira «resultado».
 - {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
-- {op:"elegir_tomas", cuantas?, incluir?:[ids], excluir?:[ids], fotos?:false}  Va sola y no toca el montaje. Una toma de cada momento, en orden de grabación, sin repetidas ni giradas, y por qué se quedan fuera las demás. En sus propios vídeos acierta más de 9 de cada 10 momentos que él usó: empieza por ella y mira después «elegidas» y «fuera» con ver_fotogramas: el programa no sabe qué se ve. Cambia las que apunten al suelo, a la ropa o a nada, y mete la acción que se haya quedado fuera (excluir e incluir).
+- {op:"elegir_tomas", cuantas?, incluir?:[ids], excluir?:[ids], fotos?:false}  No toca el montaje. Una toma de cada momento, en orden de grabación, sin repetidas ni giradas, y por qué se quedan fuera las demás. En sus propios vídeos acierta más de 9 de cada 10 momentos que él usó: empieza por ella y mira después «elegidas» y «fuera» con ver_fotogramas: el programa no sabe qué se ve. Cambia las que apunten al suelo, a la ropa o a nada, y mete la acción que se haya quedado fuera (excluir e incluir).
 - {op:"montar_ritmo", musica:idDelAudio, archivos:"elegir" (las de elegir_tomas, tantas como quepan, cada una desde su principio; admite incluir, excluir y fotos) o [ids de vídeos y fotos, o {archivo, tramos:[[inicio, fin]]}], cada?:2 (o [[segundo del montaje, golpes], …] para cambiar de ritmo donde la canción sube), desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"al_reves" (de lo último a lo primero)|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Los cortes caen en el primer golpe del compás. Van en el orden de la lista: para varios trozos seguidos del mismo archivo, repítelo. Con capa:true van por encima, como recursos.
   golpes:true parte además uno de cada cinco planos como hace él (ver partir_en_golpes) y dice dónde.
 - {op:"partir_en_golpes", id, veces?:2|3|4}  La misma toma en trozos iguales y seguidos, y cada uno salta unos segundos adelante: es su manera de marcar un golpe sin cambiar de escena. Para acciones que avanzan (alguien que anda, escala, cocina, baila), no para una vista quieta. Lo normal es 2; 4, en una subida.
@@ -148,7 +148,7 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"duplicar", id}   - {op:"agrupar"|"desagrupar", ids}   - {op:"copiar_aspecto", de:id, a:[ids]}
 - {op:"forma", forma, contorno?:true, valores?:{at, duration, x, y, size (ancho), tall (alto partido por ancho), color, gradient, stroke {color, width 0.002-0.08}, shadow, round 0-0.5 (esquinas de rect), angle, opacity, …}}  forma: ${SHAPES.map((s) => s.id).join('|')}. ring (rodear), under (subrayar), wave, curl (flecha curva) y corners son trazos para señalar algo: su color va en stroke. Con enter {type:"type"} se dibujan solas.
 - {op:"estilo_dibujos", estilo:"${LOOKS.map((l) => l.id).join('"|"')}", colores?:{main, ink (oscuro), paper (claro), accent}, letra?}  Cómo son todos los dibujos de este vídeo. Elígelo antes del primero, según el tema, y que no se parezca al de los últimos vídeos («dibujos» de ver_montaje los dice).
-- {op:"dibujo", dibujo?, piezas?, nombre?, valores?:{at, duration, x, y, size (ancho), tall, text, angle, inks (colores solo suyos), …}}  Dibujo animado con fondo transparente, sin gastar en código. Entra y sale solo.
+- {op:"dibujo", dibujo?, piezas?, nombre?, valores?:{at, duration, x, y, size (ancho), tall, text, angle, inks (colores solo suyos), …}}  Dibujo animado con fondo transparente, sin gastar en código. Entra y sale solo. En un margen, size 0.2-0.26; de 0.4 en adelante si es lo que hay que mirar.
   Lo normal es inventarlo para lo que se cuenta en ese momento, con piezas en un lienzo de 100 de ancho y 100 × tall de alto, de atrás adelante: {ruta:"trazado SVG"} o {circulo:[x, y, r]} o {texto, pos:[x, y], letra:16, usar?:true (se puede reescribir)}; color "main"|"ink"|"paper"|"accent"|"#hex", trazo (grosor: si es solo línea), trazar:segundos (se dibuja sola), espera (s), vel, eje:[x, y] y mover: ${MOVES.join(', ')} (cruza: de izquierda a derecha; llega: entra por el lado más cercano y se queda). De 4 a 15 piezas grandes y claras; el borde y el temblor los pone el estilo. Mira cómo queda.
   Ya hechos, para lo de siempre: ${DOODLES.map((d) => (d.hint ? `${d.id} (text)` : d.id)).join(', ')}.
 - {op:"pegatina", emoji, valores?:{at, duration, x, y, size, …}}
@@ -165,7 +165,8 @@ Estas van solas, sin otras operaciones (algunas tardan; si dicen «en_marcha», 
 - {op:"marcador", tiempo, id?}  Pone o quita un marcador en la línea de tiempo o en un elemento.
 - {op:"proyecto", valores:{format, fps, short, background "#rrggbb"}}  format: ${Object.keys(FORMATS).join('|')}. short: lado corto al exportar (480-2160).
 - {op:"subtitulo", id, texto}  Corrige; con texto vacío lo borra.   - {op:"borrar_subtitulos"}  Los quita todos.
-- {op:"estilo_subtitulos", valores:{style "outline"|"box"|"plain", size 0.03-0.15, y 0-1, highlight true|"box", font, color, accent (palabra que suena), back (borde o caja), upper, only (palabra a palabra)}}
+- {op:"capitulo", antes_de:idDelClip, texto, hora?, negro?:2.5, sigue?:2, valores?}  Un capítulo como los de sus vlogs: negro, rótulo enorme (y la hora debajo) que sigue unos segundos sobre el plano que viene. Corre todo lo que va después. Una música con duck sube sola en el negro.
+- {op:"estilo_subtitulos", valores:{style "outline"|"box"|"plain", size 0.03-0.15, y 0-1, highlight true|"box", font, color, accent (palabra que suena), back (borde o caja), upper, bare (sin puntos, comas ni exclamaciones), only (palabra a palabra)}}
 color: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1. filter: {id: ${FILTERS.map((f) => f.id).join('|')}, amount 0-1}. lut: {id: ${LOGS.map((l) => l.id).join('|')} o el id de un archivo lut, amount 0-1}.
 transition.type, por familias: ${[...new Set(TRANSITIONS.slice(1).map((t) => t.group))].map((g) => `${g}: ${TRANSITIONS.filter((t) => t.group === g).map((t) => (t.dirs ? `${t.id} (dir ${t.dirs.join('|')})` : t.id)).join(', ')}`).join('. ')}.
   Lo normal es el corte seco: una transición tiene que tener motivo, y en un vídeo no conviene mezclar más de dos o tres tipos. pan, push y roll unen dos planos con movimiento (dir es hacia dónde se va la imagen: si la cámara se mueve a la derecha, left; 0,4-0,6 s, mejor con un golpe de la música). morph tapa un corte dentro de la misma toma de alguien hablando (0,2-0,4 s). dissolve, luma y defocus: paso de tiempo o recuerdo (0,8-1,5 s). leak, filmburn, flash y slip: aire de película, viajes y conciertos. sweep, ink, glass y melt: piezas de marca.
@@ -475,7 +476,7 @@ const FIELDS = {
   },
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
 }
-const CAPTION = { color: hex, accent: hex, back: hex, upper: bool, only: bool, style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: (v) => bool(v) || v === 'box', font: (v) => typeof v === 'string' && v.length < 80 }
+const CAPTION = { color: hex, accent: hex, back: hex, upper: bool, bare: bool, only: bool, style: one('outline', 'box', 'plain'), size: number(0.03, 0.15), y: number(0, 1), highlight: (v) => bool(v) || v === 'box', font: (v) => typeof v === 'string' && v.length < 80 }
 const REQUIRED = { clips: ['at', 'in', 'out', 'zoom', 'x', 'y'], audio: ['at', 'in', 'out'], texts: ['text', 'at', 'duration', 'x', 'y', 'size', 'color'], overlays: ['at', 'x', 'y', 'size'], effects: ['type', 'at', 'duration'], captions: ['at', 'duration'] }
 
 /** Una máscara nueva, con lo que no se haya dicho de ella. */
@@ -507,7 +508,7 @@ function clean(fields, values, required = []) {
       if (required.includes(key)) throw new Error(`«${key}» no se puede quitar`)
       return [key, undefined]
     }
-    if (!fields[key](value)) throw new Error(`valor no válido en «${key}»${HINTS[key]?.(value) ?? ''}`)
+    if (!fields[key](value)) throw new Error(`valor no válido en «${key}» (${String(JSON.stringify(value)).slice(0, 60)})${HINTS[key]?.(value) ?? ''}`)
     return [key, value]
   }))
 }
@@ -878,6 +879,12 @@ const OPS = {
     const placed = placeWords(project, (id) => words.get(id))
     if (!placed.length) throw new Error('ningún clip está transcrito; usa «transcribir» antes')
     return buildCaptions(project, placed)
+  },
+  async capitulo(project, { antes_de, texto, hora, negro = 2.5, sigue = 2, valores = {} }) {
+    const { item } = need(project, antes_de, 'clips')
+    if (!String(texto ?? '').trim()) throw new Error('falta «texto»')
+    const [next, ids] = addChapter(project, item.id, texto, { small: hora, gap: Math.min(10, Math.max(0.2, Number(negro))), over: Math.min(10, Math.max(0, Number(sigue))) })
+    return Object.keys(valores).length ? update(next, ids[0], clean(FIELDS.texts, valores, REQUIRED.texts)) : next
   },
   borrar_subtitulos: (project) => clearCaptions(project),
   proyecto: (project, { valores }) => ({ ...project, ...clean({ background: hex, format: (v) => Object.hasOwn(FORMATS, v), fps: number(12, 60), short: number(240, 2160) }, valores, ['format', 'fps', 'short']) }),

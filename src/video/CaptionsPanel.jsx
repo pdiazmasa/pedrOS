@@ -52,6 +52,7 @@ export function CaptionStyle({ style: captions, edit, endGroup }) {
       {slider('Altura', 'y', 0.05, 0.95)}
       <Toggle label="Resaltar palabra" checked={Boolean(captions.highlight)} onChange={(highlight) => edit((p) => styleCaptions(p, { highlight }))} />
       <Toggle label="Mayúsculas" checked={Boolean(captions.upper)} onChange={(on) => edit((p) => styleCaptions(p, { upper: on || undefined }))} />
+      <Toggle label="Sin puntos ni comas" checked={Boolean(captions.bare)} onChange={(on) => edit((p) => styleCaptions(p, { bare: on || undefined }))} />
       <Toggle label="Palabra a palabra" checked={Boolean(captions.only)} onChange={(on) => edit((p) => styleCaptions(p, { only: on || undefined }))} />
     </>
   )

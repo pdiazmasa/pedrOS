@@ -30,7 +30,36 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
   useEffect(() => {
     if (!ready) return undefined
     const see = () => ({ ...describe(live.current.project, live.current.name, live.current.files), ...(live.current.job && { creando_subtitulos: true }) })
-    async function apply({ resumen, operaciones, agente }) {
+    /** Las que van solas se hacen de una en una, en su sitio entre las demás. */
+    async function apply(request) {
+      const kindOf = (o) => (isStudy(o) ? 'study' : Object.hasOwn(SOLO, o?.op) ? 'solo' : 'plain')
+      const steps = []
+      for (const o of request.operaciones ?? []) {
+        const kind = kindOf(o)
+        if (kind !== 'solo' && steps.at(-1)?.kind === kind) steps.at(-1).operaciones.push(o)
+        else steps.push({ kind, operaciones: [o] })
+      }
+      if (steps.length < 2) return one(request)
+      const before = live.current.project
+      const began = performance.now()
+      const results = []
+      let count = 0
+      const finish = (rest) => {
+        const all = difference(before, live.current.project, live.current.name)
+        // Lo que ha cambiado se cuenta una vez, entero, al final.
+        const own = results.map(([op, r]) => [op, Object.fromEntries(Object.entries(r ?? {}).filter(([k]) => !Object.hasOwn(all, k)))]).filter(([, r]) => Object.keys(r).length)
+        return { ...(own.length && { resultados: own.map(([op, r]) => ({ op, ...r })) }), ...rest, ...all }
+      }
+      for (const { kind, operaciones } of steps) {
+        if (performance.now() - began > 60000) return finish({ pendientes: `Han tardado mucho. Vuelve a pedir desde la operación ${count + 1}.` })
+        const result = await one({ ...request, operaciones }).catch((e) => { throw count ? new Error(`${e.message} Las ${count} primeras operaciones de esta petición sí están hechas: no las repitas.`) : e })
+        count += operaciones.length
+        results.push([kind === 'solo' ? operaciones[0].op : kind === 'study' ? 'analizar' : 'cambios', result])
+        if (result?.en_marcha && count < request.operaciones.length) return finish({ pendientes: `Vuelve a pedir desde la operación ${count + 1} cuando acabe.` })
+      }
+      return finish()
+    }
+    async function one({ resumen, operaciones, agente }) {
       if (operaciones?.length && operaciones.every(isStudy)) return learn(operaciones)
       if (operaciones?.some((o) => Object.hasOwn(SOLO, o?.op))) return alone(operaciones, { resumen, agente })
       const before = live.current.project
@@ -67,7 +96,6 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
     const guarded = (signal) => ({ get current() { signal.throwIfAborted(); if (gone.current) throw new Error('Se ha abierto otro proyecto antes de que terminara. Hay que volver a pedirlo.'); return live.current } })
     async function alone(operations, about) {
       const [o] = operations
-      if (operations.length > 1) throw new Error(`«${operations.find((x) => Object.hasOwn(SOLO, x?.op)).op}» va sola, sin otras operaciones.`)
       return long(o.op, (say, signal) => SOLO[o.op](o, { live: guarded(signal), say, signal, done: (before, after) => done(before, after, { ...about, resumen: about.resumen || o.op }) }))
     }
     /** Mirar y escuchar los archivos: van en una cola común (catalog.js). */

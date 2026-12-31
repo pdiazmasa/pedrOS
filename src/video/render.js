@@ -427,12 +427,16 @@ export function drawText(ctx, W, H, source, time) {
 }
 
 /** Reparte un subtítulo en filas y mide su sitio. Deja la letra puesta en `ctx`. */
-function layCaption(ctx, W, H, caption, { size: part, y, font, upper }) {
+const unmarked = (w) => w.replace(/^[¡«"(]+|[.,;:!…»")]+$/g, '')
+function layCaption(ctx, W, H, caption, { size: part, y, font, upper, bare }) {
   const size = part * Math.min(W, H)
   ctx.font = `700 ${size}px ${stack(font)}`
   const space = ctx.measureText(' ').width
   const rows = [{ words: [], width: 0 }]
-  for (const word of upper ? caption.words.map((w) => ({ ...w, w: w.w.toLocaleUpperCase('es') })) : caption.words) {
+  for (const { w: said, ...rest } of caption.words) {
+    const shown = bare ? unmarked(said) : said
+    const word = { ...rest, w: upper ? shown.toLocaleUpperCase('es') : shown }
+    if (!word.w) continue
     const width = ctx.measureText(word.w).width
     let row = rows.at(-1)
     if (row.words.length && row.width + space + width > W * 0.86) { row = { words: [], width: 0 }; rows.push(row) }
