@@ -55,6 +55,7 @@ const spread = () => { const all = [[], [], []]; return { add: (data) => { for (
 export async function replicate(project, ref, takes, { sound = false, color = true, onProgress = () => {} } = {}) {
   if (!takes.length) throw new Error('Hacen falta vídeos tuyos para montarlo.')
   onProgress('Buscando los cortes', 0)
+  if (sound && !(await preview(ref.id, 'video'))?.audio) sound = false // un vídeo mudo no trae música
   const cuts = await findScenes(ref.id, 0, ref.duration)
   const edges = [0, ...cuts, ref.duration]
   const shots = edges.slice(1).map((end, i) => ({ from: edges[i], length: end - edges[i] })).filter((s) => s.length > 0.08)

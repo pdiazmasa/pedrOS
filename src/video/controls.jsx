@@ -1,6 +1,7 @@
 /** Filas de los ajustes. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Diamond, RotateCcw } from 'lucide-react'
+import { closed, onScreen } from './groups'
 import { keyAt, keyTime, keyTimes } from './keys'
 import { clamp, placeOf, toggleKey } from './model'
 import { useProp } from './useProp'
@@ -114,10 +115,14 @@ export function Toggle({ label, checked, disabled, onChange, children }) {
   )
 }
 
-const closed = new Set() // secciones cerradas, por su nombre
 /** Sección que se abre y se cierra. */
 export function Group({ title, children }) {
   const [open, setOpen] = useState(!closed.has(title))
+  useEffect(() => {
+    const show = (titles) => { if (titles.includes(title)) setOpen(true) }
+    onScreen.add(show)
+    return () => { onScreen.delete(show) }
+  }, [title])
   const flip = () => { if (open) closed.add(title); else closed.delete(title); setOpen(!open) }
   return (
     <section className="border-t border-border/70 pt-2 first-of-type:border-0 first-of-type:pt-0">
@@ -150,7 +155,7 @@ export function Key({ project, id, props, clock, edit, onSeek }) {
   }
   const arrow = 'text-muted-foreground hover:text-foreground'
   return (
-    <span className={`flex shrink-0 items-center justify-end ${has ? 'w-9' : 'w-6'}`}>
+    <span data-prop={props.join(' ')} className={`flex shrink-0 items-center justify-end ${has ? 'w-9' : 'w-6'}`}>
       {has && <button type="button" aria-label="Clave anterior" onClick={() => jump(-1)} className={arrow}><ChevronLeft className="h-3 w-3" /></button>}
       <button type="button" aria-label="Fotograma clave" aria-pressed={on} title="Poner o quitar un fotograma clave aquí" onClick={() => edit((p) => toggleKey(p, id, props, clock.get()))} className={on ? 'text-link' : has ? 'text-foreground' : arrow}><Diamond className={`h-3.5 w-3.5 ${on ? 'fill-current' : ''}`} /></button>
       {has && <button type="button" aria-label="Clave siguiente" onClick={() => jump(1)} className={arrow}><ChevronRight className="h-3 w-3" /></button>}
@@ -163,6 +168,9 @@ export function Prop({ context, prop, ...options }) {
   const [value, set] = useProp(context, prop)
   return <Slider value={value} onChange={set} onEnd={context.endGroup} {...options}><Key {...context} props={[prop]} /></Slider>
 }
+
+/** Dónde está un texto o un dibujo, con sus fotogramas clave. */
+export const Spot = ({ context }) => <><Prop context={context} prop="x" label="Horizontal" min={-0.2} max={1.2} step={0.002} digits={1} rest={0.5} /><Prop context={context} prop="y" label="Vertical" min={-0.2} max={1.2} step={0.002} digits={1} rest={0.5} /></>
 
 /** Casilla con una letra delante, para X e Y. */
 export const Cell = ({ name, children }) => <span className="flex h-8 min-w-0 flex-1 items-center justify-between rounded-lg bg-foreground/[.07] pl-3 pr-1 text-[13px] text-foreground-secondary transition-colors hover:bg-foreground/[.1]">{name}{children}</span>

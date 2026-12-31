@@ -331,10 +331,13 @@ function Chroma({ item, set, endGroup }) {
 }
 
 /** Ajustes de lo que esté elegido. `section`: pestaña abierta. `luts`: archivos .cube disponibles. `size`: tamaño del fotograma al exportar. */
-export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking, onJointSound, onStick }) {
+export default function Inspector({ project, found, edit, endGroup, clock, onSeek, size, section: wanted, onSection, luts, onLut, brush, onBrush, onSwap, onOpen, onUnwrap, reader, masking, onMasking, projectId, picking, onJointSound, onStick, focus }) {
   const { list, index, item } = found
   const [busy, setBusy] = useState(false)
   const [part, setPart] = useState(masking ? 'mask' : picking.pick ? 'cutout' : 'basic')
+  // Un punto de animación elegido en la línea de tiempo abre la parte donde está su ajuste.
+  const [met, setMet] = useState(null)
+  if (focus && focus !== met) { setMet(focus); setPart(focus.props.some((p) => p.startsWith('mask')) ? 'mask' : 'basic') }
   const [whose, setWhose] = useState('person') // color del recorte: de lo recortado o del fondo
   const set = (values, key = null) => edit((p) => update(p, item.id, values), key && `${key}-${item.id}`)
 

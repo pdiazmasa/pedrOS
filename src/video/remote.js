@@ -77,6 +77,7 @@ Trabajos habituales:
 - Su manera de editar: {op:"estilo_pedro"} da la guía de cómo edita él, sacada de sus propios vídeos. Es lo primero que hay que leer antes de montar, y manda sobre lo que digan estos trabajos habituales. Hay tres: vlog (gente que habla a cámara y cuenta su día), personal (viajes, resúmenes, sus vídeos) y profesional (encargos).
 - Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje, mira también ver_fotogramas con archivo:"planos", y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
+  Copiar, replicar o imitar un vídeo es también usar SU música, aunque no lo diga: con «replicar» entra sola; si lo montas a mano, ponla primero con {op:"anadir", archivo:elVídeo, solo_sonido:true, tiempo:0} y corta con ella. No busques otra canción ni la de la carpeta, y no la recortes ni la cambies de sitio respecto a los planos. Solo si pide otra música, o ninguna, sonido:false.
 Para montar desde un guion o una idea:
 1. {op:"analizar"} (cuándo se grabó cada archivo, dónde está firme y nítido cada vídeo, el ritmo de cada canción y qué archivos enseñan casi lo mismo: salen juntos en «tomas_parecidas», y de cada grupo se usa uno, salvo que cuenten cosas distintas) y, si hay gente hablando o voz en off, {op:"transcribir"}; espera a que acaben para lo que dependa de ellas.
 2. Mira los archivos con ver_fotogramas y archivo:"id1,id2,…" (hasta 8 a la vez, 3 fotogramas de cada uno), o archivo:"todos", "todos:2"… por páginas de 8. Para verlo todo de un vistazo, una sola imagen con una miniatura numerada de cada uno: archivo:"elegidas" y "fuera" (lo que ha dado elegir_tomas) y "planos" (cada plano del montaje, en orden).
@@ -87,7 +88,7 @@ Operaciones para «editar» (en orden):
 - {op:"analizar", archivos?:[ids]}   - {op:"transcribir", archivos?:[ids], idioma?:"es"|"en"}  Sin archivos, todos los vídeos.
 - {op:"subtitulos_de_archivos"}  Crea los subtítulos al momento con lo ya transcrito de los clips. No siguen a los clips: hazlo cuando el montaje esté cerrado, o repítelo si cambias los cortes.
 - {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
-- {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo».
+- {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo». Con solo_sonido:true, de un vídeo entra solo su sonido, como una canción.
 - {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
   Sin estilo sale en blanco con borde negro: stroke null se lo quita.
   estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. No lo uses por costumbre. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
@@ -116,7 +117,7 @@ Operaciones para «editar» (en orden):
 - {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Explicación completa: ver_montaje la da en «guia_animacion».
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
 Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que las demás. Algunas tardan: si dicen «en_marcha», siguen solas y lo que venía detrás queda pendiente:
-- {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true, color?:true}
+- {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true (su música; déjalo así salvo que pida otra), color?:true}
 - {op:"tapar", tiempo, duracion, x, y (centro, 0-1), size (ancho, 0-1), alto? (alto/ancho), forma?:"oval"|"box", modo?:"blur"|"pixel"|"solid", seguir?:true}  «tiempo»: cuando x e y son exactos y se ve bien. Con id, vuelve a seguir una que ya está.
 - {op:"pegar", id, tiempo, x, y, size?:0.12, alto?:1, crecer?:false}  Un texto, un dibujo, una pegatina o una capa se mueve con lo que hay en (x, y) en «tiempo»: un nombre que va con alguien, una flecha pegada a un coche. Ponlo antes en su sitio. Elige algo con contraste. Dura lo que dure el elemento.
 - {op:"lupa", tiempo, duracion, x, y, size?:0.35, aumento?:0.4 (0-1), forma?:"oval"|"box", color?:"#ffffff", seguir?:false}  Amplía un detalle.
@@ -545,8 +546,15 @@ async function withLut(project, values, files) {
 }
 
 const OPS = {
-  async anadir(project, { archivo, tiempo, posicion, capa, valores }, files, say) {
+  async anadir(project, { archivo, tiempo, posicion, capa, valores, solo_sonido }, files, say) {
     const item = await bring(project, archivo, files)
+    if (solo_sonido && item.kind === 'video') {
+      if (!(await preview(archivo, 'video'))?.audio) throw new Error(`«${item.name}» no tiene sonido`)
+      const { id, ...media } = item
+      const audio = { id: newId(), media: id, at: when(tiempo, 0), in: 0, out: Math.floor(item.duration * 1000) / 1000, volume: 1 }
+      const next = settle({ ...project, media: { ...project.media, [id]: media }, audio: [...project.audio, audio] }, project)
+      return valores ? update(valores.duck ? await markVoices(next) : next, audio.id, clean(FIELDS.audio, valores, REQUIRED.audio)) : next
+    }
     if (item.kind === 'lut') throw new Error('una LUT se pone con «cambiar» en un clip')
     const before = new Set(['clips', 'audio', 'overlays'].flatMap((l) => project[l].map((i) => i.id)))
     // «mover» y «posicion» cuentan clips; «tiempo», segundos.

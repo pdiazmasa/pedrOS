@@ -2,13 +2,13 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import { Captions, EyeOff, SlidersHorizontal, Shapes, Smile, Sparkles, Type, WandSparkles } from 'lucide-react'
 import { effectLabel } from './effects'
 import Fades from './Fades'
-import { keyTimes } from './keys'
+import Keys from './Keys'
 import { PEAKS, proxyReady, stepFor, still, thumbnail, waveform } from './library'
 import { doodleOf } from './doodles'
 import { shapeOf } from './shapes'
 import { captionText, clamp, isSticker, lengthOf, markersOf, speedOf, toggleMarker } from './model'
 import { shotAt } from './nest'
-import { offsetOf, sourceFrom } from './speed'
+import { sourceFrom } from './speed'
 import { minutes } from './useTime'
 
 const NAME = 15 // tira con el nombre, en lo que no tiene imagen
@@ -163,8 +163,8 @@ const Inside = memo(function Inside({ project, item, px, top, height }) {
   )
 })
 
-/** Un elemento de la línea de tiempo. `on`: { begin, move, finish, ask, seek, select, open, edit, end }. */
-export default memo(function Block({ on, item, list, info, start, length, left, width, top, height, px, chosen, alone, cutting, locked, hidden, dx, dy, ...film }) {
+/** Un elemento de la línea de tiempo. `on`: { begin, move, finish, ask, seek, select, open, edit, end, point, timeAt, catch, pull, letGo }. `points`: puntos de animación elegidos. */
+export default memo(function Block({ on, item, list, info, start, length, left, width, top, height, px, chosen, alone, cutting, locked, hidden, dx, dy, points, ...film }) {
   const lifted = dx !== null
   const handlers = (mode) => ({ onPointerDown: (e) => on.begin(e, item, list, mode), onPointerMove: on.move, onPointerUp: on.finish, onPointerCancel: on.finish })
   const [label, tint, words, icon] = describe(item, list, info)
@@ -195,7 +195,7 @@ export default memo(function Block({ on, item, list, info, start, length, left, 
           ))}
         </>
       )}
-      {chosen && item.keys && keyTimes(item).map((t) => { const at = item.in !== undefined && !item.hold ? offsetOf(item, t) : t; return at >= -0.001 && at <= length + 0.001 && <span key={t} aria-hidden="true" className="pointer-events-none absolute bottom-1 z-10 h-2 w-2 -translate-x-1/2 rotate-45 border border-black/50 bg-[#fff]" style={{ left: at * px }} /> })}
+      {chosen && !cutting && !lifted && item.keys && <Keys item={item} start={start} length={length} px={px} picked={points} on={on} />}
       {markersOf({ clip: item, start, end: start + length }).map((t) => <Marker key={t} x={(t - start) * px} top={2} label={`Marcador del clip en ${minutes(t)}`} onSeek={() => on.seek(t)} onRemove={() => on.edit((p) => toggleMarker(p, t, item.id))} />)}
     </div>
   )

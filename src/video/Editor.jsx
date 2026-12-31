@@ -15,13 +15,14 @@ import { FIELD, Icon, Menu, PRIMARY, SECONDARY, Segmented } from './kit'
 import { ACCEPT, canPick, commonFiles, dropped, folderOf, importFiles, keepCover, lookAgain, original, pick, prepare, proxiesOf, relink, scan, setFolder as saveFolder, statusOf, subscribe, toggleCommon, unlock } from './library'
 import MediaPanel, { MediaTabs } from './MediaPanel'
 import {
-  clipsEnd, dress, resetPlace, addCaptions, addCaption, addChapter, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
+  clipsEnd, dress, replace, resetPlace, addCaptions, addCaption, addChapter, addEffect, addMedia, addText, clamp, closeGaps, compact, cutSide, detachAudio, dropMedia, duplicate, durationOf, find, FORMATS, frameSize, freeze, importMedia, isSticker, layout, lengthOf, paste, placeOf, pasteLook, removeAll, rippleDelete, setGroup, settle, STICKER, setTransition, split, swapMedia, toClip, toggleMarker, toOverlay, update, usedMedia, withGroups, sourceAt, speedOf,
 } from './model'
 import { exportStill } from './exporter'
 import { Player } from './player'
 import { pickAt } from './frame'
 import { loadFonts, TEXT_STYLES } from './fonts'
 import { Color, Row, Toggle } from './controls'
+import { openGroups } from './groups'
 import Brush from './Brush'
 import PickView from './PickView'
 import StickView from './StickView'
@@ -32,6 +33,7 @@ import { followSpot } from './zone'
 import { usePick } from './usePick'
 import { flatten, innerOf, isNest, nest, ownNest, putInner, unnest } from './nest'
 import Shortcuts from './Shortcuts'
+import { keyTimes, removeKeys } from './keys'
 import Stage, { ZoomBar } from './Stage'
 import Together from './Together'
 import Handles from './Handles'
@@ -71,6 +73,7 @@ import { useWorkspace } from './useWorkspace'
 import { GUIDES, QUALITIES, setView, useView, viewSize } from './view'
 import Workspace from './Workspace'
 
+const NO_POINTS = []
 const MAX_ZOOM = 400 // px por segundo
 /** Minutos, segundos y fotogramas: 1:05:12. */
 const timecode = (s, fps) => {
@@ -157,6 +160,27 @@ export default function Editor() {
     return selected.map((key) => find(project, key)).filter(Boolean)
   }, [project, selected])
   const found = chosen.length === 1 ? chosen[0] : null
+  // Puntos de animación elegidos en la línea de tiempo, y el ajuste que abren.
+  const [points, setPoints] = useState(null) // { id, times }
+  const picked = useMemo(() => (points && points.id === found?.item.id ? keyTimes(found.item).filter((t) => points.times.includes(t)) : NO_POINTS), [points, found])
+  const [focus, setFocus] = useState(null) // { id, props }
+  const point = useCallback((target, times, props) => {
+    setPoints({ id: target, times })
+    if (!props?.length) return
+    setSection(props[0] === 'volume' ? 'sound' : 'image')
+    openGroups(['Transformar', 'Movimiento', 'Ajustes de la máscara'])
+    setFocus({ id: target, props })
+  }, [])
+  useEffect(() => {
+    if (!focus) return undefined
+    const frame = requestAnimationFrame(() => {
+      const rows = [...document.querySelectorAll('[data-prop]')].filter((e) => e.dataset.prop.split(' ').some((p) => focus.props.includes(p))).map((e) => e.parentElement)
+      rows[0]?.scrollIntoView({ block: 'nearest' })
+      for (const row of rows) row.animate([{ boxShadow: '0 0 0 2px var(--color-link)', borderRadius: '10px' }, { boxShadow: '0 0 0 2px var(--color-link)', borderRadius: '10px', offset: 0.6 }, { boxShadow: '0 0 0 2px transparent', borderRadius: '10px' }], 1400)
+      setFocus(null)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focus])
   const [paint, setPaint] = useState(null) // brocha de «Quitar fondo», del clip `paint.id`
   const brush = paint && paint.id === found?.item.id ? paint : null
   const setBrush = (next) => setPaint(next && { ...next, id: found.item.id })
@@ -297,7 +321,7 @@ export default function Editor() {
   const side = useCallback((edge) => {
     edit((p) => cutSide(p, player.current.time, edge, selected))
   }, [edit, selected])
-  const erase = useCallback(() => { if (selected.length) { edit((p) => compact(removeAll(p, selected))); setSelected([]) } }, [edit, selected])
+  const erase = useCallback(() => { if (picked.length) { edit((p) => replace(p, removeKeys(find(p, points.id).item, picked))); setPoints(null) } else if (selected.length) { edit((p) => compact(removeAll(p, selected))); setSelected([]) } }, [edit, picked, points, selected])
   const mark = useCallback(() => edit((p) => toggleMarker(p, player.current.time, selected.length === 1 && find(p, selected[0]) ? selected[0] : null)), [edit, selected])
   const everything = useCallback(() => setSelected([...project.clips, ...project.texts, ...project.overlays, ...project.effects, ...project.audio, ...project.captions].map((i) => i.id)), [project])
 
@@ -379,7 +403,7 @@ export default function Editor() {
       if (command && !event.altKey && ((key === 'c' && String(getSelection()).trim()) || (key === 'v' && (!copied.current || shared.current)))) return
       const actions = command && event.altKey ? { c: copyLook, v: putLook } : event.altKey ? { g: wrap } : command
         ? { g: () => group(!event.shiftKey), z: event.shiftKey ? redo : undo, y: redo, d: double, c: copyItem, v: pasteItem, b: cut, a: everything }
-        : { ' ': toggle, j: () => shuttle(-1), k: () => shuttle(0), l: () => shuttle(1), s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
+        : { ' ': toggle, j: () => shuttle(-1), k: () => shuttle(0), l: () => shuttle(1), s: cut, a: () => setTool('select'), b: () => setTool('cut'), m: mark, q: () => side('in'), w: () => side('out'), i: () => markRange('in'), o: () => markRange('out'), home: () => seek(0), end: () => seek(duration), escape: () => { setTool('select'); if (picked.length) setPoints(null); else setSelected([]) }, delete: event.shiftKey ? ripple : erase, backspace: event.shiftKey ? ripple : erase, '?': () => setHelp(true), ...(event.shiftKey && { z: () => setPx(null) }), ...(event.target.type !== 'range' && { arrowleft: () => step(-1), arrowright: () => step(1), arrowup: () => jump(-1), arrowdown: () => jump(1) }) }
       if (/^[1-9]$/.test(key) && !command && !event.altKey && player.current && camAt(project, player.current.time)) { event.preventDefault(); swapCam(Number(key)); return }
       if (!actions[key]) return
       event.preventDefault()
@@ -398,7 +422,7 @@ export default function Editor() {
     window.addEventListener('keydown', onKey)
     window.addEventListener('paste', onPaste)
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('paste', onPaste) }
-  }, [project, swapCam, markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, jump, redo, ripple, seek, shuttle, side, step, toggle, undo])
+  }, [project, swapCam, markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, picked, jump, redo, ripple, seek, shuttle, side, step, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
   async function add(picked, place) {
@@ -1017,7 +1041,7 @@ export default function Editor() {
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape === 'doodle' ? 'Dibujo' : found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {found ? <Inspector key={found.item.id} projectId={id} onStick={(target) => { player.current?.pause(); setSticking({ id: target, said: '', busy: false }) }} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
+          {found ? <Inspector key={found.item.id} focus={focus?.id === found.item.id ? focus : null} projectId={id} onStick={(target) => { player.current?.pause(); setSticking({ id: target, said: '', busy: false }) }} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
               <button type="button" onClick={erase} className={SECONDARY}>Borrar</button>
@@ -1090,7 +1114,7 @@ export default function Editor() {
         {top && <Levels root={root} inside={inside} onLeave={leave} onRename={(text) => editRoot((p) => ({ ...p, media: { ...p.media, [top]: { ...p.media[top], name: text } } }))} />}
         <Cameras project={project} clock={clock} playing={playing} onSwitch={swapCam} />
         <div className="flex min-h-0 lg:flex-1"><div className="flex min-h-0 min-w-0 flex-1 flex-col"><Timeline
-          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={steady.menu} magnet={magnet} tool={tool} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
+          project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={steady.menu} magnet={magnet} tool={tool} points={picked} onPoint={point} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={steady.media}
           onOpen={steady.open}
           onDropFiles={steady.files}

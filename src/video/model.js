@@ -259,7 +259,7 @@ export function update(project, id, values) {
   return { ...project, [found.list]: project[found.list].map((i) => (i.id === id ? { ...i, ...values } : i)) }
 }
 
-const replace = (project, item) => { const { list } = find(project, item.id); return { ...project, [list]: project[list].map((i) => (i.id === item.id ? item : i)) } }
+export const replace = (project, item) => { const { list } = find(project, item.id); return { ...project, [list]: project[list].map((i) => (i.id === item.id ? item : i)) } }
 /** Cambia valores en el segundo `time` del montaje: si tienen fotogramas clave, guarda ahí uno. */
 export function setAt(project, id, values, time) {
   const place = placeOf(project, id)

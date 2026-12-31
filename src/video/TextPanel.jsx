@@ -1,7 +1,7 @@
 import { STICKERS } from './stickers'
 import { useEffect, useRef, useState } from 'react'
 import { AlignCenter, AlignLeft, AlignRight, Blend, Bold, ChevronDown, Film, Italic, Star } from 'lucide-react'
-import { Color, Group, Prop, Slider, Toggle } from './controls'
+import { Color, Group, Prop, Slider, Toggle, Spot } from './controls'
 import { BASE, favorites, FONTS, loadFont, stack, systemFonts, TEXT_STYLES, toggleFavorite } from './fonts'
 import { FIELD, Icon } from './kit'
 import { drawText } from './render'
@@ -69,6 +69,7 @@ export function StickerPanel({ item, set, context }) {
     <div className="space-y-3">
       <Group title="Transformar">
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={0.9} step={0.005} digits={1} />
+        <Spot context={context} />
         <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
         <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
       </Group>
@@ -102,6 +103,7 @@ export default function TextPanel({ item, set, context, endGroup }) {
       </div>
       <Group title="Transformar">
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={0.6} step={0.005} digits={1} />
+        <Spot context={context} />
         <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
         <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
         <Slider label="Curva" value={item.bend ?? 0} min={-1} max={1} onChange={(v) => set({ bend: Math.abs(v) < 0.02 ? undefined : v }, 'bend')} onEnd={endGroup} />

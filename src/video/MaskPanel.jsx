@@ -82,6 +82,8 @@ export default function MaskPanel({ item, context, set, endGroup, brush, onBrush
       )}
       {item.mask && !(free && (brush || !item.maskStrokes?.length)) && (
         <Group title="Ajustes de la máscara">
+          {!endless && !item.hold && <button type="button" disabled={working} title="Ponla sobre lo que tenga que seguir, en un momento en que se vea bien" onClick={follow} className={`w-full ${PRIMARY}`}>Seguir lo que hay dentro</button>}
+          {said && <p role="status" className="py-1 text-xs text-muted-foreground">{said}</p>}
           <Prop context={context} prop="maskX" label="Horizontal" min={-0.5} max={1.5} step={0.005} digits={1} rest={0.5} />
           <Prop context={context} prop="maskY" label="Vertical" min={-0.5} max={1.5} step={0.005} digits={1} rest={0.5} />
           {item.mask !== 'side' && <Prop context={context} prop="maskSize" label={item.mask === 'band' ? 'Tamaño' : 'Ancho'} min={0} max={2} step={0.005} digits={1} />}
@@ -90,8 +92,6 @@ export default function MaskPanel({ item, context, set, endGroup, brush, onBrush
           <Prop context={context} prop="maskSoft" label="Difuminar" rest={0} />
           {item.mask === 'rect' && <Slider label="Esquinas" rest={0} value={item.maskRound ?? 0} max={0.5} onChange={(v) => set({ maskRound: v || undefined }, 'maskRound')} onEnd={endGroup} />}
           <Toggle label="Al revés" checked={Boolean(item.maskInvert)} onChange={(on) => set({ maskInvert: on || undefined })} />
-          {!endless && !item.hold && <button type="button" disabled={working} title="Ponla sobre lo que tenga que seguir, en un momento en que se vea bien" onClick={follow} className={`mt-1 w-full ${SECONDARY}`}>Seguir lo que hay dentro</button>}
-          {said && <p role="status" className="pt-1 text-xs text-muted-foreground">{said}</p>}
         </Group>
       )}
       <Group title="Entrar con una máscara">

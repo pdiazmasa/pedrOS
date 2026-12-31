@@ -59,6 +59,26 @@ export function toggleKeys(item, props, t) {
   return next
 }
 
+/** Lleva claves de un instante a otro: `pairs` = [[antes, después], …]. Si ya hay una en el sitio nuevo, la que llega la sustituye. */
+export function moveKeys(item, pairs) {
+  const to = new Map(pairs)
+  const keys = Object.fromEntries(Object.entries(item.keys ?? {}).map(([prop, list]) => {
+    const moved = list.filter(([t]) => to.has(t)).map(([t, v]) => [to.get(t), v])
+    return [prop, moved.reduce((rest, [t, v]) => put(rest, t, v), list.filter(([t]) => !to.has(t)))]
+  }))
+  return { ...item, keys: tidyKeys(keys) }
+}
+/** Quita las claves de esos instantes. El ajuste que se queda sin ninguna conserva su último valor. */
+export function removeKeys(item, times) {
+  const next = { ...item, keys: { ...item.keys } }
+  for (const [prop, list] of Object.entries(item.keys ?? {})) {
+    next.keys[prop] = list.filter(([t]) => !times.includes(t))
+    if (!next.keys[prop].length) next[prop] = list.find(([t]) => times.includes(t))[1]
+  }
+  next.keys = tidyKeys(next.keys)
+  return next
+}
+
 const map = (item, change) => (item.keys ? { ...item, keys: Object.fromEntries(Object.entries(item.keys).map(([prop, list]) => change(prop, list))) } : item)
 /** Corre las claves, para los elementos que las cuentan desde su inicio. */
 export const shiftKeys = (item, by) => (moves(item) ? item : map(item, (prop, list) => [prop, list.map(([t, v]) => [t + by, v])]))

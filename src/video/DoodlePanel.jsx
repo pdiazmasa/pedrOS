@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Color, Group, Prop, Row } from './controls'
+import { Color, Group, Prop, Row, Spot } from './controls'
 import { DOODLES, doodleOf, drawDoodle, lookOf, LOOKS, newDoodle, styleFor } from './doodles'
 import { FontPicker } from './TextPanel'
 import { loadFont } from './fonts'
@@ -69,6 +69,7 @@ export default function DoodlePanel({ item, set, context, drawing, onDrawing, en
       {writes && <label className="block"><span className="mb-1 block text-xs text-muted-foreground">{writes}</span><input aria-label="Texto del dibujo" value={item.text} maxLength={40} onChange={(e) => set({ text: e.target.value }, 'text')} onBlur={endGroup} className={FIELD} /></label>}
       <Group title="Transformar">
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={2} step={0.005} digits={1} />
+        <Spot context={context} />
         <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
         <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
       </Group>

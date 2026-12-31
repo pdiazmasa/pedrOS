@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Color, Group, Prop, Slider, Toggle } from './controls'
+import { Color, Group, Prop, Slider, Toggle, Spot } from './controls'
 import { BORDER, drawShape, newShape, shapeOf, SHAPES } from './shapes'
 
 const FILLED = SHAPES.filter((s) => !s.lines)
@@ -55,6 +55,7 @@ export default function ShapePanel({ item, set, context, endGroup }) {
         <Prop context={context} prop="size" label="Tamaño" min={0.02} max={2} step={0.005} digits={1} />
         <Slider label="Alto" rest={shapeOf(item.shape).tall ?? 1} value={item.tall ?? 1} min={0.01} max={3} step={0.01} onChange={(tall) => set({ tall }, 'tall')} onEnd={endGroup} />
         {item.shape === 'rect' && <Slider label="Esquinas" rest={0} value={item.round ?? 0} max={0.5} onChange={(round) => set({ round: round || undefined }, 'round')} onEnd={endGroup} />}
+        <Spot context={context} />
         <Prop context={context} prop="angle" label="Giro" min={-180} max={180} step={1} scale={1} suffix="°" rest={0} />
         <Prop context={context} prop="opacity" label="Opacidad" rest={1} />
       </Group>

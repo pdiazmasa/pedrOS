@@ -11,6 +11,7 @@ import { minutes, useSteadyAll, useTime } from './useTime'
 
 const PAD = 16 // px a cada lado
 const SNAP = 12 // px a los que se nota el imán
+const EDGE = 24 // px desde un lado en los que la línea de tiempo ya se mueve sola
 const RULER = 28
 const FREE = 22 // hueco arriba, para soltar en una pista nueva
 const GAP = 3
@@ -67,7 +68,7 @@ function TrackHead({ row, state, onChange }) {
 /** Al deslizar un clip se mira lo que hay en el cabezal o, si está en otro sitio, su principio. */
 const player = ({ project, item }, clock) => { const { start, end } = placeOf(project, item.id); const now = clock.get(); return now >= start && now < end ? now : start }
 
-export default memo(function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onOpen, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu }) {
+export default memo(function Timeline({ project, missing, clock, playing, px, onZoom, magnet, tool, selected, onSelect, onSeek, onOpen, onDropMedia, onDropFiles, onDropItem, onTransition, onJoint, edit, endGroup, range, visit, menu, points, onPoint }) {
   const scroller = useRef(null)
   const heads = useRef(null)
   const drag = useRef(null)
@@ -159,6 +160,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     return place && { ...place, row }
   }
   function dragOver(event) {
+    pullTo(event, null, 48) // el navegador sigue avisando con el ratón quieto
     if (['text/editator', 'Files'].some((type) => event.dataTransfer.types.includes(type))) { event.preventDefault(); return }
     if (!event.dataTransfer.types.includes(TYPE)) return
     event.preventDefault()
@@ -193,25 +195,83 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     else onDropMedia(id, place)
   }
 
+  /* Al arrastrar algo hasta un lado, o más allá, la línea de tiempo corre hacia ahí aunque el ratón se quede quieto: más deprisa cuanto más lejos. */
+  const pull = useRef({ frame: 0 })
+  const drags = useRef({})
+  const letGo = useCallback(() => { cancelAnimationFrame(pull.current.frame); pull.current = { frame: 0 } }, [])
+  useEffect(() => letGo, [letGo])
+  /** `name`: qué se repite al correr, con el ratón donde está; su nombre en `drags` o la función. */
+  function pullTo({ clientX, clientY, altKey, ctrlKey, metaKey, shiftKey, pointerId, currentTarget }, name, zone = EDGE) {
+    const state = pull.current
+    state.event = { clientX, clientY, altKey, ctrlKey, metaKey, shiftKey, pointerId, currentTarget }
+    if (state.frame) return
+    let last = 0
+    const tick = (now) => {
+      const view = scroller.current
+      const rect = view.getBoundingClientRect()
+      const x = state.event.clientX
+      const beyond = Math.max(0, x - rect.right + zone) - Math.max(0, rect.left + zone - x)
+      state.frame = beyond ? requestAnimationFrame(tick) : 0
+      if (!beyond) return
+      const was = view.scrollLeft
+      // El clip que se arrastra estira la zona: se para poco después de lo último que hay.
+      if (beyond > 0 && was >= drags.current.most - view.clientWidth) { last = now; return }
+      view.scrollLeft += Math.sign(beyond) * Math.min(2600, 240 + Math.abs(beyond) * 12) * Math.min(0.05, last ? (now - last) / 1000 : 0.016)
+      last = now
+      if (name && view.scrollLeft !== was) (drags.current[name] ?? name)(state.event)
+    }
+    state.frame = requestAnimationFrame(tick)
+  }
+
   /** Lleva el cabezal a donde está el ratón. Con el imán, se pega a cortes, elementos y marcadores; con Alt no. */
   const scrub = (event) => onSeek(event.altKey ? timeAt(event) : Math.min(duration, snap(timeAt(event), [], false)), true)
 
   /** Ajusta `t` al cabezal, a los cortes, a los marcadores o al principio si está cerca. */
   function snap(t, skip = [], head = true) {
-    if (!magnet) return t
-    const items = [...places, ...TIMED.flatMap((l) => project[l].map((i) => ({ clip: i, start: i.at, end: i.at + lengthOf(i) })))].filter((p) => !skip.includes(p.clip.id))
-    const points = [0, ...(head ? [clock.get()] : []), ...(project.markers ?? []), ...items.flatMap((p) => [p.start, p.end, ...markersOf(p)])]
+    const near = magnet ? nearest(t, spans().filter((p) => !skip.includes(p.clip.id)), head) : null
+    if (magnet) setCaught(near)
+    return near ?? t
+  }
+  const spans = () => [...places, ...TIMED.flatMap((l) => project[l].map((i) => ({ clip: i, start: i.at, end: i.at + lengthOf(i) })))]
+  /** El punto al que se pega `t`, o null si no hay ninguno cerca. `fits`: cuáles valen. */
+  function nearest(t, items, head, fits = () => true) {
+    const points = [0, ...(head ? [clock.get()] : []), ...(project.markers ?? []), ...items.flatMap((p) => [p.start, p.end, ...markersOf(p)])].filter(fits)
     const near = points.reduce((best, p) => (Math.abs(p - t) < Math.abs(best - t) ? p : best), Infinity)
-    const caught = Math.abs(near - t) * px < SNAP
-    setCaught(caught ? near : null)
-    return caught ? near : t
+    return Math.abs(near - t) * px < SNAP ? near : null
+  }
+
+  /** Dónde corta la cuchilla: con el imán, se pega como el cabezal; con Alt no. `id`: lo que se corta; sus propios bordes no cuentan, ahí no hay nada que cortar. */
+  function aim(event, id) {
+    const t = timeAt(event)
+    if (!magnet || event.altKey) return [t, false]
+    const items = spans()
+    const own = items.find((p) => p.clip.id === id)
+    const near = nearest(t, items, true, own && ((p) => p > own.start + 0.05 && p < own.end - 0.05))
+    return [near ?? t, near !== null]
+  }
+  /** Lo que hay debajo del ratón. */
+  function itemAt(event) {
+    const { x, y } = point(event)
+    const t = (x - PAD) / px
+    const row = rows.find((r) => y >= r.top && y < r.top + r.height)
+    if (!row) return undefined
+    if (row.list === 'clips') return places.findLast((p) => t >= p.start && t < p.end)?.clip.id
+    return project[row.list].findLast((i) => (i.track ?? 0) === row.track && t >= i.at && t < i.at + lengthOf(i))?.id
+  }
+  function guide(event) {
+    if (!blade.current) return
+    const [t, stuck] = aim(event, itemAt(event))
+    const { style } = blade.current
+    blade.current.hidden = false
+    style.left = `${stuck ? PAD + t * px : point(event).x}px`
+    style.borderLeft = stuck ? '2px solid #30d5c8' : ''
   }
 
   function begin(event, item, list, mode) {
     if (event.button) return
     event.stopPropagation()
     if (tool === 'cut') {
-      const t = snap(timeAt(event), [item.id])
+      const [t] = aim(event, item.id)
       edit((p) => split(p, t, item.id))
       return
     }
@@ -225,15 +285,11 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
   function move(event) {
     const d = drag.current
     if (!d || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-    // Cerca de un borde, la línea de tiempo se desplaza.
-    const view = scroller.current
-    const rect = view.getBoundingClientRect()
-    if (d.moved && event.clientX > rect.right - 24) view.scrollLeft += 14
-    if (d.moved && event.clientX < rect.left + 24) view.scrollLeft -= 14
     const now = point(event)
     const [dx, dy] = [now.x - d.x, now.y - d.y]
     if (!d.moved && Math.hypot(dx, dy) < 4) return
     d.moved = true
+    if (d.mode !== 'slip') pullTo(event, 'move')
     if (!d.chosen) onSelect([d.item.id])
     const key = `${d.mode}-${d.item.id}-${d.x}`
     if (d.mode === 'slip') { edit(() => slip(d.project, d.item.id, -dx / px), key); onSeek(player(d, clock), true); return }
@@ -276,6 +332,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
   function finish(event) {
     const d = drag.current
     drag.current = null
+    letGo()
     if (!d) return
     if (!d.moved) {
       if (event.type === 'pointerup') {
@@ -316,6 +373,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     const now = point(event)
     if (!d.moved && Math.hypot(now.x - d.x, now.y - d.y) < 4) return
     d.moved = true
+    pullTo(event, 'growBox')
     const area = { x0: Math.min(d.x, now.x), x1: Math.max(d.x, now.x), y0: Math.min(d.y, now.y), y1: Math.max(d.y, now.y) }
     setBox(area)
     const inside = blocks().filter((b) => b.x0 < area.x1 && b.x1 > area.x0 && b.y0 < area.y1 && b.y1 > area.y0).map((b) => b.id)
@@ -326,9 +384,12 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     const d = drag.current
     if (!d?.box) return
     drag.current = null
+    letGo()
     setBox(null)
     if (!d.moved) { onSelect(d.keep); onSeek(timeAt(event)) }
   }
+
+  useEffect(() => { drags.current = { move, growBox, scrub, most: total * px + PAD * 2 + 240 } })
 
   /** Botón derecho sobre un elemento o en un hueco. */
   function ask(event, id = null) {
@@ -351,7 +412,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
   }
 
   // Lo que usan los bloques: siempre las mismas funciones, para que solo se repinte el que cambia.
-  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, open: onOpen, edit, end: endGroup })
+  const on = useSteadyAll({ begin, move, finish, ask, seek: onSeek, select: onSelect, open: onOpen, edit, end: endGroup, point: onPoint, timeAt, catch: (t, own) => snap(t, [], Math.abs(clock.get() - own) > 0.03), pull: pullTo, letGo: () => { letGo(); setCaught(null) } })
   const draw = (item, list, start, length, row, overlap = 0) => {
     const chosen = selected.includes(item.id)
     const left = PAD + start * px
@@ -362,7 +423,7 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
     return (
       <Block
         key={item.id} on={on} item={item} list={list} start={start} length={length} left={left} width={width} top={row.top} height={row.height} px={px} overlap={overlap}
-        info={project.media[item.media]} all={project.media[item.media]?.kind === 'nest' ? project.media : undefined} lost={missing.includes(item.media)} chosen={chosen} alone={chosen && selected.length === 1} cutting={tool === 'cut'} locked={state.locked} hidden={state.hidden}
+        info={project.media[item.media]} all={project.media[item.media]?.kind === 'nest' ? project.media : undefined} lost={missing.includes(item.media)} chosen={chosen} alone={chosen && selected.length === 1} cutting={tool === 'cut'} points={points} locked={state.locked} hidden={state.hidden}
         dx={lifted ? moving.dx : null} dy={lifted ? moving.dy : 0} seen0={Math.max(0, sight[0] - left)} seen1={Math.max(0, sight[1] - left)}
       />
     )
@@ -387,9 +448,9 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
         data-timeline
         onScroll={(e) => { look(); if (heads.current) heads.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)` }}
         onDragOver={dragOver}
-        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setTarget(null); setCaught(null) } }}
-        onDrop={drop}
-        onPointerMove={(e) => { if (blade.current) { blade.current.hidden = false; blade.current.style.left = `${point(e).x}px` } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { letGo(); setTarget(null); setCaught(null) } }}
+        onDrop={(e) => { letGo(); drop(e) }}
+        onPointerMove={guide}
         onPointerLeave={() => { if (blade.current) blade.current.hidden = true }}
         className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
       >
@@ -402,8 +463,8 @@ export default memo(function Timeline({ project, missing, clock, playing, px, on
             className="sticky top-0 z-20 cursor-pointer touch-none outline-none bg-surface text-[10px] tabular-nums text-muted-foreground"
             style={{ height: RULER }}
             onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }}
-            onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e) }}
-            onLostPointerCapture={() => setCaught(null)}
+            onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) { scrub(e); pullTo(e, 'scrub') } }}
+            onLostPointerCapture={() => { letGo(); setCaught(null) }}
           >
             {Array.from({ length: Math.floor((total + 240 / px) / step) + 1 }, (_, i) => (PAD + i * step * px < sight[0] - 80 || i * step * px > sight[1] ? null : <span key={i} className="pointer-events-none absolute bottom-1.5 h-2.5 border-l border-foreground/15 pl-1.5 leading-none" style={{ left: PAD + i * step * px }}>{step < 1 ? `${minutes(i * step)},${Math.round((i * step * 10) % 10)}` : minutes(i * step)}</span>))}
             {(project.markers ?? []).map((t) => <Marker key={t} x={PAD + t * px} label={`Marcador en ${minutes(t)}`} onSeek={() => onSeek(t)} onRemove={() => edit((p) => toggleMarker(p, t))} />)}
