@@ -33,6 +33,7 @@ import { followSpot } from './zone'
 import { usePick } from './usePick'
 import { flatten, innerOf, isNest, nest, ownNest, putInner, unnest } from './nest'
 import Shortcuts from './Shortcuts'
+import SourceView from './SourceView'
 import { keyTimes, removeKeys } from './keys'
 import Stage, { ZoomBar } from './Stage'
 import Together from './Together'
@@ -425,7 +426,7 @@ export default function Editor() {
   }, [project, swapCam, markRange, wrap, copyLook, group, putLook, copyItem, cut, double, duration, erase, everything, exporting, mark, pasteItem, picked, jump, redo, ripple, seek, shuttle, side, step, toggle, undo])
 
   /** `place`: dónde se suelta ({ time, index, track, over, main }); por defecto, en el cabezal. */
-  async function add(picked, place) {
+  async function add(picked, place, take) {
     if (!picked.length) return
     setBusy(true)
     setError('')
@@ -435,7 +436,7 @@ export default function Editor() {
       const at = { time: player.current.time, ...place }
       // El primer vídeo decide si el proyecto es vertical u horizontal.
       const first = !project.clips.length && items.find((i) => i.kind === 'video')
-      edit((p) => addMedia(first ? { ...p, format: first.width > first.height ? '16:9' : '9:16' } : p, items, at))
+      edit((p) => addMedia(first ? { ...p, format: first.width > first.height ? '16:9' : '9:16' } : p, take ? items.map((i) => ({ ...i, take })) : items, at))
       if (first) setPx(null)
     } catch (e) {
       console.error('Añadir:', e)
@@ -444,6 +445,15 @@ export default function Editor() {
       setBusy(false)
     }
   }
+
+  // Un archivo de «Medios» que se está viendo, sin ponerlo en el montaje. Al elegir algo del montaje se quita.
+  const [peeked, setPeeked] = useState(null) // { item, selected }
+  const peek = peeked?.selected === selected ? peeked.item : null
+  const marks = useRef(new Map()) // archivo → el trozo que se le ha marcado: { in, out }
+  const peekAt = (item) => { if (peek?.id === item.id) return; player.current?.pause(); setPeeked({ item, selected }) }
+  const hidePeek = peek ? () => setPeeked(null) : undefined
+  /** Pone un archivo en el montaje: si se está viendo y tiene un trozo marcado, solo ese trozo. */
+  const place = (item, where) => add([{ file: item.file }], where, peek?.id === item.id ? marks.current.get(item.id) : undefined)
 
   // Soltar un archivo fuera de sitio no debe sacar del editor.
   useEffect(() => {
@@ -719,7 +729,7 @@ export default function Editor() {
   const steady = useSteadyAll({
     open: enter,
     menu: (key) => contextMenu(key),
-    media: (mediaId, place) => { const item = available.find((f) => f.id === mediaId); if (item) add([{ file: item.file }], place) },
+    media: (mediaId, where) => { const item = available.find((f) => f.id === mediaId); if (item) place(item, where) },
     files: dropFiles, item: (...args) => dropItem(...args),
     joint: (clipId) => { setSelected([clipId]); setTab('transition') },
     transition: (clipId) => { setSelected([clipId]); setSection('image') },
@@ -969,7 +979,8 @@ export default function Editor() {
           onFolder={chooseFolder}
           onPick={importFrom}
           onDropFiles={dropFiles}
-          onAdd={(item) => add([{ file: item.file }])}
+          onAdd={(item) => { place(item); setPeeked(null) }}
+          onPeek={peekAt}
           onText={newText}
           onTransition={(type) => edit((p) => setTransition(p, type, clock.get(), selected[0]))}
           onFilter={newFilter}
@@ -997,7 +1008,8 @@ export default function Editor() {
     viewer: {
       title: 'Reproductor',
       body: (
-        <div ref={viewer} className="flex min-h-0 flex-1 flex-col bg-black">
+        <div ref={viewer} className="relative flex min-h-0 flex-1 flex-col bg-black">
+          {peek && <SourceView key={peek.id} item={peek} marks={marks.current} busy={busy} onAdd={() => place(peek)} onClose={hidePeek} />}
           <Stage ratio={ratio[0] / ratio[1]}>
               <canvas ref={canvas} aria-label="Vista previa" onPointerDown={grab} className="block h-full w-full bg-black" />
               <Guides kind={view.guides} />
@@ -1040,7 +1052,7 @@ export default function Editor() {
       bar: !found && chosen.length > 1 ? <span className="px-1 text-sm font-semibold">{chosen.length} elementos</span> : null,
       title: found && isNest(project, found.item) ? 'Subproyecto' : found ? { clips: 'Clip', overlays: 'Encima', texts: found?.item.shape === 'doodle' ? 'Dibujo' : found?.item.shape ? 'Forma' : found && isSticker(found.item) ? 'Pegatina' : 'Texto', audio: 'Audio', effects: { filter: 'Filtro', adjust: 'Capa de ajuste', zone: 'Zona tapada' }[found?.item.type] ?? 'Efecto', captions: 'Subtítulo' }[found.list] : chosen.length ? `${chosen.length} elementos` : 'Detalles',
       body: (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div onPointerDownCapture={hidePeek} className="min-h-0 flex-1 overflow-y-auto p-3">
           {found ? <Inspector key={found.item.id} focus={focus?.id === found.item.id ? focus : null} projectId={id} onStick={(target) => { player.current?.pause(); setSticking({ id: target, said: '', busy: false }) }} onJointSound={async (ids) => { const { put } = await soundJoints(project, folder, ids); edit(put) }} picking={picking.pick && picking.pick.id !== found.item.id ? { ...picking, pick: null } : picking} project={project} section={section} onSection={setSection} found={found} edit={edit} endGroup={endGroup} clock={clock} onSeek={seek} size={Object.values(frameSize(project.format, project.short ?? 1080))} onLut={chooseLut} luts={allLuts} masking={masking === found.item.id} onMasking={setMasking} brush={brush} onBrush={setBrush} onSwap={swap} onOpen={enter} reader={found.list === 'texts' && !found.item.shape && !isSticker(found.item) && canRecord ? <SpeakPanel key={found.item.id} short folder={folder} text={found.item.text} onDone={(made, how) => narrate(made, how, found.item.at)} /> : null} onUnwrap={unwrap} /> : chosen.length ? (
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={double} className={SECONDARY}>Duplicar</button>
@@ -1113,7 +1125,7 @@ export default function Editor() {
         <>
         {top && <Levels root={root} inside={inside} onLeave={leave} onRename={(text) => editRoot((p) => ({ ...p, media: { ...p.media, [top]: { ...p.media[top], name: text } } }))} />}
         <Cameras project={project} clock={clock} playing={playing} onSwitch={swapCam} />
-        <div className="flex min-h-0 lg:flex-1"><div className="flex min-h-0 min-w-0 flex-1 flex-col"><Timeline
+        <div onPointerDownCapture={hidePeek} className="flex min-h-0 lg:flex-1"><div className="flex min-h-0 min-w-0 flex-1 flex-col"><Timeline
           project={project} missing={missing} clock={clock} playing={playing} px={scale} onZoom={zoomTo} range={range} visit={visit} menu={steady.menu} magnet={magnet} tool={tool} points={picked} onPoint={point} selected={selected} onSelect={select} onSeek={seek} edit={edit} endGroup={endGroup}
           onDropMedia={steady.media}
           onOpen={steady.open}

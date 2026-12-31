@@ -2,7 +2,7 @@
  * Subproyectos: un montaje dentro de otro. En `media` son { kind: 'nest', name, duration, width, height, fps, project },
  * y `project` es un proyecto normal pero sin `media`: todos comparten los archivos del de fuera.
  */
-import { clamp, compact, durationOf, emptyProject, find, FORMATS, frameSize, layout, layoutOverlays, lengthOf, LISTS, placeCaptions, removeAll, settle, slice, sourceAt } from './model'
+import { clamp, compact, durationOf, emptyProject, find, formatNear, frameSize, layout, layoutOverlays, lengthOf, LISTS, placeCaptions, removeAll, settle, slice, sourceAt } from './model'
 
 const round = (n) => Math.round(n * 1000) / 1000
 const MIN = 0.2
@@ -123,7 +123,7 @@ export function pairNest(project, video, mics) {
   const clips = cuts.slice(1).map((end, i) => ({ id: newId(), media: id, at: round(cuts[i]), in: round(cuts[i]), out: round(end), volume: holes.some(([a]) => a === cuts[i]) ? 1 : 0, zoom: 1, x: 0, y: 0 }))
   const audio = mics.map((m, i) => ({ id: newId(), media: m.item.id, at: round(Math.max(0, m.from)), track: i, in: round(Math.max(0, m.from) + m.offset), out: round(Math.min(total, m.to) + m.offset), volume: 1 }))
   const shape = media.width / media.height
-  const format = Object.keys(FORMATS).reduce((best, f) => (Math.abs(Math.log(FORMATS[f][0] / FORMATS[f][1] / shape)) < Math.abs(Math.log(FORMATS[best][0] / FORMATS[best][1] / shape)) ? f : best))
+  const format = formatNear(shape)
   const short = Math.min(2160, media.width, media.height)
   const { media: none, ...blank } = emptyProject(format) // eslint-disable-line no-unused-vars
   const key = `nest-${newId()}`

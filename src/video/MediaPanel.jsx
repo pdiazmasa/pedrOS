@@ -65,7 +65,7 @@ function Card({ item, tall, used, proxy, common, disabled, chosen, carried, onCh
   const name = item.file.name
   const drag = {
     draggable: !broken, title: broken ? `${name}: no se puede leer` : name,
-    onClick: (e) => { if (!e.target.closest('button')) onChoose(item.id, e.ctrlKey || e.metaKey) },
+    onClick: (e) => { if (!e.target.closest('button')) onChoose(item, e.ctrlKey || e.metaKey) },
     onDragStart: (e) => { e.dataTransfer.setData('text/editator', item.id); carryFiles(e, carried); e.dataTransfer.effectAllowed = 'copy' },
     onDoubleClick: () => !broken && !disabled && onAdd(item),
   }
@@ -115,7 +115,7 @@ function Presets({ list, onUse }) {
 }
 
 /** Lo que se puede añadir al montaje. `files`: [{ id, file, kind }]. */
-export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onBands, onWindows, onBeat, onDrawing, onOwnDoodle, onReplica, talk, narrator, tab, children }) {
+export default function MediaPanel({ project, onShelf, files, proxyOf, common, onCommon, folder, canFolder, used, busy, onFolder, onPick, onDropFiles, onAdd, onPeek, onText, onTransition, onFilter, onEffect, onSticker, onShape, onSound, canSfx, onPreset, onMulticam, onBands, onWindows, onBeat, onDrawing, onOwnDoodle, onReplica, talk, narrator, tab, children }) {
   const [query, setQuery] = useState('')
   const [place, setPlace] = useState('project') // de qué archivos se muestran
   const starred = new Set(common.map((f) => f.id))
@@ -151,7 +151,10 @@ export default function MediaPanel({ project, onShelf, files, proxyOf, common, o
   const pickTakes = () => lookAt(async (seen) => { setPicked((await chooseTakes(seen, project.format)).chosen.map((f) => f.id)); return null })
   const together = picked.filter((id) => files.some((f) => f.id === id && ['video', 'image'].includes(f.kind)))
   const cameras = picked.filter((id) => files.some((f) => f.id === id && f.kind === 'video'))
-  const choose = (id, more) => setPicked((list) => (!more ? [id] : list.includes(id) ? list.filter((i) => i !== id) : [...list, id]))
+  const choose = ({ id, ...item }, more) => {
+    setPicked((list) => (!more ? [id] : list.includes(id) ? list.filter((i) => i !== id) : [...list, id]))
+    if (!more) onPeek({ id, ...item })
+  }
   function newFolder() {
     const [, id] = addFolder(project, 'Carpeta nueva') // el id se decide fuera, para poder escribir el nombre
     onShelf((p) => putIn({ ...p, folders: [...(p.folders ?? []), { id, name: 'Carpeta nueva', ...(here && { parent: here }) }] }, picked, id))

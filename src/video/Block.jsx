@@ -78,7 +78,7 @@ const Still = memo(function Still({ media, height }) {
   return url && <span aria-hidden="true" className="absolute inset-x-0 top-0 bg-contain bg-repeat-x" style={{ height, backgroundImage: `url(${url})` }} />
 })
 
-const Wave = memo(function Wave({ media, kind, from, to, volume = 1, top: y, height, reverse }) {
+export const Wave = memo(function Wave({ media, kind, from, to, volume = 1, top: y, height, reverse }) {
   const [peaks, setPeaks] = useState(null)
   useEffect(() => {
     let alive = true

@@ -4,7 +4,7 @@
  * En `media`, cada uno lleva `angle: { set, n, name }`.
  */
 import { matchAll } from './match'
-import { emptyProject, find, FORMATS, frameSize, layout, split, update } from './model'
+import { emptyProject, find, formatNear, frameSize, layout, split, update } from './model'
 
 const round = (n) => Math.round(n * 1000) / 1000
 const newId = () => crypto.randomUUID().slice(0, 8)
@@ -50,7 +50,7 @@ export function makeMulticam(project, { cams, sound }, time) {
   const audio = { media: sound, at: round(start), track: 0, in: round(start + from), out: round(Math.min(heard.duration, total + from)), volume: 1 }
   const main = project.media[cams[0].id]
   const shape = main.width / main.height
-  const format = Object.keys(FORMATS).reduce((best, f) => { const off = (k) => Math.abs(Math.log(FORMATS[k][0] / FORMATS[k][1] / shape)); return off(f) < off(best) ? f : best })
+  const format = formatNear(shape)
   const short = Math.min(2160, main.width, main.height)
   const fps = Math.min(60, Math.max(24, Math.round(main.fps) || 30))
   const { media: none, ...blank } = emptyProject(format) // eslint-disable-line no-unused-vars
