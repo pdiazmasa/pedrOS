@@ -1,10 +1,13 @@
 /**
  * Catálogo de efectos: { id, label, group, glsl?, draw? }.
  * `glsl`: calcula el color `c` a partir de `p` (punto, de 0 a 1, con el cero arriba), `k` (intensidad), `t` (segundos), `wide` (ancho entre alto) y `beat` (cambia 24 veces por segundo).
+ * `inks`: sus colores de fábrica, de oscuro a claro (de 2 a 4). Se cambian en cada efecto; dentro, `ink(n)`, `blend(claridad)` y `many`, cuántos son.
  * `draw(ctx, W, H, k, t)`: lo que se dibuja encima (letreros, marcas).
  */
 export const HEAD = `#version 300 es
-precision highp float; in vec2 p; out vec4 o; uniform sampler2D image; uniform float k, t; uniform vec2 size;
+precision highp float; in vec2 p; out vec4 o; uniform sampler2D image; uniform float k, t; uniform vec2 size; uniform vec3 inks[4]; uniform int many;
+vec3 ink(int i) { return inks[min(i, many - 1)]; }
+vec3 blend(float g) { float s = clamp(g, 0., 1.) * float(many - 1); int i = int(floor(s)); return mix(ink(i), ink(i + 1), s - float(i)); }
 const float TAU = 6.2831853;
 float rnd(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 at(vec2 q) { return texture(image, q).rgb; }
@@ -215,7 +218,7 @@ export const EFFECTS = [
   { id: 'hologram', label: 'Holograma', group: 'Digital', glsl: `
     q.x += (rnd(vec2(floor(q.y * 60.), beat)) - .5) * .05 * k * step(.94, rnd(vec2(floor(q.y * 9.), floor(t * 7.)))); float g = (at(q + vec2(.004 * k, 0)).r + at(q).g + at(q - vec2(.004 * k, 0)).b) / 3.; vec3 h = vec3(.12, .72, 1.) * (g * 1.25 + edge(q, .002) * .7) * (.78 + .22 * sin(p.y * 620. - t * 14.)) * (.93 + .07 * sin(t * 31.)); h += vec3(.1, .5, .7) * .5 * smoothstep(.05, 0., abs(fract(p.y + t * .2) - .5)); c = mix(at(p), h, k);` },
   { id: 'negative', label: 'Negativo', group: 'Digital', glsl: 'c = at(q); c = mix(c, 1. - c, k);' },
-  { id: 'duotone', label: 'Dos tintas', group: 'Digital', glsl: 'c = at(q); float g = smoothstep(.05, .92, lum(c)); c = mix(c, mix(vec3(.13, .06, .42), vec3(1., .5, .38), g) + vec3(0, .32, .18) * g * g, k);' },
+  { id: 'duotone', label: 'Dos tintas', group: 'Digital', inks: ['#210f6b', '#905c71', '#ffd18f'], glsl: 'c = at(q); c = mix(c, blend(smoothstep(.05, .92, lum(c))), k);' },
   { id: 'onlyred', label: 'Solo el rojo', group: 'Digital', glsl: 'c = at(q); float r = smoothstep(.08, .22, c.r - max(c.g, c.b) * 1.06); c = mix(c, mix(vec3(lum(c)), c, r), k);' },
   { id: 'neon', label: 'Bordes de neón', group: 'Digital', glsl: 'float e = edge(q, .0018), s = edge(q, .006); vec3 h = hue(fract(p.x * .5 + p.y * .4 + t * .12)); c = mix(at(q), at(q) * .12 + h * (e * 1.5 + s * .45) + vec3(1) * smoothstep(.7, 1.6, e) * .6, k);' },
 
@@ -225,8 +228,8 @@ export const EFFECTS = [
   { id: 'dots', label: 'Puntos de imprenta', group: 'Dibujo', glsl: 'vec2 a = rot(.78) * (q * vec2(wide, 1.)) * 95.; vec2 m = rot(-.78) * ((floor(a) + .5) / 95.) / vec2(wide, 1.); vec3 v = at(m); float r = sqrt(1. - lum(v)) * .72, d = length(fract(a) - .5); vec3 ink = mix(vec3(lum(v)), v, 1.5) * .55; c = mix(at(q), mix(vec3(.97, .95, .9), ink, smoothstep(r, r - .09, d)), k);' },
   { id: 'oil', label: 'Pintura al óleo', group: 'Dibujo', glsl: `
     vec2 e = vec2(1. / wide, 1.) * mix(.0008, .0026, k); vec3 best = vec3(0); float least = 9.; for (int s = 0; s < 4; s++) { vec2 g = vec2(s == 0 || s == 2 ? -1. : 1., s < 2 ? -1. : 1.); vec3 m = vec3(0), v = vec3(0); for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) { vec3 z = at(q + vec2(x, y) * g * e); m += z; v += z * z; } m /= 25.; v = abs(v / 25. - m * m); float w = v.r + v.g + v.b; if (w < least) { least = w; best = m; } } float l = lum(best); c = mix(vec3(l), best, 1. + .25 * k);` },
-  { id: 'engraving', label: 'Grabado', group: 'Dibujo', glsl: 'float g = smoothstep(.02, .95, lum(soften(q, .003))); vec2 a = q * vec2(wide, 1.); float w = sin((a.y + .02 * sin(a.x * 9.) + g * .012) * 470.) * .5 + .5; float d = smoothstep(g - .12, g + .12, w * .92 + .04); c = mix(at(q), mix(vec3(.96, .93, .85), vec3(.09, .1, .16), d), k);' },
-  { id: 'poster', label: 'Cartel', group: 'Dibujo', glsl: 'c = soften(q, .005 * k); float g = lum(c); vec3 v = g < .28 ? vec3(.06, .16, .27) : g < .48 ? vec3(.8, .14, .15) : g < .68 ? vec3(.45, .62, .66) : vec3(.98, .91, .7); if (g > .44 && g < .52) v = mix(v, vec3(.45, .62, .66), step(.5, fract(p.y * 95.))); c = mix(at(q), v, k);' },
+  { id: 'engraving', label: 'Grabado', group: 'Dibujo', inks: ['#171a29', '#f5edd9'], glsl: 'float g = smoothstep(.02, .95, lum(soften(q, .003))); vec2 a = q * vec2(wide, 1.); float w = sin((a.y + .02 * sin(a.x * 9.) + g * .012) * 470.) * .5 + .5; float d = smoothstep(g - .12, g + .12, w * .92 + .04); c = mix(at(q), mix(ink(many - 1), ink(0), d), k);' },
+  { id: 'poster', label: 'Cartel', group: 'Dibujo', inks: ['#0f2945', '#cc2426', '#739ea8', '#fae8b3'], glsl: 'c = soften(q, .005 * k); float g = lum(c); int n = many < 3 ? int(g > .46) : many < 4 ? int(g > .36) + int(g > .6) : int(g >= .28) + int(g >= .48) + int(g >= .68); vec3 v = ink(n); if (many > 3 && g > .44 && g < .52) v = mix(v, ink(2), step(.5, fract(p.y * 95.))); c = mix(at(q), v, k);' },
 
   { id: 'wave', label: 'Ondas', group: 'Deformar', glsl: 'q = zoom(q, 1. + .05 * k); q += vec2(sin(p.y * 13. + t * 3.), cos(p.x * 11. * wide + t * 2.4)) * vec2(.018 / wide, .012) * k; c = at(q);' },
   { id: 'heat', label: 'Calor', group: 'Deformar', glsl: 'vec2 a = p * vec2(wide, 1.); q += (vec2(noise(a * vec2(22., 11.) + vec2(0, t * 3.4)), noise(a * vec2(18., 9.) + vec2(9., t * 3.))) - .5) * .02 * k * smoothstep(-.2, 1., p.y); c = at(q); c = mix(c, c * vec3(1.08, 1., .88), k);' },

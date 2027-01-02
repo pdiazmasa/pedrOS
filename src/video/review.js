@@ -1,4 +1,5 @@
 /** Repaso de un montaje con números: ritmo, golpes de la música, huecos, tomas repetidas, volúmenes y subtítulos. No gasta nada de Claude. */
+import { frozen } from './alive'
 import { findBeats } from './beats'
 import { notesOf, preview } from './library'
 import { FORMATS, captionText, durationOf, layout, lengthOf } from './model'
@@ -44,7 +45,7 @@ export async function review(project) {
   }
   const beats = await beatsIn(project)
   const near = (t) => beats.reduce((best, b) => (Math.abs(b - t) < Math.abs(best - t) ? b : best), Infinity)
-  const cuts = silent.map((p) => p.start).filter((t) => t > 0.1 && beats.length && t >= beats[0] - 0.5 && t <= beats.at(-1) + 0.5)
+  const cuts = silent.map((p) => p.start + p.overlap / 2).filter((t) => t > 0.1 && beats.length && t >= beats[0] - 0.5 && t <= beats.at(-1) + 0.5)
   const off = cuts.map((t) => ({ en: r2(t), falta: r2(near(t) - t) })).filter((c) => Math.abs(c.falta) > ON)
   const gaps = []
   let end = 0
@@ -75,11 +76,27 @@ export async function review(project) {
     const good = clean([[0, notes.duration]], notes.bad).find(([a, b]) => b - a >= clip.out - clip.in)
     dark.push({ id: clip.id, en: r2(start), ...(good ? { se_ve_bien_desde: r2(good[0]) } : { nota: 'ningún trozo suyo se ve bien: cambia la toma' }) })
   }
+  // Cuánto pasa en pantalla además de los cortes.
+  const photos = frozen(project)
+  const joints = places.filter((p, i) => i && (p.overlap || Math.abs(p.start - places[i - 1].end) < 0.05))
+  const crossed = joints.filter((p) => p.clip.transition)
+  const flat = project.texts.filter((t) => t.duration > 0.5 && !t.enter && !t.keys && !t.loop && t.shape !== 'doodle')
+  const events = [...crossed.map((p) => p.start), ...project.overlays.map((o) => o.at), ...project.texts.map((t) => t.at), ...project.effects.filter((e) => !['adjust', 'filter', 'zone'].includes(e.type) && e.duration < 8).map((e) => e.at), ...places.filter((p) => p.clip.matte || p.clip.cutout || p.clip.mask || p.clip.fx?.length || p.clip.curve || p.clip.keys || p.clip.stop).map((p) => p.start)].sort((a, b) => a - b)
+  const calm = []
+  for (const [i, t] of [0, ...events].entries()) { const to = events[i] ?? durationOf(project); if (to - t > 12) calm.push([r2(t), r2(to)]) }
+  const showy = project.style === 'espectacular'
+  const lacks = [
+    photos.length && `${photos.length} ${photos.length === 1 ? 'foto está quieta' : 'fotos están quietas'}: {op:"mover_fotos"}`,
+    flat.length && `${flat.length} ${flat.length === 1 ? 'texto aparece' : 'textos aparecen'} sin animación`,
+    showy && joints.length > 5 && crossed.length < joints.length / 5 && `solo ${crossed.length} de ${joints.length} uniones llevan transición`,
+    showy && calm.length && 'hay tramos largos en los que solo hay cortes: mete ahí un momento estrella',
+  ].filter(Boolean)
+  const vida = { fotos_quietas: photos.length, ...(photos.length && { cuales: photos.slice(0, 20).map((p) => p.id) }), transiciones: `${crossed.length} de ${joints.length}`, textos_sin_animar: flat.length, sucesos: events.length, tramos_solo_con_cortes: calm.slice(0, 12), ...(lacks.length && { le_falta: lacks }) }
   const zoomed = talk.map((p) => (p.clip.zoom ?? 1) > 1.02)
   const music = project.audio.filter((a) => lengthOf(a) > 6).map((a) => ({ audio: project.media[a.media].name, en: r2(a.at), volumen: r2(a.volume ?? 1), con_voz: talk.some((p) => p.start < a.at + lengthOf(a) && p.end > a.at), ...(a.duck && { baja_con_la_voz: true }), ...(a.keys?.volume && { con_claves: true }) }))
   const lengths = (list) => ({ cuantos: list.length, mediana: middle(list.map((p) => p.end - p.start)), mas_corto: r2(Math.min(...list.map((p) => p.end - p.start))), mas_largo: r2(Math.max(...list.map((p) => p.end - p.start))) })
   return {
-    duracion: r2(durationOf(project)),
+    duracion: r2(durationOf(project)), vida,
     ...(talk.length && { hablado: { ...lengths(talk), con_zoom: zoomed.filter(Boolean).length, zooms_seguidos: zoomed.filter((z, i) => z && zoomed[i - 1]).length } }),
     ...(silent.length && { sin_habla: { ...lengths(silent), duraciones: silent.map((p) => r2(p.end - p.start)).slice(0, 80) } }),
     ...(cuts.length && { cortes_en_el_golpe: `${Math.round((100 * (cuts.length - off.length)) / cuts.length)} %`, ...(off.length && { fuera_del_golpe: off.slice(0, 25) }) }),

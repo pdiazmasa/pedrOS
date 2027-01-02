@@ -6,6 +6,9 @@ import { requireCrossings } from './crossing'
 import { EFFECTS, HEAD, TAIL } from './fx'
 
 const known = new Map(EFFECTS.map((e) => [e.id, e]))
+/** Los colores de un efecto, de oscuro a claro, o undefined si no se eligen. */
+export const inksOf = ({ type, inks }) => inks ?? known.get(type)?.inks
+const parts = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 export const effectName = (id) => known.get(id)?.label ?? 'Efecto'
 export const effectLabel = ({ type, filter, look }) => (type === 'adjust' ? 'Ajuste' : type === 'zone' ? (look === 'lens' ? 'Lupa' : 'Zona tapada') : type === 'filter' ? FILTERS.find((f) => f.id === filter?.id)?.label ?? 'Filtro' : effectName(type))
 
@@ -46,7 +49,7 @@ function programOf(id) {
   const made = begin(id)
   if (made.state === 'pending') {
     const { program } = made
-    if (gl.getProgramParameter(program, gl.LINK_STATUS)) Object.assign(made, { state: 'ready' }, Object.fromEntries(['k', 't', 'size'].map((name) => [name, gl.getUniformLocation(program, name)])))
+    if (gl.getProgramParameter(program, gl.LINK_STATUS)) Object.assign(made, { state: 'ready' }, Object.fromEntries(['k', 't', 'size', 'inks', 'many'].map((name) => [name, gl.getUniformLocation(program, name)])))
     else {
       made.state = 'failed'
       if (!gl.isContextLost()) console.error('Efecto:', id, gl.getProgramInfoLog(program), gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)).join())
@@ -79,7 +82,7 @@ export function requireEffects(project) {
 export const inOrder = (fx) => fx.toSorted((a, b) => Boolean(known.get(a.type)?.draw) - Boolean(known.get(b.type)?.draw))
 
 /** Pasa por el efecto lo que hay dibujado en `ctx`. */
-export function drawEffect(ctx, W, H, type, amount, time) {
+export function drawEffect(ctx, W, H, type, amount, time, inks) {
   const effect = known.get(type)
   if (!effect || amount <= 0) return
   const made = effect.glsl && programOf(type)
@@ -96,6 +99,8 @@ export function drawEffect(ctx, W, H, type, amount, time) {
     gl.uniform1f(made.k, amount)
     gl.uniform1f(made.t, time)
     gl.uniform2f(made.size, W, H)
+    const colors = effect.inks && (inks ?? effect.inks)
+    if (colors) { gl.uniform3fv(made.inks, colors.flatMap(parts)); gl.uniform1i(made.many, colors.length) }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     ctx.drawImage(canvas, 0, canvas.height - H, W, H, 0, 0, W, H)
   }
@@ -171,7 +176,7 @@ function drawLens(ctx, W, H, { cx, cy, w, h, turn, shape, amount, fill }) {
 export function drawLayer(ctx, W, H, item, time) {
   if (item.type === 'zone') { drawZone(ctx, W, H, resolve(item, time)); return }
   const amount = item.amount ?? 1
-  if (item.type !== 'adjust' && item.type !== 'filter') { drawEffect(ctx, W, H, item.type, amount, time * (item.speed ?? 1)); return }
+  if (item.type !== 'adjust' && item.type !== 'filter') { drawEffect(ctx, W, H, item.type, amount, time * (item.speed ?? 1), item.inks); return }
   const look = lookOf(item)
   if ((!look && !item.lut && !item.grade) || !amount) return
   const graded = applyLut({ width: W, height: H, draw: (target, ...box) => target.drawImage(ctx.canvas, ...box) }, item, W, H, look)

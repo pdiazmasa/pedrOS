@@ -6,7 +6,7 @@ export const ANIMATIONS = [
   { id: 'settle', label: 'Posarse', group: 'De cine' }, { id: 'focus', label: 'Enfocar', group: 'De cine' }, { id: 'reveal', label: 'Descubrir', group: 'De cine' }, { id: 'glide', label: 'Deslizar suave', group: 'De cine' },
   { id: 'neon', label: 'Neón', group: 'De cine' }, { id: 'elastic', label: 'Elástico', group: 'De cine' }, { id: 'flip', label: 'Voltear', group: 'De cine' },
   { id: 'fade', label: 'Aparecer' }, { id: 'left', label: 'Desde la izquierda' }, { id: 'right', label: 'Desde la derecha' }, { id: 'up', label: 'Desde abajo' }, { id: 'down', label: 'Desde arriba' },
-  { id: 'zoomin', label: 'Acercar' }, { id: 'zoomout', label: 'Alejar' }, { id: 'pop', label: 'Rebote' }, { id: 'spin', label: 'Giro' },
+  { id: 'zoomin', label: 'Acercar' }, { id: 'zoomout', label: 'Alejar' }, { id: 'pop', label: 'Rebote' }, { id: 'slam', label: 'Golpe' }, { id: 'spin', label: 'Giro' },
 ]
 /** Animación que se repite todo el rato: `item.loop` = { type, speed }. */
 export const LOOPS = [
@@ -44,6 +44,8 @@ function pose(type, p) {
     case 'zoomout': return { ...STILL, alpha: p, scale: 1 + away * 0.6 }
     // Se pasa un poco de tamaño y vuelve.
     case 'pop': return { ...STILL, scale: Math.max(0.01, 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2) }
+    // Cae de golpe, sin aparecer poco a poco, y se hunde un pelo: un sello.
+    case 'slam': return { ...STILL, scale: p < 0.6 ? 1.9 - 0.96 * (p / 0.6) ** 2 : 0.94 + 0.06 * ((p - 0.6) / 0.4) }
     case 'spin': return { ...STILL, alpha: p, scale: 1 - away * 0.6, angle: -away * 180 }
     case 'type': return { ...STILL, letters: p }
     case 'settle': return { ...STILL, alpha: quick(p), scale: 1 + left * 0.14, blur: left * 0.012 }
@@ -92,10 +94,17 @@ function loopPose({ type, speed = 1 }, time, length) {
 
 /** Cómo se ve el elemento `time` segundos después de empezar. */
 export function motion(item, time, length) {
-  const base = appear(item, time, length)
+  const base = item.stop ? nudge(item, appear(item, time, length), time) : appear(item, time, length)
   if (!item.loop) return base
   const loop = { ...STILL, ...loopPose(item.loop, time, length) }
   return { ...base, alpha: base.alpha * loop.alpha, dx: base.dx + loop.dx, dy: base.dy + loop.dy, scale: base.scale * loop.scale, angle: base.angle + loop.angle, spacing: base.spacing + loop.spacing }
+}
+/** Stop motion: en cada paso, las manos lo dejan casi en el mismo sitio. */
+function nudge(item, pose, time) {
+  const n = Math.round(time * item.stop)
+  const off = (k) => { const v = Math.sin(n * 91.7 + k * 47.3 + (item.at ?? 0) * 13) * 43758.5453; return v - Math.floor(v) - 0.5 }
+  const whole = item.size === undefined // ocupa todo el fotograma: se amplía un poco para que no asome el borde
+  return { ...pose, dx: pose.dx + off(1) * 0.009, dy: pose.dy + off(2) * 0.007, angle: pose.angle + off(3) * (whole ? 0.7 : 2.2), scale: pose.scale * (whole ? 1.03 : 1) }
 }
 function appear({ enter, exit }, time, length) {
   if (!enter && !exit) return STILL

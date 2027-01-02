@@ -5,15 +5,17 @@
 import { supabase } from '../supabaseClient'
 import { unwrap } from '../lib/db'
 import { keepStyles, storedStyles } from './library'
+import { SHOWY } from './showy'
 
 export const STYLES = [
   { id: 'vlog', label: 'Vlog', folder: /m[aá]gico\s*man/i },
   { id: 'personal', label: 'Personal', folder: /v[ií]deos personales/i },
   { id: 'profesional', label: 'Profesional', folder: /conca/i },
+  { id: 'espectacular', label: 'Espectacular', guide: SHOWY },
 ]
 const MOST = 40 // lecciones por estilo
 const FIRM = 2 // veces que se ha visto para darla por segura
-const empty = (id) => ({ id, guide: '', lessons: [] })
+const empty = (id) => ({ id, guide: STYLES.find((s) => s.id === id).guide ?? '', lessons: [] })
 
 /** Todos los estilos. Sin conexión, los últimos que se leyeron. */
 export async function loadStyles() {
@@ -33,7 +35,7 @@ export async function saveStyle({ id, guide, lessons }) {
 }
 
 /** El estilo de un proyecto: el elegido o, si no, el de la carpeta donde está. */
-export const styleOfProject = (project, folder) => project.style ?? STYLES.find((s) => s.folder.test(folder ?? ''))?.id ?? null
+export const styleOfProject = (project, folder) => project.style ?? STYLES.find((s) => s.folder?.test(folder ?? ''))?.id ?? null
 
 /** Apunta lecciones: las que repiten una ya vista (`id`) la refuerzan. Devuelve el estilo como queda. */
 export function addLessons(style, news, now = new Date()) {

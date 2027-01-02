@@ -10,7 +10,7 @@ import { cssFilter, lookOf, tint } from './look'
 import { applyLut, transparent } from './lut'
 import { stencilOf } from './matte'
 import { drawCrossing, isCrossing } from './crossing'
-import { croppedSize, layout, layoutOverlays, placeCaptions, shownEffects, shownTexts, sourceAt, trackState } from './model'
+import { croppedSize, layout, layoutOverlays, placeCaptions, shownEffects, shownTexts, sourceAt, stepped, trackState } from './model'
 import { between, smooth } from './smooth'
 import { lengthOf } from './speed'
 import { steady } from './steady'
@@ -130,7 +130,7 @@ function drawMatte(ctx, W, H, project, place, frames, time, extra, clip) {
   }
   cut.globalCompositeOperation = 'destination-in'
   cut.drawImage(stencil(1), 0, 0)
-  const alpha = (clip.opacity ?? 1) * motion(clip, time - place.start, lengthOf(place.clip)).alpha
+  const alpha = clip.solid ? 1 : (clip.opacity ?? 1) * motion(clip, time - place.start, lengthOf(place.clip)).alpha
   ctx.save()
   if (person && ctx.globalAlpha * alpha > 0.999) drawPicture(ctx, W, H, project, { ...place, clip: base }, frames, time, extra)
   else if (person) {
@@ -170,7 +170,7 @@ function drawWithFx(ctx, W, H, project, place, frames, time, extra) {
   }
   const part = sheet(4, w, h)
   part.drawImage(page.canvas, -x, -y)
-  for (const { type, amount = 1, speed = 1 } of inOrder(fx)) drawEffect(part, w, h, type, amount, (time - place.start) * speed)
+  for (const { type, amount = 1, speed = 1, inks } of inOrder(fx)) drawEffect(part, w, h, type, amount, (time - place.start) * speed, inks)
   // El efecto lo deja todo opaco: se recupera lo transparente.
   part.globalCompositeOperation = 'destination-in'
   part.drawImage(page.canvas, -x, -y)
@@ -180,11 +180,41 @@ function drawWithFx(ctx, W, H, project, place, frames, time, extra) {
   ctx.restore()
 }
 
+/** Contorno de pegatina: un borde de color que sigue la silueta de lo recortado, con su sombra. `rough`: cortado a tijera. */
+function drawEdge(ctx, W, H, project, place, frames, time, extra) {
+  const { edge, shade, blend, ...clip } = place.clip
+  const now = resolve(place.clip, keyTime(place, time))
+  const page = sheet(5, W, H)
+  drawPicture(page, W, H, project, { ...place, clip: { ...clip, solid: true } }, frames, time, extra)
+  const flat = sheet(6, W, H)
+  flat.drawImage(page.canvas, 0, 0)
+  flat.globalCompositeOperation = 'source-in'
+  flat.fillStyle = edge.color
+  flat.fillRect(0, 0, W, H)
+  const halo = sheet(7, W, H)
+  const wide = edge.width * Math.min(W, H)
+  for (const ring of wide > 12 ? [0.5, 1] : [1]) {
+    for (let i = 0; i < 24; i++) {
+      const far = wide * ring * (edge.rough ? 0.55 + 0.9 * Math.abs(Math.sin(i * 12.9898 + (place.clip.stop ? Math.round(time * place.clip.stop) * 2.3 : 0))) : 1)
+      halo.drawImage(flat.canvas, Math.cos((i * Math.PI) / 12) * far, Math.sin((i * Math.PI) / 12) * far)
+    }
+  }
+  halo.drawImage(page.canvas, 0, 0)
+  ctx.save()
+  if (blend) ctx.globalCompositeOperation = blend
+  ctx.globalAlpha *= (now.opacity ?? 1) * motion(now, time - place.start, lengthOf(place.clip)).alpha
+  if (shade) { ctx.shadowColor = `rgba(0,0,0,${shade})`; ctx.shadowBlur = Math.min(W, H) * 0.035; ctx.shadowOffsetY = Math.min(W, H) * 0.012 }
+  ctx.drawImage(halo.canvas, 0, 0)
+  ctx.restore()
+}
+
 /** Clips y capas se dibujan igual: en su sitio, girados y con su animación. */
 function drawPicture(ctx, W, H, project, place, frames, time, extra = 1) {
   let frame = frames.get(place.clip.id)
   if (!frame) return
+  if (place.clip.stop) time = place.start + stepped(place.clip, time - place.start)
   if (place.clip.fx?.length) { drawWithFx(ctx, W, H, project, place, frames, time, extra); return }
+  if (place.clip.edge) { drawEdge(ctx, W, H, project, place, frames, time, extra); return }
   if (place.clip.blend) { drawBlended(ctx, W, H, project, place, frames, time); return }
   let clip = resolve(place.clip, keyTime(place, time))
   if (clip.mask && !isMasked(clip)) clip = { ...clip, mask: undefined }
@@ -299,6 +329,15 @@ function layText(ctx, W, H, item) {
   return { size, rows, height, w: Math.max(size * 0.5, ...rows.map((r) => r.width)), h: rows.length * height }
 }
 let ruler = null
+/** Si a un texto se le ha partido alguna línea por no caber: { lines, size }, con el tamaño al que cabría. */
+export function brokenText(item, W, H) {
+  ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
+  const wanted = item.text.split('\n')
+  const { rows } = layText(ruler, W, H, item)
+  if (rows.length <= wanted.length) return null
+  const widest = Math.max(...wanted.map((text) => ruler.measureText(text).width))
+  return { lines: rows.length, size: Math.floor((item.size * W * SPREAD * 1000) / widest) / 1000 }
+}
 /** Caja de un texto: { x, y, w, h, angle }. */
 export function textBox(item, W, H) {
   ruler ??= new OffscreenCanvas(1, 1).getContext('2d')
@@ -336,6 +375,7 @@ function drawWindow(ctx, W, H, item, time) {
 /** Dibuja un texto. `time`: segundos desde que ha aparecido. */
 export function drawText(ctx, W, H, source, time) {
   if (source.window && !source.shape) { drawWindow(ctx, W, H, source, time); return }
+  time = stepped(source, time)
   const item = resolve(source, time)
   const pose = motion(item, time, item.duration)
   ctx.save()
@@ -552,7 +592,7 @@ function isMoving({ clip, start, end }, time, span) {
 }
 /** Dibuja un elemento. Si lleva `trail` y se mueve, varias veces en ese instante y se queda con la media, como hace una cámara. */
 function withTrail(ctx, W, H, place, time, paint) {
-  const span = (place.clip.trail ?? 0) * 0.08
+  const span = place.clip.stop ? 0 : (place.clip.trail ?? 0) * 0.08 // en stop motion cada paso es una foto nítida
   if (!span || !isMoving(place, time, span)) { paint(ctx, time); return }
   shots ??= [0, 1].map(() => new OffscreenCanvas(1, 1).getContext('2d', { colorType: 'float16' }))
   const [sum, one] = shots

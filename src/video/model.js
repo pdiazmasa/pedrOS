@@ -59,7 +59,9 @@ export const CAPTIONS = { style: 'outline', size: 0.065, y: 0.8, highlight: fals
 export const emptyProject = (format = '9:16') => ({ v: 3, format, fps: null, media: {}, clips: [], audio: [], texts: [], overlays: [], effects: [], captions: [], captionStyle: CAPTIONS, markers: [], tracks: {} })
 export const newId = () => crypto.randomUUID().slice(0, 8)
 export const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
-const round = (n) => Math.round(n * 1000) / 1000
+export const round = (n) => Math.round(n * 1000) / 1000
+/** Ancho entre alto de un formato. */
+export const formatRatio = (format) => { const [w, h] = FORMATS[format] ?? FORMATS['9:16']; return w / h }
 
 /** Lado corto → tamaño del fotograma, en pares. */
 /** El formato que más se parece a esa proporción (ancho entre alto). */
@@ -71,7 +73,9 @@ export function frameSize(format, short) {
 }
 
 /** Segundo del original que se ve en `time`. */
-export const sourceAt = ({ clip, start }, time) => (clip.hold ? clip.in : sourceFrom(clip, time - start))
+/** Stop motion: el tiempo avanza a saltos, `item.stop` por segundo. */
+export const stepped = ({ stop }, time) => (stop ? Math.floor(time * stop + 0.001) / stop : time)
+export const sourceAt = ({ clip, start }, time) => (clip.hold ? clip.in : sourceFrom(clip, stepped(clip, time - start)))
 
 /** Lo que se solapan dos clips con transición: como mucho, medio clip. */
 const overlapOf = (clip, previous) => (previous && clip.transition ? Math.min(clip.transition.duration, lengthOf(clip) / 2, lengthOf(previous) / 2) : 0)
@@ -424,7 +428,7 @@ export function split(project, time, id) {
   if (!spot) return project
   if (time - spot.start < MIN || spot.end - time < MIN) return project
   const { clip } = spot
-  const at = round(sourceAt(spot, time))
+  const at = round(sourceAt({ ...spot, clip: { ...spot.clip, stop: undefined } }, time))
   const first = { ...clip, ...(clip.hold ? { hold: round(time - spot.start) } : halves(clip, at)[0]) }
   const second = { ...shiftKeys(clip, spot.start - time), id: newId(), at: round(time), ...(clip.hold ? { hold: round(spot.end - time) } : halves(clip, at)[1]) }
   for (const key of ['fade', 'exit']) delete first[key]
@@ -445,7 +449,8 @@ export function cutSide(project, time, side, ids = []) {
 }
 
 /** Congela el fotograma de `time` durante `seconds`, partiendo el clip. */
-export function freeze(project, time, seconds = 2) {
+/** `inside`: lo congelado ocupa el sitio de lo que seguía y nada se mueve. */
+export function freeze(project, time, seconds = 2, inside = false) {
   const spot = layout(project).findLast((l) => time >= l.start && time < l.end)
   if (!spot || spot.clip.hold) return project
   const { clip } = spot
@@ -455,6 +460,7 @@ export function freeze(project, time, seconds = 2) {
   for (const key of ['keys', 'curve', 'speed', 'enter', 'exit', 'reverse', 'loop']) delete still[key]
   const least = MIN * speedOf(clip)
   const from = round(time)
+  if (inside) seconds = Math.min(seconds, round(spot.end - from))
   const [before, after] = clip.reverse ? [clip.out - at, at - clip.in] : [at - clip.in, clip.out - at]
   const pieces = [
     ...(before >= least ? [{ ...rest, ...halves(clip, at)[0] }] : []),
@@ -462,8 +468,14 @@ export function freeze(project, time, seconds = 2) {
     ...(after >= least ? [{ ...rest, id: newId(), ...halves(clip, at)[1], at: round(from + seconds) }] : []),
   ]
   if (transition) pieces[0] = { ...pieces[0], transition }
-  // Lo que va detrás y pegado deja sitio.
   const index = project.clips.indexOf(clip)
+  if (inside) {
+    const made = { ...project, clips: [...project.clips.slice(0, index), ...pieces, ...project.clips.slice(index + 1)] }
+    const tail = after >= least && pieces.at(-1)
+    if (!tail) return made
+    return spot.end - from - seconds < MIN ? { ...made, clips: made.clips.filter((c) => c !== tail).map((c) => (c.id === still.id ? { ...c, hold: round(spot.end - from) } : c)) } : trim(made, tail.id, 'out', -seconds)
+  }
+  // Lo que va detrás y pegado deja sitio.
   return { ...project, clips: [...project.clips.slice(0, index), ...pieces, ...shiftRun(project.clips, index, seconds).slice(index + 1)] }
 }
 
@@ -515,7 +527,7 @@ export const updateClips = (project, values) => ({ ...project, clips: project.cl
 /** Ancho y alto de lo que queda tras recortar los lados. */
 export const croppedSize = ({ crop }, { width, height }) => (crop ? { width: width * (1 - crop.l - crop.r), height: height * (1 - crop.t - crop.b) } : { width, height })
 /** Ancho con que una capa llena el fotograma (o, con `inside`, cabe entera). */
-function coverSize(project, { width, height }, turn, inside) {
+export function coverSize(project, { width, height }, turn, inside) {
   const [W, H] = FORMATS[project.format]
   const ratio = (H / W) * (turn % 180 ? height / width : width / height)
   return inside && inside !== 'cover' ? Math.min(1, ratio) : Math.max(1, ratio)
@@ -687,14 +699,45 @@ export function toClip(project, id, time) {
   return { ...project, clips: [...project.clips, clip], overlays: project.overlays.filter((o) => o.id !== id) }
 }
 
-/** Pone, cambia o quita (null) la transición de un clip. Los que van seguidos se arriman o se apartan. */
+const isNested = (project, item) => project.media[item.media]?.kind === 'nest' // no tiene más que lo que se ve
+/**
+ * Pone, cambia o quita (null) la transición de un clip, sin mover el corte: sale de alargar los dos planos, mitad y mitad.
+ * Si a las tomas no les queda material, lo que falte se consigue adelantando lo que va detrás.
+ * `more`: lo que se ha alargado cada uno, para devolverlo al quitarla.
+ */
 export function putTransition(project, id, transition) {
   const index = project.clips.findIndex((c) => c.id === id)
   const places = layout(project)
   if (index < 1 || (!joined(places, index) && !places[index].overlap)) return project
-  const clip = { ...project.clips[index], transition: transition ?? undefined }
-  const start = places[index - 1].end - overlapOf(clip, project.clips[index - 1])
-  return { ...project, clips: shiftRun(project.clips.with(index, clip), index, round(start - clip.at)) }
+  const old = project.clips[index].transition
+  const before = project.clips[index - 1].id
+  const one = (p, which) => p.clips.find((c) => c.id === which)
+  const give = (p, now) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, transition: now } : c)) })
+  let next = project
+  if (old?.more) {
+    const [a, b] = old.more
+    next = trim(trim(next, before, 'out', -Math.min(a, lengthOf(one(next, before)) - MIN)), id, 'in', Math.min(b, lengthOf(one(next, id)) - MIN))
+  }
+  let more
+  if (transition) {
+    next = give(next, { ...transition, more: undefined })
+    const [left, right] = [one(next, before), one(next, id)]
+    // Hasta dónde llega el recorte de cada uno: más allá se vería entero.
+    const spare = ({ matte, in: from, out: to }, way) => (matte && !matte.photo ? Math.max(0, way ? matte.to - to : from - matte.from) : Infinity)
+    const want = Math.min(transition.duration, lengthOf(left) / 1.5, lengthOf(right) / 1.5) // se solapan, como mucho, hasta la mitad
+    const tail = (by) => { next = trim(next, before, 'out', Math.min(by, spare(one(next, before), true))) }
+    const grown = () => [round(lengthOf(one(next, before)) - lengthOf(left)), round(lengthOf(one(next, id)) - lengthOf(right))]
+    if (!isNested(project, left)) tail(want / 2)
+    if (!isNested(project, right)) next = trim(next, id, 'in', -Math.min(want - grown()[0], spare(right, false)))
+    if (!isNested(project, left) && grown()[0] + grown()[1] < want - 0.002) tail(want - grown()[0] - grown()[1])
+    const extra = grown()[0] + grown()[1] - overlapOf(one(next, id), one(next, before))
+    if (extra > 0.002) next = trim(next, id, 'in', Math.min(extra, grown()[1]))
+    more = grown()
+  }
+  next = give(next, transition ? { ...transition, more } : undefined)
+  const [left, right] = [one(next, before), one(next, id)]
+  const start = left.at + lengthOf(left) - overlapOf(right, left)
+  return { ...next, clips: shiftRun(next.clips, index, round(start - right.at)) }
 }
 /** Rampa en el corte: acelera hasta `top` al acabar el plano anterior y frena desde ahí al empezar este. Lo de alrededor se junta solo. */
 export function rampJoint(project, id, top = 5) {

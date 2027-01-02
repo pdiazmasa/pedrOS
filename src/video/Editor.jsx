@@ -35,6 +35,7 @@ import { flatten, innerOf, isNest, nest, ownNest, putInner, unnest } from './nes
 import Shortcuts from './Shortcuts'
 import SourceView from './SourceView'
 import { keyTimes, removeKeys } from './keys'
+import { liven } from './alive'
 import Stage, { ZoomBar } from './Stage'
 import Together from './Together'
 import Handles from './Handles'
@@ -824,6 +825,7 @@ export default function Editor() {
       ...(list === 'clips' ? [{ label: 'Poner encima', icon: Layers, onClick: () => edit((p) => toOverlay(p, key)) }] : list === 'overlays' ? [{ label: 'Pasar al montaje', icon: Layers, onClick: () => edit((p) => toClip(p, key)) }] : []),
       ...(['clips', 'overlays', 'texts'].includes(list) ? [{ label: 'Restablecer la posición', icon: RotateCcw, onClick: () => recenter(key) }] : []),
       ...(list === 'clips' ? [{ label: 'Capítulo antes de este clip', icon: Clapperboard, onClick: () => { const [next, [title]] = addChapter(project, key, 'Capítulo', { small: '10:20' }); edit(() => next); setSelected([title]) } }] : []),
+      ...(kind === 'image' ? [{ label: selected.length > 1 ? 'Dar movimiento a las fotos' : 'Dar movimiento a la foto', icon: Clapperboard, onClick: () => edit((p) => liven(p, selected.includes(key) ? selected : [key])[0]) }, ...(disk?.version ? [{ label: 'Dar profundidad', icon: Layers, disabled: busy, onClick: () => run({ op: 'profundidad', id: key }) }] : [])] : []),
       ...(list === 'clips' && moving ? [{ label: 'Partir en 2 golpes', icon: Zap, onClick: () => bursts(key, 2) }, { label: 'Partir en 4 golpes', icon: Zap, onClick: () => bursts(key, 4) }] : []),
       ...(kind === 'nest' && selected.length < 2 ? [] : [{ label: 'Crear subproyecto', icon: Boxes, hint: 'Alt+G', onClick: wrap }]),
       ...(videosChosen.length > 1 ? [{ label: 'Crear multicámara', icon: Boxes, disabled: busy, onClick: () => multicam(videosChosen, chosen.some((c) => c.list === 'audio') ? [...new Set(chosen.filter((c) => c.list === 'audio').map((c) => c.item.media))] : null) }] : []),
@@ -924,6 +926,13 @@ export default function Editor() {
     const r = (v) => Math.round(v * 1000) / 1000
     run({ op: 'anadir', archivo: under, tiempo: r(at), valores: { in: 0, out: r(all), volume: 0 } }, { op: 'ventanas', archivo: inside, tiempo: r(at + one), duracion: r(all - one), cuantas: 3 })
   }
+  /** Una foto en cada golpe; sin música, tres por segundo. */
+  async function collage(ids) {
+    const beat = mainMusic(project) ? (await hitTimes(project).catch(() => null))?.dura_un_golpe : null
+    const every = Math.round((beat ?? 0.4) * 1000) / 1000
+    const at = Math.round(clock.get() * 1000) / 1000
+    run({ op: 'collage', archivos: ids, tiempo: at, cada: every, hasta: Math.round((at + every * (ids.length + 3)) * 1000) / 1000 })
+  }
   /** Seis golpes de la canción, que es lo que suele durar; sin música, tres segundos. Si algún vídeo es más corto, lo que dure. */
   async function bands(ids) {
     const beat = mainMusic(project) ? (await hitTimes(project).catch(() => null))?.dura_un_golpe : null
@@ -991,6 +1000,7 @@ export default function Editor() {
           onPreset={applyPreset}
           onMulticam={multicam}
           onBands={bands}
+          onCollage={collage}
           onDrawing={(drawing, key) => edit((p) => ({ ...p, drawing }), key)}
           onOwnDoodle={({ id: _, at, keys, group, ...item }) => { const [next, key] = addText(project, clock.get(), item); edit(() => next); setSelected([key]) }} // eslint-disable-line no-unused-vars
           onWindows={windows}

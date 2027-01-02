@@ -98,6 +98,8 @@ function Motion({ item, set, endGroup, text }) {
       <Segmented label="Animación" options={[{ id: 'enter', label: 'Entrada' }, { id: 'exit', label: 'Salida' }, { id: 'loop', label: 'Continua' }]} value={key} onChange={setKey} />
       {now && looping && <Slider label="Velocidad" log rest={1} value={now.speed ?? 1} min={0.2} max={3} step={0.1} scale={1} digits={1} suffix="×" onChange={(speed) => set({ loop: { ...now, speed } }, 'loop')} onEnd={endGroup} />}
       {now && !looping && <Slider label="Duración" value={now.duration} min={0.1} max={5} step={0.1} scale={1} digits={1} suffix="s" onChange={(duration) => set({ [key]: { ...now, duration } }, key)} onEnd={endGroup} />}
+      <Toggle label="Stop motion" checked={Boolean(item.stop)} onChange={(on) => set({ stop: on ? 8 : undefined })} />
+      {item.stop && <Slider label="Fotos por segundo" value={item.stop} min={2} max={15} step={1} scale={1} digits={0} rest={8} onChange={(stop) => set({ stop }, 'stop')} onEnd={endGroup} />}
       {[[null, [{ id: null, label: 'Ninguna' }]], ...animationsFor(looping ? LOOPS : ANIMATIONS, item.shape ? 'shape' : text ? 'text' : 'image')].map(([group, list]) => (
       <section key={group ?? 'none'}>
       {group && <h3 className="mb-1.5 text-xs font-semibold text-foreground-secondary">{group}</h3>}
@@ -243,6 +245,8 @@ function Edges({ item, set, endGroup }) {
     <Group title="Marco">
       <Slider label="Esquinas redondas" value={item.round ?? 0} max={0.5} scale={200} rest={0} onChange={(v) => set({ round: v || undefined }, 'round')} onEnd={endGroup} />
       <Slider label="Sombra" value={item.shade ?? 0} rest={0} onChange={(v) => set({ shade: v || undefined }, 'shade')} onEnd={endGroup} />
+      <Toggle label="Contorno de pegatina" checked={Boolean(item.edge)} onChange={(on) => set({ edge: on ? { color: '#ffffff', width: 0.01 } : undefined, shade: on ? item.shade ?? 0.5 : item.shade })} />
+      {item.edge && <div className="flex items-center gap-2"><Color label="Color del contorno" value={item.edge.color} onChange={(color) => set({ edge: { ...item.edge, color } }, 'edge')} onEnd={endGroup} /><span className="min-w-0 flex-1"><Slider label="Grosor" value={item.edge.width} min={0.002} max={0.04} step={0.001} digits={1} onChange={(width) => set({ edge: { ...item.edge, width } }, 'edge')} onEnd={endGroup} /></span><Toggle label="A tijera" checked={Boolean(item.edge.rough)} onChange={(rough) => set({ edge: { ...item.edge, rough: rough || undefined } })} /></div>}
       <Toggle label="Borde" checked={Boolean(item.border)} onChange={(on) => set({ border: on ? { color: '#ffffff', width: 0.012 } : undefined })} />
       {item.border && <div className="flex items-center gap-2"><Color label="Color del borde" value={item.border.color} onChange={(color) => set({ border: { ...item.border, color } }, 'border')} onEnd={endGroup} /><span className="min-w-0 flex-1"><Slider label="Grosor" value={item.border.width} min={0.002} max={0.06} step={0.001} scale={1000} suffix="" onChange={(width) => set({ border: { ...item.border, width } }, 'border')} onEnd={endGroup} /></span></div>}
     </Group>

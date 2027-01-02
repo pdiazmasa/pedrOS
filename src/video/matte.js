@@ -125,7 +125,9 @@ export class MatteReader {
 export async function photoMatte(clip) {
   const info = clip.matte && opened.get(clip.matte.id)
   if (!info) return undefined
-  const read = async () => { const reader = new MatteReader(clip); try { return await reader.get(0) } finally { reader.close() } }
+  // Una copia en la memoria del ordenador: lo que solo está en la gráfica se borra si esta se reinicia.
+  const keep = (frame) => { if (!frame) return undefined; const copy = new OffscreenCanvas(frame.width, frame.height); copy.getContext('2d', { willReadFrequently: true }).drawImage(frame, 0, 0); return copy }
+  const read = async () => { const reader = new MatteReader(clip); try { return keep(await reader.get(0)) } finally { reader.close() } }
   return (info.photo ??= read())
 }
 /** El recorte en 256 × 256, para partir de él al corregirlo: tramos seguidos, empezando por los que no. */

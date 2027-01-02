@@ -8,10 +8,11 @@ import { hitTimes } from './hits'
 import { ADJUST } from './look'
 import { importFiles, notesOf, original } from './library'
 import { hushJoints, soundJoints } from './jointSound'
-import { FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, LENS, ZONE } from './model'
+import { frameSize, FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, LENS, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
+import { COLLAGES, deepen, paper, pile } from './alive'
 import { textOf } from './papers'
-import { ANIMATION_GUIDE, animationOf, operate, placeAnimation } from './remote'
+import { ANIMATION_GUIDE, animationOf, bring, operate, placeAnimation } from './remote'
 import { replicate } from './replica'
 import { review } from './review'
 import { addFolder, foldersOf, putIn } from './shelf'
@@ -157,6 +158,48 @@ export const SOLO = {
     const next = await paint(update(now, id, { matte: clip.matte, person }))
     return { nota: 'Comprueba el borde con ver_fotogramas en dos o tres instantes. Si se cuela algo o falta, corrígelo ahí con corregir:true y un punto.', ...done(now, live.current.edit(() => next)) }
   },
+  async collage({ archivos, tiempo = 0, cada, hasta, aspecto = 'polaroid', papel, destacar = true }, { live, done }) {
+    if (!Array.isArray(archivos) || archivos.length < 2 || archivos.length > 20) throw new Error('«archivos» son de 2 a 20')
+    if (!Object.hasOwn(COLLAGES, aspecto)) throw new Error(`«aspecto» es uno de: ${Object.keys(COLLAGES).join(', ')}`)
+    if (!(tiempo >= 0)) throw new Error('«tiempo» son segundos')
+    if (!(cada >= 0.05 && cada <= 10)) throw new Error('falta «cada», los segundos entre una y otra')
+    const least = tiempo + cada * (archivos.length - 1) + 0.6
+    if (!(hasta >= least)) throw new Error(`«hasta» tiene que ser al menos ${r2(least)}: la última necesita verse un momento`)
+    if (papel !== undefined && !/^#[0-9a-f]{6}$/i.test(papel)) throw new Error('«papel» es un color: "#rrggbb"')
+    const before = live.current.project
+    const pieces = []
+    for (const id of archivos) pieces.push(await bring(before, id, live.current.files))
+    if (pieces.some((p) => p.kind !== 'image' && p.kind !== 'video')) throw new Error('solo fotos y vídeos')
+    let sheet
+    if (papel) {
+      const { width, height } = frameSize(before.format, 1080)
+      const data = new Uint8Array(await (await paper(papel, width, height)).arrayBuffer())
+      const name = `Papel ${papel.slice(1)}.jpg`
+      ;[sheet] = await importFiles([{ file: disk ? new DiskFile(await disk.saveFile(live.current.folder, name, data)) : new File([data], name, { type: 'image/jpeg' }) }])
+    }
+    return done(before, live.current.edit((p) => pile(p, pieces, { start: tiempo, every: cada, until: hasta, look: aspecto, sheet, hero: destacar, seed: Math.round(tiempo * 10) + archivos.length })[0]))
+  },
+  async profundidad({ id, fuerza = 1, pegatina = false, recuadro }, { live, say, signal, done }) {
+    const before = live.current.project
+    const place = placeOf(before, id)
+    const media = place && before.media[place.clip.media]
+    if (!isPhoto(media)) throw new Error(`«${id}» no es una foto`)
+    const after = before.clips[before.clips.indexOf(place.clip) + 1]
+    if (place.clip.transition || (after?.transition && after.at < place.end)) throw new Error('esa foto entra o sale con una transición, y la persona, que va en otra capa, no la seguiría: quítala o elige otra foto')
+    let marks = []
+    if (recuadro) {
+      const [a, b] = FORMATS[before.format]
+      const box = frameOf(before, id, place.start + 0.02)
+      const corners = [[recuadro[0], recuadro[1]], [recuadro[2], recuadro[3]]].map(([x, y]) => originalOf(box, x, y, a / b).map((v) => Math.min(1, Math.max(0, v))))
+      const { mask } = await tryMark(place.clip, media, 0, { points: [], box: [...corners[0], ...corners[1]], prior: null, whole: true })
+      marks = [{ t: 0, mask }]
+    }
+    const clip = { ...place.clip, matte: newMatte(place.clip, media, marks) }
+    await cutClip(clip, media, say, signal)
+    const now = live.current.project
+    if (!find(now, id)) throw new Error('el usuario ha quitado esa foto')
+    return { nota: 'Mírala con ver_fotogramas al principio y al final.', ...done(now, live.current.edit((p) => deepen(p, id, clip.matte, { sticker: pegatina, force: Math.min(2, Math.max(0.3, Number(fuerza) || 1)) })[0])) }
+  },
   async leer_en_voz_alta({ texto, voz = 'alba', velocidad = 1, idioma = 'es', tiempo = 0, subtitulos = false }, { live, say, done }) {
     if (typeof texto !== 'string' || !texto.trim()) throw new Error('falta «texto»')
     if (!VOICES.some((v) => v.id === voz)) throw new Error(`«voz» es una de: ${VOICES.map((v) => v.id).join(', ')}`)
@@ -271,8 +314,9 @@ export const SOLO = {
   },
   async sonido({ galeria: key, tiempo = 0, volumen = 1, duracion }, { live, done }) {
     const { efectos, musica } = await gallery()
-    const item = [...efectos, ...musica].find((s) => s.f === key)
-    if (!item) throw new Error('no existe en la galería; búscalo antes con «galeria»')
+    const all = [...efectos, ...musica]
+    const item = all.find((s) => s.f === key) ?? all.find((s) => s.n === key)
+    if (!item) throw new Error('no existe en la galería: «galeria» lleva la ruta que da {op:"galeria"}, como "efectos/….mp3"')
     const [made] = await importFiles([{ file: await takeSound(item, live.current.folder) }])
     let id = null
     const before = live.current.project
