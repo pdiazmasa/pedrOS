@@ -4,6 +4,7 @@ import { phrases } from './catalog'
 import { disk, DiskFile, diskExport, isMade } from './disk'
 import { exportStill, exportVideo } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
+import { keepLast, searchStock, stockOf, stockTag, takeStock } from './stock'
 import { hitTimes } from './hits'
 import { ADJUST } from './look'
 import { importFiles, notesOf, original } from './library'
@@ -327,6 +328,31 @@ export const SOLO = {
       return update(next, id, { volume: Math.min(2, Math.max(0, Number(volumen))), ...(duracion > 0.1 && { out: Math.min(made.duration, duracion) }) })
     })
     return { id, archivo: made.id, ...done(before, after) }
+  },
+
+  async stock({ buscar, tipo = 'video', formato, pagina = 1 }, { live }) {
+    if (typeof buscar !== 'string' || !buscar.trim()) throw new Error('falta «buscar»')
+    const [a, b] = FORMATS[live.current.project.format]
+    const shape = { vertical: 'portrait', horizontal: 'landscape', cualquiera: '' }[formato ?? (a < b ? 'vertical' : a > b ? 'horizontal' : 'cualquiera')]
+    if (shape === undefined) throw new Error('«formato» es vertical, horizontal o cualquiera')
+    const items = await searchStock({ query: buscar, kind: tipo === 'foto' ? 'image' : 'video', shape, page: pagina, lang: 'en' })
+    keepLast(items)
+    return { encontrados: items.map((i, n) => ({ n: n + 1, id: i.id, que: i.title.slice(0, 80), ...(i.duration && { dura: i.duration }), mide: `${i.width}×${i.height}` })), nota: items.length ? 'Míralos antes de elegir: ver_fotogramas con archivo:"stock" (y "stock:2"). Luego {op:"traer_stock", ids}.' : 'Nada. Prueba en inglés, con una o dos palabras más generales.' }
+  },
+  async traer_stock({ ids }, { live, say, signal }) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 12) throw new Error('«ids» son de 1 a 12, de los que da {op:"stock"}')
+    const wanted = ids.map((id) => stockOf(id) ?? (() => { throw new Error(`no conozco «${id}»: búscalo antes con {op:"stock"}`) })())
+    const made = []
+    for (const [n, item] of wanted.entries()) {
+      // Si ya se bajó, no se repite.
+      const old = live.current.files.find((f) => f.file?.name?.includes(stockTag(item)))
+      if (old) { made.push({ id: old.id, name: old.file.name }); continue }
+      made.push(...await importFiles([{ file: await takeStock(item, live.current.folder, { short: live.current.project.short, signal, say: (p) => say(`${n + 1} de ${wanted.length} · ${Math.round(p * 100)} %`) }) }]))
+    }
+    await live.current.rescan.current?.()
+    // La lista de archivos llega con el siguiente repintado.
+    for (let i = 0; i < 50 && !made.every((m) => live.current.files.some((f) => f.id === m.id)); i++) await new Promise((resolve) => setTimeout(resolve, 100))
+    return { archivos: made.map(({ id, name, duration, width, height }) => ({ archivo: id, nombre: name, ...(duration && { dura: r2(duration) }), ...(width && { mide: `${width}×${height}` }) })), nota: 'Ya están en Medios: ponlos con «anadir» y casa su color con lo de alrededor.' }
   },
 
   async captura({ tiempo = 0 }, { live, done }) {

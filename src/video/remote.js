@@ -135,6 +135,9 @@ Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id (de un clip o de un archivo, sin ponerlo en el montaje), palabras?:true}  - {op:"estilo", archivo}
 - {op:"estilo_pedro", estilo?:"vlog"|"personal"|"profesional"|"espectacular"}  Con «estilo», además lo deja elegido para el proyecto.   - {op:"repasar"}   - {op:"aprender", estilo, lecciones:[{texto, id?}]}  Apunta gustos suyos vistos en sus retoques; con «id», refuerza uno ya apuntado.
+- {op:"stock", buscar, tipo?:"video"|"foto", formato?:"vertical"|"horizontal"|"cualquiera", pagina?}  Busca tomas libres de derechos en Pexels y Pixabay. En inglés, con 2-4 palabras concretas: qué se ve, cómo y con qué luz ("rain window night", "old map close up", "paper texture white"). Míralas numeradas con ver_fotogramas y archivo:"stock" antes de elegir.
+- {op:"traer_stock", ids}  Las baja a la carpeta y da sus «archivo». Después, «anadir» como cualquier otra.
+  Cuándo: para lo que se dice o se cuenta y no está grabado (una idea, un dato, un sitio general, el paso del tiempo), para texturas y capas (papel, polvo, humo, lluvia, destellos sobre negro con blend "screen"), y para planos de situación. Nunca para hacer pasar por suyo lo que no vivió: nada de otra gente como si fueran ellos ni de otro sitio con el nombre del suyo; si es un viaje o un recuerdo, lo suyo primero, y de stock solo texturas o algo claramente ilustrativo. Cuando la búsqueda da algo, compara al menos dos búsquedas distintas y coge la toma con una sola acción clara, que no parezca de anuncio (ni sonrisas a cámara ni oficinas). De 1,5 a 3 s, sin su sonido, con el color casado con los planos de al lado (color_a_todos o la misma lut, y un poco de grain). Si falta la clave, sigue sin stock y dile al terminar que puede conectarlo en Medios, «Stock». Al acabar, di qué planos son de archivo.
 - {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
 - {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
@@ -295,7 +298,7 @@ async function sourceOf(project, file) {
   return { ...source, total }
 }
 
-async function encode(canvas) {
+export async function encode(canvas) {
   const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer())
   let text = ''
   for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192))

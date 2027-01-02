@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react'
 import { disk } from './disk'
 
 const NAMES = {
-  sincronizar: 'Casar vídeos y audios', multicamara: 'Poner en hora las cámaras', replicar: 'Replicar el vídeo', tapar: 'Seguir la zona', seguir_mascara: 'Seguir con la máscara', pegar: 'Pegar a lo que se mueve', lupa: 'Poner la lupa', corto: 'Sacar un corto', tapar_palabras: 'Tapar palabras', recortar: 'Recortar', profundidad: 'Dar profundidad', collage: 'Montar el collage', leer_en_voz_alta: 'Leer en voz alta', animacion: 'Dibujar la animación',
+  sincronizar: 'Casar vídeos y audios', multicamara: 'Poner en hora las cámaras', replicar: 'Replicar el vídeo', tapar: 'Seguir la zona', seguir_mascara: 'Seguir con la máscara', pegar: 'Pegar a lo que se mueve', lupa: 'Poner la lupa', corto: 'Sacar un corto', tapar_palabras: 'Tapar palabras', recortar: 'Recortar', profundidad: 'Dar profundidad', collage: 'Montar el collage', stock: 'Buscar en el banco de vídeos', traer_stock: 'Bajar del banco de vídeos', leer_en_voz_alta: 'Leer en voz alta', animacion: 'Dibujar la animación',
   exportar: 'Exportar', analizar: 'Mirar los vídeos', transcribir: 'Escuchar lo que se dice', subtitulos: 'Crear subtítulos',
 }
 export const nameOf = (op) => NAMES[op] ?? op

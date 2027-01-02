@@ -50,6 +50,7 @@ import StylesSheet from './StylesSheet'
 import { newShape } from './shapes'
 import { useJobs } from './jobs'
 import { gallery, takeSound } from './gallery'
+import { stockOf, takeStock } from './stock'
 import { soundJoints } from './jointSound'
 import Guides from './Guides'
 import Meter from './Meter'
@@ -235,14 +236,16 @@ export default function Editor() {
   useEffect(() => { if (root) prepare(usedMedia(root, true)).catch((e) => console.error('Copias:', e)) }, [usedKey, files]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Carpeta del proyecto: se mira al abrir y al volver a la ventana.
+  const rescan = useRef(null)
   useEffect(() => { if (disk) folderOf(id).then((path) => path && setFolder(path)) }, [id])
   useEffect(() => {
     if (!folder) return undefined
     const names = (list) => list.map((f) => f.id).join()
-    const look = () => scan(folder).then((next) => setFiles((now) => (names(now) === names(next) ? now : next))).catch((e) => console.error('Carpeta:', e))
-    look()
-    window.addEventListener('focus', look)
-    return () => window.removeEventListener('focus', look)
+    rescan.current = () => scan(folder).then((next) => setFiles((now) => (names(now) === names(next) ? now : next))).catch((e) => console.error('Carpeta:', e))
+    const again = () => rescan.current()
+    again()
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
   }, [folder])
   // La portada de la lista es lo último que se ha visto.
   useEffect(() => {
@@ -467,7 +470,7 @@ export default function Editor() {
   const [common, setCommon] = useState([]) // archivos para todos los proyectos
   useEffect(() => { commonFiles().then(setCommon) }, [])
   const available = useMemo(() => [...new Map([...common.filter((f) => !f.file.missing), ...others, ...files].map((f) => [f.id, f])).values()], [common, files, others])
-  const { said, visit } = useRemote({ id, project, name, files: available, folder, edit, maker, tools: { root, editRoot, undo, redo, rename } })
+  const { said, visit } = useRemote({ id, project, name, files: available, folder, edit, maker, tools: { root, editRoot, undo, redo, rename, rescan } })
 
   // Chat con Pedrito
   const [chatting, setChatting] = useState(false)
@@ -781,10 +784,22 @@ export default function Editor() {
       setBusy(false)
     }
   }
+  /** Una toma del banco: se baja a la carpeta del proyecto y se pone en el montaje. */
+  async function newStock(id, say, time) {
+    setError('')
+    try {
+      await add([{ file: await takeStock(stockOf(id), folder, { short: project.short, say }) }], time === undefined ? undefined : { time })
+      await rescan.current?.()
+    } catch (e) {
+      console.error('Stock:', e)
+      setError(e.message || 'No se ha podido bajar.')
+    }
+  }
   /** Algo de un panel, soltado en la línea de tiempo. */
   function dropItem({ kind, id }, { time, joint, clip }) {
     if (clip) { edit((p) => dress(p, clip, kind, id)); setSelected([clip]); setSection(kind === 'filter' ? 'color' : 'fx'); return }
     if (kind === 'sound') { newSound(id, time); return }
+    if (kind === 'stock') { setBusy(true); newStock(id, undefined, time).finally(() => setBusy(false)); return }
     if (kind === 'transition') { edit((p) => setTransition(p, id, time, joint)); setSelected([joint]); setSection('image'); return }
     const [next, key] = kind === 'filter' ? addEffect(project, 'filter', time, { filter: { id, amount: 1 } })
       : kind === 'effect' ? addEffect(project, id, time)
@@ -997,6 +1012,7 @@ export default function Editor() {
           onSticker={newSticker}
           onShape={newShapeHere}
           onSound={(sound) => newSound(sound)}
+          onStock={newStock}
           onPreset={applyPreset}
           onMulticam={multicam}
           onBands={bands}

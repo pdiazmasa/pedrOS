@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ANIMATION_GUIDE, annotate, describe, difference, guide, glance, health, isStudy, operate, serve, sheet, startStudy } from './remote'
+import { stockSheet } from './stock'
+import { ANIMATION_GUIDE, annotate, describe, difference, encode, guide, glance, health, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { SOLO } from './agent'
 import { chatNow, setChat } from './chats'
 import { disk } from './disk'
@@ -130,6 +131,8 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
           if (!file) throw new Error(`No existe el archivo «${key}».`)
           return file
         }
+        const bank = /^stock(?::(\d+))?$/.exec(archivo ?? '')
+        if (bank) { const { canvas, ...rest } = await stockSheet(Number(bank[1]) || 1); return { image: await encode(canvas), ...rest } }
         // De un vistazo: lo elegido, lo que se ha quedado fuera o cada plano del montaje.
         const quick = /^(elegidas|fuera|planos)(?::(\d+))?$/.exec(archivo ?? '')
         if (quick) {

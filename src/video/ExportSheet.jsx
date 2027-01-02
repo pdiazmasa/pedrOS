@@ -7,6 +7,7 @@ import { FIELD, PRIMARY, QUIET, SECONDARY } from './kit'
 import { canPickFile, chosenFile, temporaryFile } from './media'
 import { original } from './library'
 import { bitrateFor, exportGif, exportSound, exportVideo } from './exporter'
+import { creditsOf } from './stock'
 import { durationOf, frameSize, slice, usedMedia } from './model'
 
 const clock = (s) => (s >= 60 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`)
@@ -35,6 +36,8 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
   const [result, setResult] = useState(null) // archivo listo (móvil), ruta (programa) o true
   const [error, setError] = useState('')
   const busy = progress !== null
+  const credits = useMemo(() => creditsOf(whole), [whole])
+  const [copied, setCopied] = useState(false)
 
   useEffect(() => () => control.current?.abort(), [])
   useEffect(() => {
@@ -130,6 +133,7 @@ export default function ExportSheet({ project: whole, range, name, folder: own, 
           {film && <Toggle label="Flujo óptico" checked={options.flow} onChange={(flow) => choose({ flow })}></Toggle>}
           <p className="pb-1 pt-2 text-center text-xs tabular-nums text-muted-foreground">{clock(durationOf(project))}{film && ` · unos ${Math.max(1, Math.round(((bitrateFor(project, options) + 192000) * durationOf(project)) / 8e6))} MB`}{format === 'gif' && ' · mejor corto'}</p>
           <button type="button" onClick={start} className={`w-full ${PRIMARY}`}>Exportar</button>
+          {credits && <button type="button" title={credits} onClick={() => navigator.clipboard.writeText(credits).then(() => setCopied(true), () => setError('No se ha podido copiar.'))} className={`w-full ${QUIET}`}>{copied ? 'Copiados' : 'Copiar los créditos del stock'}</button>}
         </div>
       )}
     </Sheet>
