@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import PhotoButton from './components/PhotoButton'
-import { CARD, ErrorNote, FIELD, LoadError, Page, PRIMARY, SAVE_ERROR, SECONDARY } from './components/ui'
+import { CARD, ErrorNote, FIELD, LoadError, Page, PRIMARY, SAVE_ERROR, SECONDARY, Toast } from './components/ui'
 import FoodCard from './food/FoodCard'
 import { nextRoutine, routineLabel } from './gym/exercises'
 import { getReading, loadDone, nextUnread } from './lib/bible'
@@ -24,7 +24,7 @@ function WeightField({ value, hint, onSave }) {
 
   async function commit() {
     if (draft === null || !valid) return
-    if (number === (value == null ? null : Number(value)) || (await onSave(number))) setDraft(null)
+    if ((number === null && value == null) || (await onSave(number))) setDraft(null)
   }
 
   return (
@@ -131,10 +131,12 @@ export default function Dashboard() {
   const chess = useData('chess', loadLessons)
   const goal = useData('goal', loadGoal).data?.goal
   const [error, setError] = useState('')
+  const [said, setSaid] = useState(null) // { text, n }
 
   async function attempt(action) {
     try {
       setError('')
+      setSaid(null)
       await action()
       return true
     } catch (e) {
@@ -146,6 +148,9 @@ export default function Dashboard() {
   const saveWeight = (value) => attempt(async () => {
     const day = await saveDay(date, { weight_kg: value })
     setData((d) => ({ ...d, day }))
+    const change = value !== null && data.lastWeight != null ? value - data.lastWeight : 0
+    const text = value === null ? 'Peso borrado' : `Peso guardado: ${formatNumber(value, 2)} kg${Math.abs(change) >= 0.005 ? ` (${change > 0 ? '+' : '−'}${formatNumber(Math.abs(change), 2)})` : ''}`
+    setSaid((now) => ({ text, n: (now?.n ?? 0) + 1 }))
   })
 
   const day = data?.day
@@ -168,6 +173,7 @@ export default function Dashboard() {
       </header>
       <LoadError failed={failed || bible.failed} onRetry={() => { reload(); bible.reload() }} />
       <ErrorNote>{error}</ErrorNote>
+      {said && <Toast key={said.n} onDone={() => setSaid(null)}>{said.text}</Toast>}
 
       <div className="space-y-3">
         {data && (

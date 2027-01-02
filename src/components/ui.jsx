@@ -1,6 +1,6 @@
 /** Piezas compartidas por todas las pantallas. */
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, X } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 
 export const FIELD =
   'h-12 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-base tabular-nums text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary'
@@ -53,6 +53,21 @@ export function Segmented({ options, value, onChange, label }) {
 export function ErrorNote({ children }) {
   if (!children) return null
   return <p role="alert" className="mb-4 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400">{children}</p>
+}
+
+/** Mensaje que sale un momento sobre la barra de abajo. Con otra `key`, vuelve a empezar. */
+export function Toast({ children, onDone }) {
+  const done = useRef(onDone)
+  useEffect(() => { done.current = onDone })
+  useEffect(() => {
+    const timer = setTimeout(() => done.current(), 3500)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    <p role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex w-fit max-w-[calc(100%-2rem)] animate-appear items-center gap-2 rounded-full bg-foreground px-5 py-3 text-sm font-medium text-background">
+      <Check className="h-4 w-4 shrink-0" strokeWidth={3} aria-hidden="true" />{children}
+    </p>
+  )
 }
 
 /** Aviso cuando una pantalla no carga. */

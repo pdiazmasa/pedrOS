@@ -7,7 +7,7 @@ import { addDays, fromISO, toISO } from '../lib/dates'
 import { estimateSpend, totals, unknown } from '../lib/energy'
 import { loadFood } from '../lib/food'
 import { formatNumber } from '../lib/numbers'
-import { loadGoal, projectWeight } from '../lib/goal'
+import { loadGoal, projectWeight, startOf } from '../lib/goal'
 import { useData } from '../lib/useData'
 import GoalSheet from './GoalSheet'
 import Photos from './Photos'
@@ -42,15 +42,16 @@ function WeightCard({ days }) {
   }, [days])
 
   const showGoal = goal && range === 'goal'
-  const since = showGoal ? goal.from.date : addDays(today, -(range === 'goal' ? 30 : range))
+  const start = goal && startOf(goal, points)
+  const since = showGoal ? start.date : addDays(today, -(range === 'goal' ? 30 : range))
   const visible = points.filter((p) => p.date >= since)
   const change = visible.length > 1 ? visible.at(-1).trend - visible[0].trend : null
   const now = points.at(-1)?.trend ?? goal?.from.weight
   const projected = goal && goal.date > today ? projectWeight(points, goal.date) : null
 
-  // El plan es una recta entre el peso de partida y el objetivo.
+  // El plan es una recta entre el primer peso apuntado y el objetivo.
   const chart = showGoal
-    ? [{ date: goal.from.date, plan: goal.from.weight }, ...visible, { date: goal.date, plan: goal.weight }]
+    ? [{ ...visible[0], date: start.date, plan: start.weight }, ...visible.slice(1), { date: goal.date, plan: goal.weight }]
     : visible
   const series = [{ key: 'weight', name: 'Peso', faint: true }, { key: 'trend', name: 'Tendencia' }]
   if (showGoal) series.push({ key: 'plan', name: 'Plan', dashed: true, color: 'hsl(var(--muted-foreground))' })

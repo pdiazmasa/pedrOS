@@ -19,6 +19,9 @@ export async function saveGoal(goal) {
   if (error) throw error
 }
 
+/** De dónde parte el objetivo: el primer peso apuntado desde que lo pusiste. `points`: [{ date, weight }] en orden. */
+export const startOf = (goal, points) => points.find((p) => p.date >= goal.from.date) ?? goal.from
+
 /** Peso al que llegarías en `date` siguiendo como en las últimas 4 semanas, o null si aún hay pocos datos. */
 export function projectWeight(points, date, today = toISO()) {
   const recent = points.filter((p) => p.date >= addDays(today, -28))

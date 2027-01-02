@@ -36,7 +36,7 @@ export default function GoalSheet({ goal, current, onSaved, onClose }) {
 
   function handleSubmit(event) {
     event.preventDefault()
-    save({ name: name.trim() || 'Objetivo', weight: to, date, from: { weight: from, date: today } })
+    save({ name: name.trim() || 'Objetivo', weight: to, date, from: goal?.from ?? { weight: from, date: today } })
   }
 
   return (
