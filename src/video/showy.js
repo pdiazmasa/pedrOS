@@ -19,7 +19,7 @@ Mira el material y la canción y escribe en tu respuesta, en cuatro líneas:
 3. MOMENTOS ESTRELLA (elige los que pidan el concepto y el material; inventa otros juntando piezas)
 - Collage: {op:"collage"} con 6-12 fotos, una por golpe o medio golpe, sobre papel de color; la última, la más importante, y que se vea 1 s entera. Mira que ninguna tape una cara. Encima, un título a mano o un dibujo.
 - Pegatina en stop motion: {op:"profundidad", pegatina:true} sobre una foto, o un plano congelado con cutout; stop 8, edge blanco o del acento, el fondo en duotone o poster con inks de tu paleta, mono o dots, y alrededor dibujos que se trazan solos.
-- Presentar a alguien: {op:"congelar", dentro:true} justo en un gesto, la persona con pegatina, el fondo de un color, su nombre enorme detrás y un clic de cámara. 1-1,5 s y sigue el vídeo.
+- Presentar a alguien: {op:"presentar"} lo hace casi todo. O a mano: {op:"congelar", dentro:true} justo en un gesto, la persona con pegatina, el fondo de un color, su nombre enorme detrás y un clic de cámara. 1-1,5 s y sigue el vídeo.
 - Título con cuerpo: enorme, por detrás de la persona (behind), con letters, rise o track; o una palabra por golpe, cada una de un tamaño y en un sitio, con {op:"golpear"}.
 - Escena dibujada con {op:"animacion"}: un mapa con la ruta que avanza, un contador, una portada de periódico que gira, un marcador, un calendario que pasa hojas, letras que se construyen. 3-6 s, una o dos por vídeo, diseñada con el vestuario. Es lo que más se recuerda: dedícale tiempo y mírala varias veces.
 - Latigazo: de tres a cinco planos muy cortos unidos por pan o push en la misma dirección, 0,2-0,3 s cada transición, siguiendo el movimiento de la cámara.
@@ -41,5 +41,7 @@ Mira el material y la canción y escribe en tu respuesta, en cuatro líneas:
 - Si alguien habla, manda lo que dice: los efectos ilustran la palabra justa y nunca tapan la voz.
 
 5. COMPRUEBA
+- Reparte los momentos estrella por todo el vídeo, no solo al principio: la segunda mitad suele quedarse en postales con rótulo. Mínimo, uno cada 7 s, y el mejor, en la subida.
+- Mira cada transición y cada entrada en movimiento (archivo:"tramo:a-b") y pasa {op:"escuchar"} al acabar el sonido.
 - Mira el vídeo entero con archivo:"planos" y, de cada momento estrella, tres o cuatro instantes seguidos. Lo que no se entienda en un segundo, se rehace o se quita.
 - {op:"repasar"} dice en «vida» si se ha quedado soso. Corrígelo antes de enseñarlo.`

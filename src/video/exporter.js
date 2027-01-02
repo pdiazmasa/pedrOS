@@ -6,7 +6,7 @@ import { requireCutout } from './cutout'
 import { requireLuts } from './lut'
 import { MatteReader, photoMatte, requireMattes } from './matte'
 import { AAC, ensureAac, pickEncoder } from './media'
-import { durationOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
+import { durationOf, lengthOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
 import { requireEffects } from './effects'
 import { loadFonts } from './fonts'
 import { drawable, withMatte } from './player'
@@ -209,6 +209,42 @@ async function mix(project, opened, stop) {
   const context = new OfflineAudioContext(2, Math.ceil(durationOf(project) * RATE), RATE)
   for (const sound of sounds) { stop(); await scheduleSound(context, context.destination, opened.get(sound.media), sound, 0) }
   return context.startRendering()
+}
+
+const level = (sum, n) => (n && sum / n > 1e-10 ? Math.round(100 * Math.log10(sum / n)) / 10 : -99) // dB
+/** Mide la mezcla: volumen general, picos, y de cada sonido suelto, cuánto destaca sobre lo que suena debajo. */
+export async function hearMix(project, signal = new AbortController().signal) {
+  const { opened } = await openAll(project, ['video', 'audio'])
+  const stop = stopper(signal)
+  try {
+    const whole = await mix(project, opened, stop)
+    if (!whole) throw new Error('el montaje no tiene sonido')
+    const short = project.audio.filter((a) => lengthOf(a) <= 6)
+    const rest = short.length ? await mix({ ...project, audio: project.audio.filter((a) => !short.includes(a)), texts: [...project.texts] }, opened, stop) : whole
+    const power = (buffer, from, to) => {
+      let sum = 0
+      const [a, b] = [Math.max(0, Math.floor(from * RATE)), Math.min(buffer?.length ?? 0, Math.ceil(to * RATE))]
+      for (let c = 0; c < (buffer?.numberOfChannels ?? 0); c++) { const data = buffer.getChannelData(c); for (let i = a; i < b; i += 4) sum += data[i] * data[i] }
+      return [sum, Math.max(0, Math.ceil((b - a) / 4)) * (buffer?.numberOfChannels ?? 1)]
+    }
+    let peak = 0
+    const clipped = new Set()
+    for (let c = 0; c < whole.numberOfChannels; c++) { const data = whole.getChannelData(c); for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; if (v > 1) clipped.add(Math.floor(i / RATE)) } }
+    const sounds = short.map((a) => {
+      const to = a.at + Math.min(lengthOf(a), 1)
+      const [both, n] = power(whole, a.at, to)
+      const [under, m] = power(rest, a.at, to)
+      return { id: a.id, sonido: project.media[a.media].name, en: Math.round(a.at * 100) / 100, destaca: Math.round((level(both, n) - level(under, m)) * 10) / 10 }
+    })
+    const seconds = Array.from({ length: Math.ceil(whole.duration) }, (_, s) => Math.round(level(...power(whole, s, s + 1))))
+    return {
+      volumen_medio: level(...power(whole, 0, whole.duration)), pico: Math.round(200 * Math.log10(peak)) / 10, ...(clipped.size && { se_satura_en: [...clipped].slice(0, 20) }),
+      cada_segundo: seconds, efectos: sounds,
+      nota: 'En dB. «destaca» es cuánto sube el volumen al sonar ese efecto: menos de 0,5, no se oye; de 1 a 4, acompaña; más de 6, tapa la canción o asusta (bájalo). El pico tiene que quedar por debajo de -1: si se satura, baja la canción a 0,8 y los efectos en proporción. Un segundo mucho más bajo que los demás es un hueco, salvo que lo busques.',
+    }
+  } finally {
+    for (const { input } of opened.values()) input.dispose()
+  }
 }
 
 /** Solo el sonido, en 'm4a' o 'wav'. Devuelve los bytes. */

@@ -2,14 +2,14 @@
 import { renderAnimation, saveAnimation } from './animation'
 import { phrases } from './catalog'
 import { disk, DiskFile, diskExport, isMade } from './disk'
-import { exportStill, exportVideo } from './exporter'
+import { exportStill, exportVideo, hearMix } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { keepLast, searchStock, stockOf, stockTag, takeStock } from './stock'
 import { hitTimes } from './hits'
 import { ADJUST } from './look'
 import { importFiles, notesOf, original } from './library'
 import { hushJoints, soundJoints } from './jointSound'
-import { frameSize, FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, LENS, ZONE } from './model'
+import { freeze, layout, lengthOf, newId, frameSize, FORMATS, sourceAt, addCaptions, addEffect, addMedia, clipsEnd, durationOf, find, importMedia, placeOf, slice, update, usedMedia, LENS, ZONE } from './model'
 import { anglesOf, lineUp, makeMulticam } from './multicam'
 import { COLLAGES, deepen, paper, pile } from './alive'
 import { textOf } from './papers'
@@ -29,6 +29,13 @@ import { makeShort } from './shorts'
 import { chooseTakes, whyLeft } from './pick'
 
 const r2 = (n) => Math.round(n * 100) / 100
+const r3 = (n) => Math.round(n * 1000) / 1000
+/** Centro de un recorte de 256 × 256 dado por tramos, qué parte ocupa y su alto: [x, y, parte, alto]. */
+function boxOfMask(runs) {
+  let [i, on, count, x, y, top, bottom] = [0, false, 0, 0, 0, 256, 0]
+  for (const n of runs ?? []) { if (on) for (let k = i; k < i + n; k++) { x += k % 256; y += k >> 8; count++; top = Math.min(top, k >> 8); bottom = Math.max(bottom, k >> 8) } i += n; on = !on }
+  return [x / count / 256, y / count / 256, count / 65536, (bottom - top) / 256]
+}
 const newer = () => { if ((disk?.version ?? 0) < 8) throw new Error('para esto hace falta la última versión de Editeitor: pide al usuario que lo cierre y lo vuelva a abrir') }
 const clean = (name) => String(name ?? '').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 80)
 
@@ -180,6 +187,44 @@ export const SOLO = {
     }
     return done(before, live.current.edit((p) => pile(p, pieces, { start: tiempo, every: cada, until: hasta, look: aspecto, sheet, hero: destacar, seed: Math.round(tiempo * 10) + archivos.length })[0]))
   },
+  /** Congela un gesto y convierte a quien lo hace en una pegatina sobre un fondo de otro color. */
+  async presentar({ tiempo, segundos = 1.2, recuadro, borde = '#ffffff', fondo, stop = 8 }, { live, say, signal, done }) {
+    const before = live.current.project
+    const spot = layout(before).findLast((p) => tiempo >= p.start && tiempo < p.end)
+    if (!spot) throw new Error('falta «tiempo»: el segundo del gesto, dentro de un plano de la pista principal')
+    const list = fondo ?? [{ type: 'duotone', inks: ['#14213d', '#f5edd9'] }]
+    const frozen = freeze(before, tiempo, Math.min(6, Math.max(0.3, Number(segundos) || 1.2)), true)
+    const still = frozen.clips.find((c) => c.hold && !before.clips.includes(c) && Math.abs(c.at - tiempo) < 0.01)
+    if (!still) throw new Error('ahí no se puede congelar')
+    // El mismo fotograma, sin nada encima.
+    const alone = { ...frozen, clips: [{ ...still, at: 0, transition: undefined }], overlays: [], texts: [], captions: [], effects: [], audio: [] }
+    const data = new Uint8Array(await (await exportStill(alone, 0)).arrayBuffer())
+    const name = `Fotograma ${r2(tiempo)} s.png`
+    const [photo] = await importFiles([{ file: disk ? new DiskFile(await disk.saveFile(live.current.folder, name, data)) : new File([data], name, { type: 'image/png' }) }])
+    const { id: file, ...media } = photo
+    let marks = []
+    if (recuadro) {
+      const { mask } = await tryMark({ media: file }, media, 0, { points: [], box: recuadro.map((v) => Math.min(1, Math.max(0, Number(v)))), prior: null, whole: true })
+      marks = [{ t: 0, mask }]
+    }
+    const matte = newMatte({ in: 0, out: 0 }, media, marks)
+    await cutClip({ media: file, matte }, media, say, signal)
+    const [cx, cy, part, tall] = boxOfMask(await maskAt({ media: file, matte }, 0))
+    if (!(part > 0.012)) throw new Error(recuadro ? 'dentro de ese recuadro solo sale un trocito: mira ese segundo con ver_fotogramas y ajústalo para que entre la persona entera' : 'no he encontrado a nadie ahí: di dónde está con «recuadro»')
+    // Crece desde su centro: así tapa a la persona que queda en el fondo. Si está lejos, más.
+    const scale = r3(Math.min(1.6, Math.max(1.1, 0.7 / tall)))
+    const sticker = { id: newId(), media: file, at: still.at, duration: still.hold, x: r3(cx + (0.5 - cx) * scale), y: r3(cy + (0.5 - cy) * scale), size: scale, matte, edge: { color: borde, width: 0.012 }, shade: 0.45, ...(stop && { stop }), enter: { type: 'slam', duration: 0.14 }, track: 1 + Math.max(-1, ...before.overlays.filter((o) => o.at < still.at + still.hold && o.at + lengthOf(o) > still.at).map((o) => o.track ?? 0)) }
+    const now = live.current.project
+    if (now !== before && !layout(now).some((p) => p.clip.id === spot.clip.id)) throw new Error('el usuario ha quitado ese plano')
+    const after = live.current.edit((p) => {
+      const base = p === before ? frozen : freeze(p, tiempo, segundos, true)
+      const held = base.clips.find((c) => c.hold && Math.abs(c.at - still.at) < 0.01) ?? still
+      return { ...update(base, held.id, { fx: list }), media: { ...base.media, [file]: media }, overlays: [...base.overlays, sticker] }
+    })
+    return { pegatina: sticker.id, fondo: still.id, centro: [r2(cx), r2(cy)], nota: 'Ponle su nombre o una palabra, grande, y un clic de cámara. Mírala con ver_fotogramas.', ...done(now, after) }
+  },
+  /** Cómo queda la mezcla: qué tapa a qué. */
+  async escuchar(_, { live, signal }) { return hearMix(live.current.project, signal) },
   async profundidad({ id, fuerza = 1, pegatina = false, recuadro }, { live, say, signal, done }) {
     const before = live.current.project
     const place = placeOf(before, id)

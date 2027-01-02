@@ -27,6 +27,8 @@ async function beatsIn(project) {
   return all.sort((a, b) => a - b)
 }
 
+/** Dónde está el corte: con transición, donde estaba antes de alargar los planos. */
+const cutOf = (p) => p.start + (p.overlap ? p.clip.transition?.more?.[1] ?? p.overlap / 2 : 0)
 export async function review(project) {
   const places = layout(project)
   if (!places.length) throw new Error('el montaje está vacío')
@@ -45,7 +47,7 @@ export async function review(project) {
   }
   const beats = await beatsIn(project)
   const near = (t) => beats.reduce((best, b) => (Math.abs(b - t) < Math.abs(best - t) ? b : best), Infinity)
-  const cuts = silent.map((p) => p.start + p.overlap / 2).filter((t) => t > 0.1 && beats.length && t >= beats[0] - 0.5 && t <= beats.at(-1) + 0.5)
+  const cuts = silent.map(cutOf).filter((t) => t > 0.1 && beats.length && t >= beats[0] - 0.5 && t <= beats.at(-1) + 0.5)
   const off = cuts.map((t) => ({ en: r2(t), falta: r2(near(t) - t) })).filter((c) => Math.abs(c.falta) > ON)
   const gaps = []
   let end = 0
@@ -62,9 +64,10 @@ export async function review(project) {
     return h > w && m?.width > m?.height && (clip.fit === 'contain' || clip.fit === 'blur') && (clip.zoom ?? 1) < 1.5 && !clip.turn && !clip.angle
   })
   const twice = []
-  const used = [...project.clips, ...project.overlays].filter((i) => i.out > i.in && !i.hold && !isNest(project, i))
+  const small = (i) => i.size !== undefined && i.size < 0.7 // en un collage o en una esquina no cuenta como repetir
+  const used = [...project.clips, ...project.overlays].filter((i) => !small(i) && i.out > i.in && !i.hold && !isNest(project, i))
   for (const [n, a] of used.entries()) for (const b of used.slice(n + 1)) if (a.media === b.media && Math.min(a.out, b.out) - Math.max(a.in, b.in) > 0.2 && Math.abs(a.at - b.at) > 0.1) twice.push({ archivo: project.media[a.media].name, en: [r2(a.at), r2(b.at)] })
-  const seen = [...project.clips, ...project.overlays].filter((i) => ['video', 'image'].includes(project.media[i.media]?.kind))
+  const seen = [...project.clips, ...project.overlays].filter((i) => !small(i) && ['video', 'image'].includes(project.media[i.media]?.kind))
   const alike = (await alikeGroups(seen.map((i) => i.media))).map((ids) => ids.map((id) => ({ archivo: project.media[id].name, en: r2(Math.min(...seen.filter((i) => i.media === id).map((i) => i.at))) })))
   // Trozos a oscuras, tapados o barridos que han acabado dentro, y desde dónde se vería bien esa misma toma.
   const dark = []
@@ -85,10 +88,20 @@ export async function review(project) {
   const calm = []
   for (const [i, t] of [0, ...events].entries()) { const to = events[i] ?? durationOf(project); if (to - t > 12) calm.push([r2(t), r2(to)]) }
   const showy = project.style === 'espectacular'
+  // Lo que se recuerda: animaciones, pegatinas, collages, congelados, efectos, rampas. Un rótulo o una transición no bastan.
+  const stars = [
+    ...[...places.map((p) => [p.clip, p.start, p.end]), ...project.overlays.map((o) => [o, o.at, o.at + lengthOf(o)])].filter(([i]) => project.media[i.media]?.code || i.hold && i.fx || i.stop || i.edge || i.matte || i.cutout || i.mask || i.curve || i.fx?.length || i.border).map(([, a, b]) => [a, b]),
+    ...project.effects.filter((e) => !['adjust', 'filter', 'zone'].includes(e.type) && e.duration < 8).map((e) => [e.at, e.at + e.duration]),
+    ...project.texts.filter((t) => t.window || t.behind || t.shape === 'doodle').map((t) => [t.at, t.at + t.duration]),
+  ].sort((a, b) => a[0] - b[0])
+  const plain = []
+  let until = 0
+  for (const [a, b] of [...stars, [durationOf(project), Infinity]]) { if (a - until > 7) plain.push([r2(until), r2(a)]); until = Math.max(until, b) }
   const lacks = [
     photos.length && `${photos.length} ${photos.length === 1 ? 'foto está quieta' : 'fotos están quietas'}: {op:"mover_fotos"}`,
     flat.length && `${flat.length} ${flat.length === 1 ? 'texto aparece' : 'textos aparecen'} sin animación`,
     showy && joints.length > 5 && crossed.length < joints.length / 5 && `solo ${crossed.length} de ${joints.length} uniones llevan transición`,
+    showy && plain.length && `de ${plain.map(([a, b]) => `${a} a ${b} s`).join(', de ')} no hay ningún momento estrella: solo planos, rótulos y transiciones. Mete ahí uno distinto de los demás`,
     showy && calm.length && 'hay tramos largos en los que solo hay cortes: mete ahí un momento estrella',
   ].filter(Boolean)
   const vida = { fotos_quietas: photos.length, ...(photos.length && { cuales: photos.slice(0, 20).map((p) => p.id) }), transiciones: `${crossed.length} de ${joints.length}`, textos_sin_animar: flat.length, sucesos: events.length, tramos_solo_con_cortes: calm.slice(0, 12), ...(lacks.length && { le_falta: lacks }) }

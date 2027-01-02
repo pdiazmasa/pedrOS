@@ -29,12 +29,13 @@ import { loadMattes, matteState } from './matte'
 import { liven } from './alive'
 import {
   addChapter, BLENDS, FORMATS, TIMED, TRANSITIONS, newTransition, rampJoint, addCaption, addEffect, addMedia, addText, buildCaptions, captionText, clearCaptions, closeGaps, cutSilences, detachAudio, duplicate, durationOf, find, frameSize, freeze, importMedia, joined, layout, layoutOverlays, lengthOf, moveClip, pasteLook, placeCaptions, placeOf, placeWords, putTransition, remove, setGroup, setTrack, slip, settle, split, splitAt, styleCaptions, swapMedia, tidy, toClip, toOverlay, toggleMarker, update, updateClips, usedMedia, writeCaption, newId,
-  clipsEnd, roll, voicesOf } from './model'
+  clipsEnd, roll, trim, voicesOf } from './model'
+import { sourceFrom } from './speed'
 import { gather, isNest, nest, ownNest, unnest } from './nest'
 import { cleanTalk, dropParts, gainOf, markVoices, placePairs, slotsOf, sortClips, sortFiles, toTheBeat, whenOf } from './tasks'
 import { framesAt } from './player'
 import { FONTS, loadFonts, TEXT_STYLES } from './fonts'
-import { brokenText, drawFrame } from './render'
+import { brokenText, drawFrame, textBox } from './render'
 
 export const canConnect = () => (disk?.version ?? 0) >= 3
 
@@ -76,6 +77,7 @@ Trabajos habituales:
 - Tapar una cara o una matrícula: mírala con ver_fotogramas, calcula su centro y usa {op:"tapar"}. Comprueba después 6-9 fotogramas de ese tramo: si se destapa en alguno, corrígelo.
 - Locución: {op:"leer_en_voz_alta"}. Escríbela como se dice, con sus comas y puntos.
 - Su manera de editar: {op:"estilo_pedro"} da la guía de cómo edita él, sacada de sus propios vídeos. Es lo primero que hay que leer antes de montar, y manda sobre lo que digan estos trabajos habituales. Hay tres: vlog (gente que habla a cámara y cuenta su día), personal (viajes, resúmenes, sus vídeos) y profesional (encargos).
+- Ver cómo se mueve algo: ver_fotogramas con archivo:"tramo:12-13.5" da 16 instantes seguidos del montaje. Úsalo en cada transición con miga, cada entrada y cada momento estrella: un fotograma suelto no enseña si se atasca, si se pisa con otra cosa o si no da tiempo a leerlo.
 - Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje, mira también ver_fotogramas con archivo:"planos", y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
   Copiar, replicar o imitar un vídeo es también usar SU música, aunque no lo diga: con «replicar» entra sola; si lo montas a mano, ponla primero con {op:"anadir", archivo:elVídeo, solo_sonido:true, tiempo:0} y corta con ella. No busques otra canción ni la de la carpeta, y no la recortes ni la cambies de sitio respecto a los planos. Solo si pide otra música, o ninguna, sonido:false.
@@ -90,7 +92,7 @@ Operaciones para «editar» (en orden):
 - {op:"subtitulos_de_archivos"}  Crea los subtítulos al momento con lo ya transcrito de los clips. No siguen a los clips: hazlo cuando el montaje esté cerrado, o repítelo si cambias los cortes.
 - {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo». Con solo_sonido:true, de un vídeo entra solo su sonido, como una canción.
-- {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?}  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
+- {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?, debajo?:idDeOtroTexto (se coloca justo debajo de él, con su sitio, su giro y sus tiempos)}  size: alto de la letra, en partes del lado corto del vídeo (0.1 es grande; 0.045, un rótulo pequeño).  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
   Sin estilo sale en blanco con borde negro: stroke null se lo quita.
   estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. No lo uses por costumbre. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
 - {op:"bandas", archivos:[id o {archivo, desde}, …], tiempo, duracion, entrada?:segundos entre una y otra, en?:cuántas a la vez (2-5), sonido?:false}  Con más archivos que bandas van por tandas de «duracion» segundos: cada banda cambia cuando le toca. Con entrada de 1 golpe y duracion de 4, cambian en tres golpes y descansan uno. Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. Es un recurso, no una costumbre.
@@ -118,7 +120,7 @@ Operaciones para «editar» (en orden):
 - {op:"encuadrar", id}  Mueve el encuadre de un clip horizontal para que las personas queden en el centro. Úsalo en vídeo vertical.
 - {op:"dividir_escenas", id}  Corta en cada cambio de plano.   - {op:"color_auto", id}  Corrige la exposición y el blanco.
 - {op:"claves", id, ajuste, puntos:[[segundo del montaje, valor], …]}  Fotogramas clave: el valor va de uno a otro. ajuste: zoom, size, x, y, angle, opacity, volume o los de máscara. Sin puntos, los quita.
-- {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Explicación completa: ver_montaje la da en «guia_animacion».
+- {op:"animacion", nombre, duracion, codigo, tiempo?, capa?, transparente?, letras?:[…], fps?, ancho?, alto?, sustituye?:idArchivo, cambios?:[[trozo de código de ahora, trozo nuevo], …] (con sustituye, para retocarla sin volver a mandar el código entero)}  Crea un vídeo dibujado por ti y lo pone en el montaje. Úsala siempre que pidan una animación, un dibujo, una ilustración, un gráfico o un título animado complejo: nunca los imites juntando textos o emojis. Explicación completa: {op:"guia_animacion"}.
 - {op:"leer_animacion", archivo}  Devuelve el código de una animación, para cambiarla y volver a crearla con «sustituye».
 Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que las demás. Algunas tardan: si dicen «en_marcha», siguen solas y lo que venía detrás queda pendiente:
 - {op:"multicamara", videos:[ids], audios?:[ids], tiempo?}  Pone en hora las cámaras y crea un clip que puede cambiar de una a otra.   - {op:"replicar", archivo:idDelVídeoQueImitar, tomas?:[ids], sonido?:true (su música; déjalo así salvo que pida otra), color?:true}
@@ -131,6 +133,8 @@ Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que
 - {op:"recortar", id, tiempo?, puntos?:[[x, y, 1|0], …], recuadro?:[x1, y1, x2, y2], parte?:false, corregir?:false, color?:{color, filter, lut, grade}, fondo?:{color, filter, lut, grade}}  Recorte de precisión de una persona u objeto en todo el clip, con pelo y dedos. Vale para clips de vídeo, capas y fotos. En vídeo tarda (minutos por cada pocos segundos): corta antes el clip a lo que se ve; una foto es casi al momento. x e y, de 0 a 1 sobre el fotograma del montaje en «tiempo» (mira antes con ver_fotogramas): 1 = esto sí, 0 = esto no. Sin puntos ni recuadro: todas las personas; con varias, un recuadro alrededor de la que toque es lo más seguro. parte:true coge solo la parte que hay bajo el punto.
   Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Para pasar un título por detrás de algo (behind) sin quitar el fondo, color:{}. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
 
+- {op:"presentar", tiempo, segundos?:1.2, recuadro?:[x1, y1, x2, y2] (si hay varias personas), borde?:"#rrggbb", fondo?:[efectos como en fx; de fábrica, duotone], stop?:8}  Congela el gesto de ese segundo sin mover nada de lo de detrás, recorta a la persona como pegatina en stop motion y cambia el aspecto del fondo. Pon tú el rótulo y el sonido. Perfecto para presentar a cada uno o rematar una acción.
+- {op:"escuchar"}  Mide la mezcla, porque no puedes oírla: volumen por segundo, picos, si se satura y cuánto destaca cada efecto sobre la canción. Úsalo después de poner el sonido y corrige los volúmenes.
 - {op:"profundidad", id (de una foto), fuerza?:1, pegatina?:false, recuadro?:[x1, y1, x2, y2]}  Recorta a la persona de la foto y la acerca más deprisa que el fondo, que queda algo desenfocado: la foto parece tener relieve. Con pegatina, contorno blanco y sombra. En fotos con alguien claro delante; una o dos seguidas impresionan, diez cansan.
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id (de un clip o de un archivo, sin ponerlo en el montaje), palabras?:true}  - {op:"estilo", archivo}
@@ -140,7 +144,7 @@ Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que
   Cuándo: para lo que se dice o se cuenta y no está grabado (una idea, un dato, un sitio general, el paso del tiempo), para texturas y capas (papel, polvo, humo, lluvia, destellos sobre negro con blend "screen"), y para planos de situación. Nunca para hacer pasar por suyo lo que no vivió: nada de otra gente como si fueran ellos ni de otro sitio con el nombre del suyo; si es un viaje o un recuerdo, lo suyo primero, y de stock solo texturas o algo claramente ilustrativo. Cuando la búsqueda da algo, compara al menos dos búsquedas distintas y coge la toma con una sola acción clara, que no parezca de anuncio (ni sonrisas a cámara ni oficinas). De 1,5 a 3 s, sin su sonido, con el color casado con los planos de al lado (color_a_todos o la misma lut, y un poco de grain). Si falta la clave, sigue sin stock y dile al terminar que puede conectarlo en Medios, «Stock». Al acabar, di qué planos son de archivo.
 - {op:"galeria", tipo:"efectos"|"musica", buscar?, grupo?}  Sonidos libres de derechos.   - {op:"sonido", galeria:"…", tiempo, volumen?, duracion?}  Pone uno en el montaje. Efectos: a 0.3-0.6 y en el punto exacto de lo que acompañan. Música con voz: a 0.15-0.3 y con duck.
 - {op:"ver_carpeta", ruta?}  Lo que hay en las carpetas a las que el usuario ha dado permiso; sin ruta, cuáles son.   - {op:"traer", rutas:[…]}  Añade esos archivos al proyecto.   - {op:"carpeta_medios", nombre, archivos:[ids]}  Ordena los archivos del panel en una carpeta.
-- {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?}   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
+- {op:"captura", tiempo}  Guarda un fotograma como foto.   - {op:"exportar", nombre?, lado?:1080, fps?, codec?:"hevc"|"h264", formato?:"mp4"|"mov", desde?, hasta?}  Solo si lo piden.   - {op:"deshacer"|"rehacer", veces?} (un paso es una petición entera)   - {op:"renombrar_proyecto"|"crear_proyecto", nombre}
 - {op:"golpes", desde?, hasta?}  Los golpes de la canción en segundos del montaje: sube y baja (dónde la canción gana o pierde fuerza), fuertes (con su fuerza; el bombo y el bajo entran de repente: son los que se notan), pulso, compas y tresillo (0, 3/4 y 1 1/2 de pulso desde un golpe fuerte, a contratiempo). Úsalos para algo más que cortar.
 - {op:"normalizar", id}  Iguala el volumen a lo normal en redes.
 - {op:"ritmo", id, cada?}  Pone un marcador en cada golpe de la música (o cada 2, 4…, contando desde el primero de un compás; 0.5: también los medios).
@@ -149,6 +153,7 @@ Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que
 - {op:"limpiar_habla", ids?, silencio?:0.5, muletillas?:true, repeticiones?:true, mas?:["en plan"], acercar?:1.08}  Quita las pausas más largas que «silencio» (menos al principio y al final), muletillas y palabras o frases dichas dos veces seguidas. «mas»: otras muletillas que quitar siempre. «acercar»: zoom en un trozo de cada dos; no lo uses salvo que lo pida su guía. Mira «resultado».
 - {op:"quitar_tramos", id, tramos:[[inicio, fin], …]}  En segundos del original.
 - {op:"elegir_tomas", cuantas?, incluir?:[ids], excluir?:[ids], fotos?:false}  No toca el montaje. Una toma de cada momento, en orden de grabación, sin repetidas ni giradas, y por qué se quedan fuera las demás. En sus propios vídeos acierta más de 9 de cada 10 momentos que él usó: empieza por ella y mira después «elegidas» y «fuera» con ver_fotogramas: el programa no sabe qué se ve. Cambia las que apunten al suelo, a la ropa o a nada, y mete la acción que se haya quedado fuera (excluir e incluir).
+- {op:"montar_golpes", planos:[{archivo, desde (segundo de la toma), golpes (0.5, 1, 2, 4…), valores?:{zoom, speed, color, …}}, …], tiempo?:segundo en que empieza, capa?:false}  Tu escaleta tal cual: tú dices qué trozo y cuántos golpes dura cada plano, y el editor calcula los segundos, encadena los planos en los golpes y te devuelve dónde ha quedado cada uno. Es la mejor manera de montar cuando ya sabes el orden. No hagas esas cuentas a mano.
 - {op:"montar_ritmo", musica:idDelAudio, archivos:"elegir" (las de elegir_tomas, tantas como quepan, cada una desde su principio; admite incluir, excluir y fotos) o [ids de vídeos y fotos, o {archivo, tramos:[[inicio, fin]]}], cada?:2 (o [[segundo del montaje, golpes], …] para cambiar de ritmo donde la canción sube), desde?, hasta?, capa?:false, sonido?:false, orden?:"dado"|"fecha"|"al_reves" (de lo último a lo primero)|"nombre"}  Llena la música con esas tomas, cada una de «cada» golpes, desde sus mejores tramos. Los cortes caen en el primer golpe del compás. Van en el orden de la lista: para varios trozos seguidos del mismo archivo, repítelo. Con capa:true van por encima, como recursos.
   golpes:true parte además uno de cada cinco planos como hace él (ver partir_en_golpes) y dice dónde.
 - {op:"mover_fotos", ids?, fuerza?:1}  A cada foto quieta, un movimiento de cámara distinto del de la anterior. Sin ids, a todas las que no se mueven. Una foto quieta en un vídeo parece un fallo: hazlo siempre que haya fotos.
@@ -182,7 +187,7 @@ color: {${ADJUST.map((a) => a.id).join(', ')}} de -1 a 1. filter: {id: ${FILTERS
 transition: el corte no se mueve, los dos planos se alargan por debajo lo que dure; solo si a una toma no le queda material se adelanta un poco lo de detrás. En planos de menos de 0,6 s, 0,2 s como mucho.
 transition.type, por familias: ${[...new Set(TRANSITIONS.slice(1).map((t) => t.group))].map((g) => `${g}: ${TRANSITIONS.filter((t) => t.group === g).map((t) => (t.dirs ? `${t.id} (dir ${t.dirs.join('|')})` : t.id)).join(', ')}`).join('. ')}.
   Cuántas poner lo dice la guía de su estilo. Cada una con su motivo, y no más de dos o tres tipos por vídeo. pan, push y roll unen dos planos con movimiento (dir es hacia dónde se va la imagen: si la cámara se mueve a la derecha, left; 0,4-0,6 s, mejor con un golpe de la música). morph tapa un corte dentro de la misma toma de alguien hablando (0,2-0,4 s). dissolve, luma y defocus: paso de tiempo o recuerdo (0,8-1,5 s). leak, filmburn, flash y slip: aire de película, viajes y conciertos. sweep, ink, glass y melt: piezas de marca.
-- {op:"sonar_transiciones", ids?, quitar?}  Pone a cada transición un sonido a su medida (whoosh, golpe, película…), a volumen 0,6. Hazlo al final, con los cortes ya fijos; si hay alguien hablando encima, bájalo a 0,3 con «cambiar».
+- {op:"sonar_transiciones", ids?, quitar?}  Pone a cada transición un sonido a su medida (whoosh, golpe, película…), a volumen 0,4-0,55. Hazlo al final, con los cortes ya fijos; si hay alguien hablando encima, bájalo a 0,3 con «cambiar».
 - {op:"rampa", id, velocidad? 2-10}  Rampa de velocidad en el corte con el plano anterior: acelera al acabar uno y frena al empezar el otro. Muy de viajes y deporte; combina con pan o push cortos. Acorta un poco los dos planos.
 Letras: ${FONTS.join(', ')}. Solo traen alfabeto latino: en cirílico, griego u otros, dibuja la palabra en una animación.
 «editar» contesta solo con lo que ha cambiado: nuevos (enteros), cambiados (lo distinto; null es que se ha quitado), corridos (del primero al último de un tramo se han movido esos segundos) y quitados. Lo demás sigue como lo viste; no hace falta volver a pedir ver_montaje. Los subtítulos van como «id inicio-fin texto». Lo que está como viene de fábrica (volume 1, zoom 1, x e y 0, speed 1) no se dice.
@@ -259,6 +264,7 @@ Reglas:
 - El fotograma depende solo de t: nada de Math.random, Date, setTimeout ni acumular estado entre llamadas. No hay red ni archivos.
 - Trabaja en proporción a ancho y alto. ctx llega limpio en cada fotograma. Usa Path2D con trazados SVG, ctx.save/restore, degradados, sombras y ctx.filter.
 - Calidad de estudio: piensa antes la escena (qué se ve, desde dónde, de dónde viene la luz, 3-5 colores) y dibuja formas reconocibles con curvas, volumen (luz, sombra, sombra de contacto), detalles y profundidad (fondo, medio y primer plano). Una mano tiene palma, muñeca y cinco dedos con sus falanges, uñas y pulgar en ángulo; hazla con una función que reciba la flexión de cada dedo.
+- Nada se queda parado: todo lo importante ha salido antes de la mitad, y de ahí al final sigue pasando algo (la cámara avanza, el avión llega, algo se escribe, el papel respira). Más de medio segundo con la imagen congelada parece un fallo. Las letras y las etiquetas no se pisan ni se salen: deja un 6 % de margen y compruébalo.
 - Movimiento creíble: anticipación, arcos, desfase entre partes, entradas y salidas suaves, y algo vivo siempre (respiración, cámara lenta, partículas). Lo que se toca responde: si un dedo baja, su tecla se hunde a la vez.
 - Vídeo entero: fondo completo. Para ponerla encima de un vídeo: transparente:true y capa:true.
 - Después de crearla, mírala con ver_fotogramas y archivo:"idArchivo" con unos 9 tiempos. Corrige lo que no se reconozca o se vea pobre con «sustituye» y vuelve a mirar: al menos una pasada de mejora.
@@ -272,7 +278,7 @@ async function sourceOf(project, file) {
   let source = null
   if (file) {
     const image = file.kind === 'image' && (await picture(file.id))
-    if (image) source = { width: image.width, height: image.height, draw: async (ctx, box) => ctx.drawImage(image, ...box) }
+    if (image) source = { still: true, width: image.width, height: image.height, draw: async (ctx, box) => ctx.drawImage(image, ...box) }
     else {
       const video = file.kind === 'video' && (await preview(file.id, 'video'))?.video
       if (!video) throw new Error('Ese archivo no tiene imagen o no está en este ordenador.')
@@ -351,6 +357,7 @@ export async function glance(project, files, page = 1) {
 
 /** Hoja con fotogramas y su segundo: { image (JPEG en base64), tiempos }. Sin `files`, los del montaje; con varios, unos pocos de cada uno. */
 export async function sheet(project, times, files = []) {
+  if (files.length === 1 && files[0]?.kind === 'image') times = null
   const many = files.length > 1
   const cells = []
   for (const file of files.length ? files : [null]) {
@@ -375,7 +382,7 @@ export async function sheet(project, times, files = []) {
     const [dw, dh] = fit(source)
     await source.draw(ctx, [x + (w - dw) / 2, y + 22 + (h - dh) / 2, dw, dh], t)
     ctx.fillStyle = '#fff'
-    ctx.fillText(`${clock(t)} ${name}`, x + 4, y + 16, w - 8)
+    ctx.fillText(source.still ? name || 'foto' : `${clock(t)} ${name}`, x + 4, y + 16, w - 8)
   }
   return { image: await encode(out), tiempos: cells.map((c) => r2(c.t)) }
 }
@@ -426,6 +433,17 @@ export async function health(project) {
 /** Operaciones que miran archivos y no tocan el montaje. */
 /** Comprueba una petición de animación y devuelve lo que hace falta para dibujarla. */
 export function animationOf(project, o) {
+  const old = o.sustituye === undefined ? null : project.media[o.sustituye]
+  if (o.cambios !== undefined) {
+    if (!old?.code) throw new Error('«cambios» necesita «sustituye» con el id de archivo de una animación')
+    if (!Array.isArray(o.cambios) || !o.cambios.length) throw new Error('«cambios» es [[trozo de ahora, trozo nuevo], …]')
+    const codigo = o.cambios.reduce((code, [from, to], i) => {
+      const times = typeof from === 'string' && from ? code.split(from).length - 1 : 0
+      if (times !== 1) throw new Error(`«cambios» ${i + 1}: ese trozo sale ${times} veces en el código; tiene que salir una. Míralo con «leer_animacion»`)
+      return code.replace(from, () => String(to))
+    }, old.code)
+    o = { duracion: old.duration, ...o, codigo, ...(o.transparente === undefined && { transparente: Boolean(old.alpha) }), ...(!o.letras && { letras: FONTS.filter((f) => codigo.includes(f)).slice(0, 12) }), ancho: o.ancho ?? old.width, alto: o.alto ?? old.height }
+  }
   if (typeof o.codigo !== 'string' || !o.codigo.includes('dibujar') || o.codigo.length > 120000) throw new Error('falta «codigo», con la función dibujar(ctx, t)')
   if (!number(0.5, 60)(o.duracion)) throw new Error('«duracion» va de 0.5 a 60 segundos')
   if (o.sustituye !== undefined && !project.media[o.sustituye]?.code) throw new Error('«sustituye» tiene que ser el id de archivo de una animación')
@@ -490,7 +508,7 @@ const FIELDS = {
   effects: { type: one('adjust', 'filter', 'zone', ...EFFECTS.map((e) => e.id)), at: time, duration: number(0.1, 3600), amount: number(0, 1), speed: number(0.2, 3), inks: INKS, color: COLOR, filter: FILTER, lut: PLACE.lut, grade: PLACE.grade, x: number(-1, 2), y: number(-1, 2), size: number(0.01, 2), tall: number(0.05, 10), angle: number(-180, 180), shape: one('oval', 'box'), look: one('blur', 'pixel', 'solid', 'lens'), fill: hex, track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
   texts: {
     ...POSE, inks: shape({ main: hex, ink: hex, paper: hex, accent: hex }), behind: bool, window: hex, gradient: hex, bend: number(-1, 1), text: (v) => typeof v === 'string' && v.length <= 500, at: time, duration: number(0.1, 3600), x: number(0, 1), y: number(0, 1), size: number(0.02, 4), shape: one(...SHAPES.map((s) => s.id)), tall: number(0.005, 60), hollow: bool, round: number(0, 0.5), color: hex, font: (v) => typeof v === 'string' && v.length < 80, bold: bool, italic: bool,
-    align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color', 'opacity']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
+    align: one('left', 'center', 'right'), stroke: shape({ color: hex, width: number(0, 0.4) }, ['color', 'width']), box: shape({ color: hex, opacity: number(0, 1) }, ['color']), shadow: shape({ color: hex, blur: number(0, 0.8) }, ['color', 'blur']), spacing: number(-0.1, 0.6), line: number(0.8, 2.5),
   },
   overlays: { ...PLACE, ...VIDEO, ...SOUND, at: time, in: time, out: time, duration: number(0.1, 3600), blend: one(...BLENDS.slice(1).map(([id]) => id)), x: number(-5, 5), y: number(-5, 5), size: number(0.02, 16), track: (v) => Number.isInteger(v) && v >= 0 && v < 20 },
 }
@@ -531,6 +549,11 @@ function clean(fields, values, required = []) {
   }))
 }
 
+/** Avisa de las transiciones que no han podido repartirse: el plano que entra tapa el final del que sale. */
+function warnCovered(project, ids, say) {
+  const found = layout(project).flatMap((p, i, all) => { const [a, b] = p.clip.transition?.more ?? []; return ids.includes(p.clip.id) && a < 0.02 && b > 0.1 ? [`${project.media[all[i - 1].clip.media].name} (${r2(p.start)} s)`] : [] })
+  if (found.length) say?.(`A estos planos no les quedaba toma y la transición tapa su final: ${found.join(', ')}. Si ahí hay algo que leer (una animación, un rótulo), que acabe antes o dale más duración`)
+}
 /** Avisa si a un texto se le ha partido una línea por no caber. */
 async function warnBroken(project, id, say) {
   const { item } = need(project, id)
@@ -653,11 +676,17 @@ const OPS = {
     }
     return settle(next, project)
   },
-  async texto(project, { valores, estilo }, files, say) {
+  async texto(project, { valores, estilo, debajo }, files, say) {
+    const above = debajo === undefined ? null : need(project, debajo, 'texts').item
     const [made, id] = addText(project, 0, TEXT_STYLES.find((t) => t.id === estilo)?.values)
-    const next = update(made, id, clean(FIELDS.texts, valores, REQUIRED.texts))
+    const next = update(made, id, clean(FIELDS.texts, { ...(above && { at: above.at, duration: above.duration, x: above.x, y: above.y, ...(above.angle && { angle: above.angle }) }), ...valores }, REQUIRED.texts))
     await warnBroken(next, id, say)
-    return next
+    if (!above) return next
+    const { width, height } = frameSize(project.format, 1080)
+    const [a, b] = [above, find(next, id).item].map((t) => textBox(t, width, height))
+    const gap = (a.h + b.h) / 2 + height * 0.006
+    const turn = ((above.angle ?? 0) * Math.PI) / 180
+    return update(next, id, { x: r2((above.x - (Math.sin(turn) * gap) / width) * 100) / 100, y: r2((above.y + (Math.cos(turn) * gap) / height) * 100) / 100 })
   },
   /** Varios planos a la vez: cada uno va a su sitio sin que el orden importe. */
   colocar(project, { planos }) {
@@ -686,10 +715,20 @@ const OPS = {
     if ('duration' in values && item.duration === undefined) throw new Error('un vídeo encima se acorta con in/out')
     if (values.fit === 'cover') values.fit = undefined
     const { transition, ...rest } = values
-    const next = update(await withLut(project, values, files), id, withMask(rest, item, project))
+    let next = update(await withLut(project, values, files), id, withMask(rest, item, project))
+    // Un plano sin sonido va con la música: al cambiarle la velocidad sigue ocupando lo mismo, y se ve más o menos toma.
+    if (list === 'clips' && ('speed' in values || 'curve' in values) && !('out' in values) && !('in' in values) && (values.volume ?? item.volume) === 0) {
+      const [now, before] = [lengthOf(find(next, id).item), lengthOf(item)]
+      if (Math.abs(now - before) > 0.002) next = trim({ ...next, clips: next.clips.filter((c) => c.id === id) }, id, 'out', before - now).clips.reduce((p, c) => ({ ...p, clips: p.clips.map((o) => (o.id === id ? c : o)) }), next)
+      const left = before - lengthOf(find(next, id).item)
+      if (left > 0.02) say?.(`a la toma no le queda material para llenar su sitio a esa velocidad: el plano dura ${r2(left)} s menos y deja hueco`)
+    }
     if ('mask' in values && !values.mask) return update(next, id, { ...Object.fromEntries(Object.keys(item).filter((k) => k.startsWith('mask')).map((k) => [k, undefined])), keys: noMask(item).keys })
     if (list === 'texts' && ['text', 'size', 'font', 'spacing'].some((k) => k in values)) await warnBroken(next, id, say)
-    return 'transition' in values ? putTransition(settle(next, project), id, transition) : next
+    if (!('transition' in values)) return next
+    const crossed = putTransition(settle(next, project), id, transition)
+    warnCovered(crossed, [id], say)
+    return crossed
   },
   claves(project, { id, ajuste, puntos = [] }) {
     const { list, item } = need(project, id)
@@ -776,6 +815,44 @@ const OPS = {
     need(project, id)
     if (!Array.isArray(tramos) || !tramos.length || tramos.some((t) => !Array.isArray(t) || !time(t[0]) || !time(t[1]) || t[1] <= t[0])) throw new Error('«tramos» es [[inicio, fin], …] en segundos del original')
     return dropParts(project, id, tramos)
+  },
+  /** Cada plano dice cuántos golpes dura; los segundos los pone el editor. */
+  async montar_golpes(project, { planos, tiempo, capa = false }, files, say) {
+    if (!Array.isArray(planos) || !planos.length || planos.length > 200) throw new Error('falta «planos»: [{archivo, desde, golpes, valores?}, …]')
+    const { pulso, dura_un_golpe: beat } = await hitTimes(project)
+    const from = number(0, 1e5)(tiempo) ? tiempo : clipsEnd(project) || pulso[0]
+    // El primer plano empieza donde se pide; los demás, en su golpe.
+    const first = pulso.findIndex((t) => t > from + beat * 0.25)
+    if (first < 0) throw new Error('ahí ya no hay canción')
+    const begun = Math.abs((pulso[first - 1] ?? -1) - from) <= beat * 0.25
+    const place = (n) => { const i = first - (begun ? 1 : 0) + n; const k = Math.floor(i); if (k >= pulso.length) return pulso.at(-1) + (i - pulso.length + 1) * beat; const a = k < 0 ? pulso[0] + k * beat : pulso[k]; return a + (i - k) * ((pulso[k + 1] ?? a + beat) - a) }
+    let next = project
+    let count = 0
+    const spots = []
+    const short = []
+    for (const [n, { archivo, desde = 0, golpes = 2, valores }] of planos.entries()) {
+      if (!(golpes >= 0.25 && golpes <= 64)) throw new Error(`plano ${n + 1}: «golpes» va de 0.25 a 64`)
+      const item = await bring(project, archivo, files)
+      if (item.kind !== 'video' && item.kind !== 'image') throw new Error(`«${item.name}» no es un vídeo ni una foto`)
+      const [a, b] = [n ? place(count) : from, place(count + golpes)]
+      count += golpes
+      const values = clean(FIELDS[capa ? 'overlays' : 'clips'], valores ?? {}, [])
+      const before = new Set([...next.clips, ...next.overlays].map((c) => c.id))
+      next = addMedia(next, [item], { time: a, over: Boolean(capa), main: !capa })
+      const { id } = [...next.clips, ...next.overlays].find((c) => !before.has(c.id))
+      const lasts = Math.round((b - a) * 1000) / 1000
+      next = update(next, id, { at: Math.round(a * 1000) / 1000, ...(item.kind === 'image' ? { [capa ? 'duration' : 'hold']: lasts } : { in: desde, out: desde + lasts, volume: 0 }), ...values })
+      if (item.kind === 'video') {
+        // Con otra velocidad, la toma que haga falta para llenar sus golpes.
+        const made = find(next, id).item
+        const out = made.reverse ? made.out : Math.min(item.duration, sourceFrom(made, lasts))
+        next = update(next, id, { out })
+        if (lasts - lengthOf(find(next, id).item) > 0.03) short.push(`${n + 1} (${r2(lasts - lengthOf(find(next, id).item))} s)`)
+      }
+      spots.push([r2(a), id])
+    }
+    say?.({ planos: spots, hasta: r2(place(count)), ...(short.length && { se_quedan_cortos: short, nota: 'A esas tomas no les queda material desde donde empiezan y dejan hueco: empieza antes (desde) o dales menos golpes.' }) })
+    return next
   },
   async montar_ritmo(project, { musica, archivos, cada = 2, desde, hasta, capa = false, sonido = false, orden = archivos === 'elegir' ? 'fecha' : 'dado', incluir = [], excluir = [], fotos = false, golpes = false }, files, say) {
     need(project, musica, 'audio')
@@ -881,12 +958,15 @@ const OPS = {
     if (next === project) throw new Error('ese clip no va pegado al anterior')
     return settle(next, project)
   },
-  transiciones(project, { tipo, duracion, ids, direccion, intensidad }) {
+  transiciones(project, { tipo, duracion, ids, direccion, intensidad }, files, say) {
     if (tipo && !TRANSITIONS.slice(1).some((t) => t.id === tipo)) throw new Error('«tipo» no válido')
     const made = tipo && newTransition(tipo, { dir: direccion, amount: intensidad })
     if (made && !FIELDS.clips.transition(made)) throw new Error('«intensidad» va de 0.3 a 2')
     if (made && direccion && made.dir !== direccion) throw new Error(`«direccion» no vale para ${tipo}`)
-    return layout(project).filter((p, i, all) => joined(all, i) && (!ids || ids.includes(p.clip.id))).reduce((next, { clip }) => settle(putTransition(next, clip.id, tipo ? { ...made, duration: Math.min(5, Math.max(0.1, duracion ?? made.duration)) } : null), next), project)
+    const chosen = layout(project).filter((p, i, all) => (joined(all, i) || p.overlap) && (!ids || ids.includes(p.clip.id))).map((p) => p.clip.id)
+    const next = chosen.reduce((p, id) => settle(putTransition(p, id, tipo ? { ...made, duration: Math.min(5, Math.max(0.1, duracion ?? made.duration)) } : null), p), project)
+    if (tipo) warnCovered(next, chosen, say)
+    return next
   },
   subproyecto(project, { ids, nombre }) {
     if (!Array.isArray(ids) || !ids.length) throw new Error('falta «ids»')
@@ -951,7 +1031,7 @@ const OPS = {
 /** Pone en el montaje lo que se acaba de crear, o cambia la versión anterior por la nueva. */
 export async function placeAnimation(project, item, { tiempo, capa, transparente, sustituye }) {
   const next = importMedia(project, [item])
-  if (sustituye) {
+  if (sustituye && ['clips', 'overlays'].some((l) => project[l].some((i) => i.media === sustituye))) {
     const swapped = ['clips', 'overlays'].flatMap((l) => next[l].filter((i) => i.media === sustituye)).reduce((p, i) => {
       const whole = i.out - i.in > project.media[sustituye].duration - 0.05
       const q = swapMedia(p, i.id, item)
@@ -960,6 +1040,7 @@ export async function placeAnimation(project, item, { tiempo, capa, transparente
     const { [sustituye]: old, ...media } = swapped.media // eslint-disable-line no-unused-vars
     return { ...swapped, media }
   }
+  if (sustituye) { const { [sustituye]: old, ...media } = next.media; next.media = media } // eslint-disable-line no-unused-vars
   const over = Boolean(capa ?? transparente)
   return settle(addMedia(next, [item], { time: when(tiempo, 0), over, main: !over }), project)
 }

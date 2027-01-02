@@ -8,7 +8,7 @@ const chance = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; retu
 
 const still = (project, item) => isPhoto(project.media[item.media]) || Boolean(item.hold)
 const moved = (item) => item.loop || ['zoom', 'size', 'x', 'y', 'angle'].some((key) => item.keys?.[key])
-const isSheet = (project, item) => /^Papel [0-9a-f]{6}\.jpg$/i.test(project.media[item.media]?.name ?? '') // el fondo de un collage
+const isSheet = (project, item) => /^Papel [0-9a-f]{6}( \d+)?\.jpg$/i.test(project.media[item.media]?.name ?? '') // el fondo de un collage
 /** Fotos y planos congelados que no se mueven nada. */
 export const frozen = (project) => [...project.clips, ...project.overlays].filter((i) => still(project, i) && !isSheet(project, i) && !moved(i) && !i.matte && !i.cutout && (i.size === undefined || i.size > 0.9))
 

@@ -54,16 +54,19 @@ export async function signsOf(id, kind, file) {
   return signs
 }
 
+/** Cuánto detalle tiene una toma. Si una tiene mucho más que otra (nubes y mar liso, a oscuras y de día) no enseñan lo mismo, aunque casen los colores. */
+const detail = (signs) => signs.reduce((sum, s) => { for (let i = 3 * N; i < 5 * N; i++) sum += s[i]; return sum }, 0) / signs.length || 1
 /** Cuánto pueden separarse dos tomas y seguir enseñando lo mismo. */
 export const limitOf = (a, b) => (!a.when || !b.when ? LIMIT.unknown : Math.abs(a.when - b.when) > SOON ? LIMIT.apart : LIMIT.soon)
 export function far(a, b) {
+  const [rich, poor] = [detail(a), detail(b)].sort((x, y) => y - x)
   let least = Infinity
   for (const p of a) for (const q of b) {
     let sum = 0
     for (let i = 0; i < p.length; i++) sum += (p[i] - q[i]) ** 2
     if (sum < least) least = sum
   }
-  return Math.sqrt(least) / 1e4
+  return (Math.sqrt(least) / 1e4) * Math.max(1, rich / poor / 1.4)
 }
 /** Grupos de dos o más tomas parecidas, en el orden en que se grabaron. `ids`: archivos ya analizados; los demás se ignoran. */
 export async function alikeGroups(ids) {

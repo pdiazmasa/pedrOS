@@ -8,6 +8,10 @@ import { jobsOf, letGo, markSeen, nameOf, useJobs } from './jobs'
 export const canChat = (disk?.version ?? 0) >= 5
 const MODEL = 'editator-modelo'
 const LEARN = 'editator-aprender'
+const NO_OPUS = 'editator-sin-opus' // cuándo ha dicho el plan que no
+/** En automático, el mejor que deje su plan. Si no deja, se vuelve a probar a la semana. */
+const modelNow = () => localStorage.getItem(MODEL) || (Date.now() - Number(localStorage.getItem(NO_OPUS) ?? 0) > 7 * 86400000 ? 'opus' : null)
+const refused = (text) => /opus|model/i.test(text) && /access|available|plan|upgrade|not exist|not found|may not|unsupported|no disponible/i.test(text)
 const TURNS = 12 // veces seguidas que Pedrito continúa solo, sin que el usuario escriba
 const LONG = 9000 // letras de un resultado que se le dan de una vez
 const PROMPT = `Eres Pedrito, el montador que vive dentro de Editeitor, el editor de vídeo del usuario (Pedro). Trabajas en el proyecto que tiene abierto con las herramientas del servidor «editator», y puedes hacer todo lo que haría él con el programa. Contesta siempre en español de España, breve y claro, sin tecnicismos ni ids.
@@ -63,6 +67,7 @@ export function useChat(id, name, context, current) {
   const [usage, setUsage] = useState(null) // lo que queda del plan: { session, week }: { left, resets }
   const live = useRef(null)
   useEffect(() => { live.current = { context, name, current } })
+  const last = useRef(null) // lo último que se le ha mandado
   const alone = useRef(0) // veces seguidas que ha continuado solo
   const began = useRef(0) // cuándo lo pidió el usuario
   const before = useRef(null) // lo que quedaba del plan al pedirlo
@@ -71,13 +76,24 @@ export function useChat(id, name, context, current) {
 
   const post = useCallback(async (text, shown) => {
     if (shown.role === 'user') { began.current = Date.now(); before.current = disk.chatUsage?.().catch(() => null); await collect(id, live.current.current()).catch((e) => console.warn('Retoques:', e)) }
-    return ask(id, `${text}\n\n<contexto>${live.current.context()}</contexto>`, shown, { prompt: PROMPT, model: localStorage.getItem(MODEL) || null })
+    last.current = { text, shown }
+    return ask(id, `${text}\n\n<contexto>${live.current.context()}</contexto>`, shown, { prompt: PROMPT, model: modelNow() })
   }, [id])
 
   useEffect(() => {
     if (!canChat) return undefined
     openChat(id)
     const off = onChatEnd((who) => {
+      // Su plan no trae Opus: sin decir nada, el mismo mensaje con el modelo que sí tenga.
+      const { messages } = chatNow(who)
+      const from = messages.findLastIndex((m) => m.role === last.current?.shown.role && m.text === last.current.shown.text)
+      const answer = messages.slice(from + 1)
+      if (who === id && last.current && from >= 0 && !localStorage.getItem(MODEL) && modelNow() && !answer.some((m) => m.role === 'tool') && answer.some((m) => m.role === 'error' && refused(m.text))) {
+        localStorage.setItem(NO_OPUS, String(Date.now()))
+        setChat(id, { messages: messages.slice(0, from) })
+        post(last.current.text, last.current.shown)
+        return
+      }
       measure()
       if (who === id) leave(id, live.current.current()).catch((e) => console.warn('Retoques:', e))
       if (who !== id || jobsOf(id).some((j) => j.chat && !j.seen)) return // aún le queda trabajo
@@ -86,7 +102,7 @@ export function useChat(id, name, context, current) {
     })
     // Al salir del proyecto se para: sus herramientas trabajarían sobre el siguiente.
     return () => { off(); stopChat(id) }
-  }, [id, measure])
+  }, [id, measure, post])
 
   // Lo que está esperando, por si el programa se cierra antes de que acabe.
   const expected = jobs.filter((j) => j.chat && !j.seen).map((j) => nameOf(j.op)).join(', ') || null

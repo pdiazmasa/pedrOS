@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Ellipsis, Clapperboard, ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw, Zap,
+  Ellipsis, Clapperboard, ArrowLeftToLine, Smartphone, ArrowRightToLine, AudioLines, Bookmark, Boxes, CalendarClock, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, CloudOff, Copy, Expand, FileCode, FileDown, Film, FoldHorizontal, FolderDown, FolderOpen, Grid3x3, Group, Keyboard, Layers, LayoutDashboard, ListChecks, Magnet, Maximize2, Mic, MousePointer2, Music, PackageOpen, Paintbrush, Pause, Play, Redo2, Rewind, Scissors, SkipBack, SkipForward, Snowflake, Sparkles, SquareSplitHorizontal, StepBack, StepForward, Trash2, Type, Undo2, Ungroup, X, ZoomIn, ZoomOut, RotateCcw, Zap, Sticker,
 } from 'lucide-react'
 import { ErrorNote, LoadError, Sheet } from '../components/ui'
 import { touch } from './background'
@@ -49,6 +49,7 @@ import MaskHandles from './MaskHandles'
 import StylesSheet from './StylesSheet'
 import { newShape } from './shapes'
 import { useJobs } from './jobs'
+import { SOLO } from './agent'
 import { gallery, takeSound } from './gallery'
 import { stockOf, takeStock } from './stock'
 import { soundJoints } from './jointSound'
@@ -470,7 +471,7 @@ export default function Editor() {
   const [common, setCommon] = useState([]) // archivos para todos los proyectos
   useEffect(() => { commonFiles().then(setCommon) }, [])
   const available = useMemo(() => [...new Map([...common.filter((f) => !f.file.missing), ...others, ...files].map((f) => [f.id, f])).values()], [common, files, others])
-  const { said, visit } = useRemote({ id, project, name, files: available, folder, edit, maker, tools: { root, editRoot, undo, redo, rename, rescan } })
+  const { said, visit, byHand } = useRemote({ id, project, name, files: available, folder, edit, maker, tools: { root, editRoot, undo, redo, rename, rescan } })
 
   // Chat con Pedrito
   const [chatting, setChatting] = useState(false)
@@ -841,6 +842,7 @@ export default function Editor() {
       ...(['clips', 'overlays', 'texts'].includes(list) ? [{ label: 'Restablecer la posición', icon: RotateCcw, onClick: () => recenter(key) }] : []),
       ...(list === 'clips' ? [{ label: 'Capítulo antes de este clip', icon: Clapperboard, onClick: () => { const [next, [title]] = addChapter(project, key, 'Capítulo', { small: '10:20' }); edit(() => next); setSelected([title]) } }] : []),
       ...(kind === 'image' ? [{ label: selected.length > 1 ? 'Dar movimiento a las fotos' : 'Dar movimiento a la foto', icon: Clapperboard, onClick: () => edit((p) => liven(p, selected.includes(key) ? selected : [key])[0]) }, ...(disk?.version ? [{ label: 'Dar profundidad', icon: Layers, disabled: busy, onClick: () => run({ op: 'profundidad', id: key }) }] : [])] : []),
+      ...(list === 'clips' && moving && disk?.version ? [{ label: 'Congelar y hacer pegatina', icon: Sticker, disabled: busy, onClick: () => run({ op: 'presentar', tiempo: clock.get() }) }] : []),
       ...(list === 'clips' && moving ? [{ label: 'Partir en 2 golpes', icon: Zap, onClick: () => bursts(key, 2) }, { label: 'Partir en 4 golpes', icon: Zap, onClick: () => bursts(key, 4) }] : []),
       ...(kind === 'nest' && selected.length < 2 ? [] : [{ label: 'Crear subproyecto', icon: Boxes, hint: 'Alt+G', onClick: wrap }]),
       ...(videosChosen.length > 1 ? [{ label: 'Crear multicámara', icon: Boxes, disabled: busy, onClick: () => multicam(videosChosen, chosen.some((c) => c.list === 'audio') ? [...new Set(chosen.filter((c) => c.list === 'audio').map((c) => c.item.media))] : null) }] : []),
@@ -908,10 +910,16 @@ export default function Editor() {
     setBusy(true)
     setError('')
     try {
+      if (operations.some((o) => Object.hasOwn(SOLO, o.op))) {
+        if (!byHand.current) throw new Error('Para esto hace falta el programa Editeitor.')
+        await byHand.current(operations)
+        return
+      }
       const next = await operate(project, operations, available)
       if (liveProject.current !== project) throw new Error('El montaje ha cambiado mientras tanto. Prueba otra vez.')
       edit(() => next)
     } catch (e) {
+      if (e.name === 'AbortError') return
       console.error('Operación:', e)
       setError(e.message.replace(/^Operación \d+ \([^)]*\): (.)/, (_, c) => c.toUpperCase()).replace(' No se ha cambiado nada.', ''))
     } finally { setBusy(false) }
