@@ -52,7 +52,7 @@ export function newTransition(type, old) {
   return { type, duration: old?.duration ?? time, ...(dirs && { dir: dirs.includes(old?.dir) ? old.dir : dirs[0] }), ...(old?.amount && isCrossing(type) && { amount: old.amount }) }
 }
 export const BLENDS = [['', 'Normal'], ['screen', 'Trama'], ['multiply', 'Multiplicar'], ['overlay', 'Superponer'], ['soft-light', 'Luz suave'], ['hard-light', 'Luz fuerte'], ['lighten', 'Aclarar'], ['darken', 'Oscurecer'], ['color-dodge', 'Sobreexponer'], ['color-burn', 'Subexponer'], ['difference', 'Diferencia'], ['luminosity', 'Luminosidad']]
-const MIN = 0.2 // lo más corto que puede ser un trozo
+const MIN = 0.08 // lo más corto que puede ser un trozo
 export const TRANSITION = 0.5
 
 export const CAPTIONS = { style: 'outline', size: 0.065, y: 0.8, highlight: false }
@@ -737,7 +737,7 @@ export function putTransition(project, id, transition) {
   next = give(next, transition ? { ...transition, more } : undefined)
   const [left, right] = [one(next, before), one(next, id)]
   const start = left.at + lengthOf(left) - overlapOf(right, left)
-  return { ...next, clips: shiftRun(next.clips, index, round(start - right.at)) }
+  return { ...next, clips: shiftRun(next.clips, index, round(start - right.at)), ...(!transition && next.audio.some((a) => a.joint === id) && { audio: next.audio.filter((a) => a.joint !== id) }) }
 }
 /** Rampa en el corte: acelera hasta `top` al acabar el plano anterior y frena desde ahí al empezar este. Lo de alrededor se junta solo. */
 export function rampJoint(project, id, top = 5) {

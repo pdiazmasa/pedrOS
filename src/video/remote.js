@@ -78,7 +78,7 @@ Trabajos habituales:
 - Locución: {op:"leer_en_voz_alta"}. Escríbela como se dice, con sus comas y puntos.
 - Su manera de editar: {op:"estilo_pedro"} da la guía de cómo edita él, sacada de sus propios vídeos. Es lo primero que hay que leer antes de montar, y manda sobre lo que digan estos trabajos habituales. Hay tres: vlog (gente que habla a cámara y cuenta su día), personal (viajes, resúmenes, sus vídeos) y profesional (encargos).
 - Ver cómo se mueve algo: ver_fotogramas con archivo:"tramo:12-13.5" da 16 instantes seguidos del montaje. Úsalo en cada transición con miga, cada entrada y cada momento estrella: un fotograma suelto no enseña si se atasca, si se pisa con otra cosa o si no da tiempo a leerlo.
-- Repasar: {op:"repasar"} mide el montaje (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje, mira también ver_fotogramas con archivo:"planos", y corrige lo que no cuadre con su guía.
+- Repasar: {op:"repasar"} mide el montaje (en «espectacular», un momento estrella es una animación, collage, pegatina, congelado con efecto, rampa, máscara, dibujo, título por detrás o efecto de imagen; un rótulo o una transición no cuentan) (duración de los planos, cortes fuera del golpe, huecos, tomas repetidas, volúmenes). Úsala antes de dar por bueno un montaje, mira también ver_fotogramas con archivo:"planos", y corrige lo que no cuadre con su guía.
 - Con la forma de otro vídeo suyo, a grandes rasgos: {op:"replicar"} copia cortes, encuadres y color. Para el estilo sin copiar el montaje: analízalo y transcríbelo, mira {op:"estilo"} y sus fotogramas (9-16 tiempos, y antes y después de varios cortes): ritmo, tamaño de los planos, zooms, letra, color y sitio de los textos y subtítulos, transiciones, efectos de sonido y música. Imítalo en este.
   Copiar, replicar o imitar un vídeo es también usar SU música, aunque no lo diga: con «replicar» entra sola; si lo montas a mano, ponla primero con {op:"anadir", archivo:elVídeo, solo_sonido:true, tiempo:0} y corta con ella. No busques otra canción ni la de la carpeta, y no la recortes ni la cambies de sitio respecto a los planos. Solo si pide otra música, o ninguna, sonido:false.
 Para montar desde un guion o una idea:
@@ -92,7 +92,8 @@ Operaciones para «editar» (en orden):
 - {op:"subtitulos_de_archivos"}  Crea los subtítulos al momento con lo ya transcrito de los clips. No siguen a los clips: hazlo cuando el montaje esté cerrado, o repítelo si cambias los cortes.
 - {op:"nuevo_subtitulo", tiempo, duracion?, texto}   Los subtítulos se mueven con «cambiar» (at, duration).
 - {op:"anadir", archivo, tiempo?, posicion?, capa?, valores?}  Vídeo: al final, en «tiempo», o delante del clip nº «posicion» (0 = primero); encima si capa:true. Imagen: encima desde «tiempo» (con capa:false, en la pista base). Audio: en «tiempo». Con solo_sonido:true, de un vídeo entra solo su sonido, como una canción.
-- {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?, debajo?:idDeOtroTexto (se coloca justo debajo de él, con su sitio, su giro y sus tiempos)}  size: alto de la letra, en partes del lado corto del vídeo (0.1 es grande; 0.045, un rótulo pequeño).  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
+- En texto, dibujo, forma, pegatina, sonido, animacion, collage y efecto: con:idDeUnPlano (o capa o texto) hace que empiece y acabe con él, y retraso:segundos, que entre un poco después. Así no hay que calcular tiempos ni se cuela en el plano siguiente.
+- {op:"texto", valores:{text, at, duration, x, y, size, color, …}, estilo?, debajo?:idDeOtroTexto o "anterior", el último que has puesto (se coloca justo debajo de él, con su sitio, su giro y sus tiempos)}  size: alto de la letra, en partes del lado corto del vídeo (0.1 es grande; 0.045, un rótulo pequeño).  estilo: ${TEXT_STYLES.map((t) => t.id).join('|')}
   Sin estilo sale en blanco con borde negro: stroke null se lo quita.
   estilo window: letras huecas con el vídeo dentro, sobre una plancha de color (window "#rrggbb"); con exit {type:"open", duration 0.5-0.9} crecen hasta dejar el plano entero. No lo uses por costumbre. Llena el ancho y elige dentro un plano con color y contraste: con cielo o suelo claros las letras parecen blancas y se pierde el truco. Haz que termine justo en la subida de la música. Va encima de un clip que siga corriendo.
 - {op:"bandas", archivos:[id o {archivo, desde}, …], tiempo, duracion, entrada?:segundos entre una y otra, en?:cuántas a la vez (2-5), sonido?:false}  Con más archivos que bandas van por tandas de «duracion» segundos: cada banda cambia cuando le toca. Con entrada de 1 golpe y duracion de 4, cambian en tres golpes y descansan uno. Vídeos o fotos a la vez, apilados (en columnas si el vídeo es horizontal) hasta llenar la pantalla. Es un recurso, no una costumbre.
@@ -134,7 +135,8 @@ Estas se hacen de una en una, en su orden, y pueden ir en la misma petición que
   Con «color» (lo recortado) o «fondo» se queda el clip entero y cada uno lleva su color: así se ilumina a una persona y se apaga el fondo. Sin ellos, se quita el fondo. Para pasar un título por detrás de algo (behind) sin quitar el fondo, color:{}. Después se retoca con «cambiar»: person {color, filter, lut, grade} es lo recortado; color, filter, lut y grade del clip, el fondo; matte null quita el recorte. No es para todos los planos: úsalo cuando la persona se pierda en el fondo o haya que destacarla, y sin que se note (brightness de 0,1 a 0,25 en ella y de -0,1 a -0,3 detrás).
 
 - {op:"presentar", tiempo, segundos?:1.2, recuadro?:[x1, y1, x2, y2] (si hay varias personas), borde?:"#rrggbb", fondo?:[efectos como en fx; de fábrica, duotone], stop?:8}  Congela el gesto de ese segundo sin mover nada de lo de detrás, recorta a la persona como pegatina en stop motion y cambia el aspecto del fondo. Pon tú el rótulo y el sonido. Perfecto para presentar a cada uno o rematar una acción.
-- {op:"escuchar"}  Mide la mezcla, porque no puedes oírla: volumen por segundo, picos, si se satura y cuánto destaca cada efecto sobre la canción. Úsalo después de poner el sonido y corrige los volúmenes.
+- {op:"mezclar", destaca?:3.5, ids?}  Pone cada efecto de sonido al volumen justo sobre la canción en ese momento. Pásalo una vez, al final, con todo el sonido puesto; los momentos estrella, otra vez con sus ids y destaca 6.
+- {op:"escuchar"}  Mide la mezcla, porque no puedes oírla: volumen general y por segundo, y cuánto destaca cada efecto.
 - {op:"profundidad", id (de una foto), fuerza?:1, pegatina?:false, recuadro?:[x1, y1, x2, y2]}  Recorta a la persona de la foto y la acerca más deprisa que el fondo, que queda algo desenfocado: la foto parece tener relieve. Con pegatina, contorno blanco y sombra. En fotos con alguien claro delante; una o dos seguidas impresionan, diez cansan.
 - {op:"leer_en_voz_alta", texto, voz?:"${VOICES.map((v) => v.id).join('"|"')}", velocidad?:0.7-1.5, idioma?:"es", tiempo?, subtitulos?:false}
 - {op:"sincronizar", videos?:[ids], audios?:[ids]}  - {op:"leer_guion", archivo?}  - {op:"leer_habla", id (de un clip o de un archivo, sin ponerlo en el montaje), palabras?:true}  - {op:"estilo", archivo}
@@ -677,7 +679,7 @@ const OPS = {
     return settle(next, project)
   },
   async texto(project, { valores, estilo, debajo }, files, say) {
-    const above = debajo === undefined ? null : need(project, debajo, 'texts').item
+    const above = debajo === undefined ? null : need(project, debajo === 'anterior' ? project.texts.at(-1)?.id : debajo, 'texts').item
     const [made, id] = addText(project, 0, TEXT_STYLES.find((t) => t.id === estilo)?.values)
     const next = update(made, id, clean(FIELDS.texts, { ...(above && { at: above.at, duration: above.duration, x: above.x, y: above.y, ...(above.angle && { angle: above.angle }) }), ...valores }, REQUIRED.texts))
     await warnBroken(next, id, say)
@@ -1029,7 +1031,7 @@ const OPS = {
 
 /** Aplica las operaciones en orden. Si una falla, no cambia nada y dice cuál. */
 /** Pone en el montaje lo que se acaba de crear, o cambia la versión anterior por la nueva. */
-export async function placeAnimation(project, item, { tiempo, capa, transparente, sustituye }) {
+export async function placeAnimation(project, item, { tiempo, capa, transparente, sustituye, duracion }) {
   const next = importMedia(project, [item])
   if (sustituye && ['clips', 'overlays'].some((l) => project[l].some((i) => i.media === sustituye))) {
     const swapped = ['clips', 'overlays'].flatMap((l) => next[l].filter((i) => i.media === sustituye)).reduce((p, i) => {
@@ -1042,17 +1044,38 @@ export async function placeAnimation(project, item, { tiempo, capa, transparente
   }
   if (sustituye) { const { [sustituye]: old, ...media } = next.media; next.media = media } // eslint-disable-line no-unused-vars
   const over = Boolean(capa ?? transparente)
-  return settle(addMedia(next, [item], { time: when(tiempo, 0), over, main: !over }), project)
+  // Se dibuja en fotogramas enteros: lo que sobre de la duración pedida se recorta, para no mover lo de detrás.
+  return settle(addMedia(next, [{ ...item, take: { out: Math.min(item.duration, duracion ?? item.duration) } }], { time: when(tiempo, 0), over, main: !over }), project)
 }
 
+/** «con»: lo que se pone empieza y acaba con ese plano, capa o texto. «retraso»: segundos que espera a entrar. */
+export function anchored(project, operation) {
+  if (operation?.con === undefined) return operation
+  const { con, retraso = 0, ...rest } = operation
+  const found = need(project, con)
+  const cutOf = (p) => p.start + (p.overlap ? p.clip.transition?.more?.[1] ?? p.overlap / 2 : 0)
+  let [from, to] = [found.item.at, found.item.at + lengthOf(found.item)]
+  if (found.list === 'clips') {
+    const places = layout(project)
+    const i = places.findIndex((p) => p.clip.id === con)
+    ;[from, to] = [cutOf(places[i]), places[i + 1]?.overlap ? cutOf(places[i + 1]) : places[i].end]
+  }
+  from += Math.max(0, Number(retraso) || 0)
+  if (to - from < 0.1) throw new Error('con ese «retraso» no le queda tiempo: ese plano acaba antes')
+  const [at, duration] = [from, to - from].map((v) => Math.round(v * 1000) / 1000)
+  if (['texto', 'dibujo', 'forma', 'pegatina'].includes(rest.op)) return { ...rest, valores: { at, duration, ...rest.valores } }
+  if (rest.op === 'sonido') return { tiempo: at, ...rest }
+  return { tiempo: at, duracion: duration, hasta: Math.round(to * 1000) / 1000, ...rest }
+}
 /** `say(datos)`: lo que una operación quiera contar además del montaje. */
 export async function operate(project, operations, files, say = () => {}) {
   if (!Array.isArray(operations) || !operations.length) throw new Error('Faltan las operaciones.')
   let next = project
-  for (const [i, operation] of operations.entries()) {
+  for (const [i, asked] of operations.entries()) {
+    const operation = { ...asked }
     try {
       if (!Object.hasOwn(OPS, operation?.op)) throw new Error(`no existe; valen: ${Object.keys(OPS).join(', ')}`)
-      next = settle(await OPS[operation.op](next, operation, files, say), next)
+      next = settle(await OPS[operation.op](next, anchored(next, operation), files, say), next)
     } catch (e) {
       throw new Error(`Operación ${i + 1} (${operation?.op}): ${e.message.replace(/\.$/, '')}. No se ha cambiado nada.`)
     }

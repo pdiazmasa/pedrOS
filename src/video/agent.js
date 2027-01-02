@@ -2,7 +2,7 @@
 import { renderAnimation, saveAnimation } from './animation'
 import { phrases } from './catalog'
 import { disk, DiskFile, diskExport, isMade } from './disk'
-import { exportStill, exportVideo, hearMix } from './exporter'
+import { balance, exportStill, exportVideo, hearMix } from './exporter'
 import { gallery, looksLike, takeSound } from './gallery'
 import { keepLast, searchStock, stockOf, stockTag, takeStock } from './stock'
 import { hitTimes } from './hits'
@@ -222,6 +222,13 @@ export const SOLO = {
       return { ...update(base, held.id, { fx: list }), media: { ...base.media, [file]: media }, overlays: [...base.overlays, sticker] }
     })
     return { pegatina: sticker.id, fondo: still.id, centro: [r2(cx), r2(cy)], nota: 'Ponle su nombre o una palabra, grande, y un clic de cámara. Mírala con ver_fotogramas.', ...done(now, after) }
+  },
+  /** Cada efecto, a la altura justa de lo que suena debajo. */
+  async mezclar({ destaca = 3.5, ids }, { live, signal, done }) {
+    if (!(destaca >= 0.5 && destaca <= 10)) throw new Error('«destaca» son dB, de 0.5 a 10')
+    const before = live.current.project
+    const volumes = new Map((await balance(before, destaca, signal)).filter(([id]) => !ids || ids.includes(id)))
+    return { volumenes: Object.fromEntries(volumes), ...done(before, live.current.edit((p) => ({ ...p, audio: p.audio.map((a) => (volumes.has(a.id) ? { ...a, volume: volumes.get(a.id) } : a)) }))) }
   },
   /** Cómo queda la mezcla: qué tapa a qué. */
   async escuchar(_, { live, signal }) { return hearMix(live.current.project, signal) },

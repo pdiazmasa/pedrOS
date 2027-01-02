@@ -6,6 +6,7 @@ import { requireCutout } from './cutout'
 import { requireLuts } from './lut'
 import { MatteReader, photoMatte, requireMattes } from './matte'
 import { AAC, ensureAac, pickEncoder } from './media'
+import { limit } from './limiter'
 import { durationOf, lengthOf, frameSize, layout, layoutOverlays, placeCaptions, soundtrack, sourceAt, usedMedia } from './model'
 import { requireEffects } from './effects'
 import { loadFonts } from './fonts'
@@ -203,12 +204,14 @@ async function prepareLook(everything, signal) {
 }
 const stopper = (signal) => () => { if (signal.aborted) throw new DOMException('', 'AbortError') }
 /** Todo el sonido junto, o null si no hay: ocupa poco y así no puede desajustarse. */
-async function mix(project, opened, stop) {
+async function mix(project, opened, stop, raw = false) {
   const sounds = soundtrack(project)
   if (!sounds.length) return null
   const context = new OfflineAudioContext(2, Math.ceil(durationOf(project) * RATE), RATE)
   for (const sound of sounds) { stop(); await scheduleSound(context, context.destination, opened.get(sound.media), sound, 0) }
-  return context.startRendering()
+  const made = await context.startRendering()
+  made.squeezed = raw ? 0 : limit(Array.from({ length: made.numberOfChannels }, (_, c) => made.getChannelData(c)), RATE)
+  return made
 }
 
 const level = (sum, n) => (n && sum / n > 1e-10 ? Math.round(100 * Math.log10(sum / n)) / 10 : -99) // dB
@@ -220,28 +223,55 @@ export async function hearMix(project, signal = new AbortController().signal) {
     const whole = await mix(project, opened, stop)
     if (!whole) throw new Error('el montaje no tiene sonido')
     const short = project.audio.filter((a) => lengthOf(a) <= 6)
-    const rest = short.length ? await mix({ ...project, audio: project.audio.filter((a) => !short.includes(a)), texts: [...project.texts] }, opened, stop) : whole
+    const [all, rest] = short.length ? [await mix(project, opened, stop, true), await mix({ ...project, audio: project.audio.filter((a) => !short.includes(a)) }, opened, stop, true)] : []
     const power = (buffer, from, to) => {
       let sum = 0
       const [a, b] = [Math.max(0, Math.floor(from * RATE)), Math.min(buffer?.length ?? 0, Math.ceil(to * RATE))]
       for (let c = 0; c < (buffer?.numberOfChannels ?? 0); c++) { const data = buffer.getChannelData(c); for (let i = a; i < b; i += 4) sum += data[i] * data[i] }
       return [sum, Math.max(0, Math.ceil((b - a) / 4)) * (buffer?.numberOfChannels ?? 1)]
     }
-    let peak = 0
-    const clipped = new Set()
-    for (let c = 0; c < whole.numberOfChannels; c++) { const data = whole.getChannelData(c); for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; if (v > 1) clipped.add(Math.floor(i / RATE)) } }
     const sounds = short.map((a) => {
-      const to = a.at + Math.min(lengthOf(a), 1)
-      const [both, n] = power(whole, a.at, to)
-      const [under, m] = power(rest, a.at, to)
-      return { id: a.id, sonido: project.media[a.media].name, en: Math.round(a.at * 100) / 100, destaca: Math.round((level(both, n) - level(under, m)) * 10) / 10 }
+      // La décima en que más se nota.
+      const tenths = Array.from({ length: Math.max(1, Math.min(10, Math.floor(lengthOf(a) * 10))) }, (_, k) => a.at + k / 10)
+      const gain = Math.max(...tenths.map((t) => Math.max(level(...power(all, t, t + 0.1)), -50) - Math.max(level(...power(rest, t, t + 0.1)), -50)))
+      return { id: a.id, sonido: project.media[a.media].name, en: Math.round(a.at * 100) / 100, volumen: a.volume ?? 1, destaca: Math.round(gain * 10) / 10 }
     })
     const seconds = Array.from({ length: Math.ceil(whole.duration) }, (_, s) => Math.round(level(...power(whole, s, s + 1))))
     return {
-      volumen_medio: level(...power(whole, 0, whole.duration)), pico: Math.round(200 * Math.log10(peak)) / 10, ...(clipped.size && { se_satura_en: [...clipped].slice(0, 20) }),
-      cada_segundo: seconds, efectos: sounds,
-      nota: 'En dB. «destaca» es cuánto sube el volumen al sonar ese efecto: menos de 0,5, no se oye; de 1 a 4, acompaña; más de 6, tapa la canción o asusta (bájalo). El pico tiene que quedar por debajo de -1: si se satura, baja la canción a 0,8 y los efectos en proporción. Un segundo mucho más bajo que los demás es un hueco, salvo que lo busques.',
+      volumen_medio: level(...power(whole, 0, whole.duration)), frena: whole.squeezed, cada_segundo: seconds, efectos: sounds,
+      nota: 'En dB. Lo ideal es un volumen_medio de -17 a -13 y la canción a 1. Los picos los frena el editor solo al exportar: no bajes nada por ellos salvo que «frena» pase de 6. «destaca» es cuánto sube el volumen al sonar cada efecto: menos de 0,5 no se oye, de 2 a 5 acompaña, más de 8 tapa la canción. {op:"mezclar"} los deja todos en su sitio.',
     }
+  } finally {
+    for (const { input } of opened.values()) input.dispose()
+  }
+}
+
+/** El volumen que necesita cada efecto corto para destacar `lift` dB sobre lo que suena debajo: [[id, volumen], …]. */
+export async function balance(project, lift, signal = new AbortController().signal) {
+  const { opened } = await openAll(project, ['video', 'audio'])
+  const stop = stopper(signal)
+  try {
+    const short = project.audio.filter((a) => lengthOf(a) <= 6 && !a.keys?.volume && (a.volume ?? 1) > 0)
+    if (!short.length) throw new Error('no hay efectos de sonido que equilibrar')
+    const mine = new Set(short.map((a) => a.id))
+    const under = await mix({ ...project, audio: project.audio.filter((a) => !mine.has(a.id)) }, opened, stop, true)
+    return await Promise.all(short.map(async (a) => {
+      const volume = a.volume ?? 1
+      const alone = await mix({ ...project, clips: [], overlays: [], captions: [], texts: [{ at: 0, duration: lengthOf(a) + 0.1 }], audio: [{ ...a, at: 0, duck: undefined }] }, opened, stop, true)
+      const loud = (buffer, from) => {
+        const size = Math.floor(0.1 * RATE)
+        const data = buffer?.getChannelData(0)
+        const list = []
+        for (let k = 0; k < Math.min(10, Math.ceil((lengthOf(a) * RATE) / size)); k++) { let sum = 0; for (let i = Math.floor(from * RATE) + k * size, end = Math.min(data?.length ?? 0, i + size); i < end; i += 2) sum += data[i] * data[i]; list.push(sum / (size / 2)) }
+        return list
+      }
+      const [own, base] = [loud(alone, 0), loud(under, a.at)]
+      const top = Math.max(...own)
+      if (!(top > 1e-9)) return [a.id, volume]
+      // Manda la décima en la que más sobresaldría: entre golpe y golpe la canción deja huecos. En silencio, que tampoco grite.
+      const need = Math.min(...own.flatMap((v, k) => (v > top * 0.1 ? [(Math.max(base[k], 1e-4) * (10 ** (lift / 10) - 1)) / v] : [])))
+      return [a.id, Math.round(Math.min(2, Math.max(0.03, volume * Math.sqrt(need))) * 100) / 100]
+    }))
   } finally {
     for (const { input } of opened.values()) input.dispose()
   }

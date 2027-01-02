@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { stockSheet } from './stock'
-import { ANIMATION_GUIDE, annotate, describe, difference, encode, guide, glance, health, isStudy, operate, serve, sheet, startStudy } from './remote'
+import { ANIMATION_GUIDE, anchored, annotate, describe, difference, encode, guide, glance, health, isStudy, operate, serve, sheet, startStudy } from './remote'
 import { SOLO } from './agent'
 import { chatNow, setChat } from './chats'
 import { disk } from './disk'
@@ -103,7 +103,7 @@ export function useRemote({ id, project, name, files, folder, edit, maker, tools
     /** El editor, para un trabajo: falla si se ha cancelado o si ya se ha abierto otro proyecto. */
     const guarded = (signal) => ({ get current() { signal.throwIfAborted(); if (gone.current) throw new Error('Se ha abierto otro proyecto antes de que terminara. Hay que volver a pedirlo.'); return live.current } })
     async function alone(operations, about) {
-      const [o] = operations
+      const o = anchored(live.current.project, operations[0])
       return long(o.op, (say, signal) => SOLO[o.op](o, { live: guarded(signal), say, signal, done: (before, after) => done(before, after, { ...about, resumen: about.resumen || o.op }) }), about.mine)
     }
     /** Mirar y escuchar los archivos: van en una cola común (catalog.js). */

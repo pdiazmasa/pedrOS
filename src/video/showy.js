@@ -42,6 +42,6 @@ Mira el material y la canción y escribe en tu respuesta, en cuatro líneas:
 
 5. COMPRUEBA
 - Reparte los momentos estrella por todo el vídeo, no solo al principio: la segunda mitad suele quedarse en postales con rótulo. Mínimo, uno cada 7 s, y el mejor, en la subida.
-- Mira cada transición y cada entrada en movimiento (archivo:"tramo:a-b") y pasa {op:"escuchar"} al acabar el sonido.
+- Mira cada transición y cada entrada en movimiento (archivo:"tramo:a-b") y pasa {op:"mezclar"} y {op:"escuchar"} al acabar el sonido.
 - Mira el vídeo entero con archivo:"planos" y, de cada momento estrella, tres o cuatro instantes seguidos. Lo que no se entienda en un segundo, se rehace o se quita.
 - {op:"repasar"} dice en «vida» si se ha quedado soso. Corrígelo antes de enseñarlo.`

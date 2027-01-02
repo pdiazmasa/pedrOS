@@ -76,10 +76,12 @@ export function pile(project, pieces, { start, every, until, look = 'polaroid', 
     const across = Math.min(cols, around - row * cols)
     const shape = piece.width / piece.height
     // Cada una ocupa algo más que su casilla, para que se pisen.
-    const area = big ? 0.42 : Math.min(0.5, 1.4 / (cols * rows))
+    const area = big ? 0.42 : Math.min(0.5, 1.15 / (cols * rows))
     const size = Math.min(big ? 0.86 : 0.8, Math.sqrt((area * shape) / ratio))
+    // Torcidas y algo pisadas, pero enteras: como mucho se sale un pelo.
+    const within = (v, half) => round(half > 0.5 ? 0.5 : Math.min(1.03 - half, Math.max(half - 0.03, v)))
     overlays.push(put(piece, {
-      x: big ? 0.5 : round(((cell % cols) + 0.5) / across + (chance(i * 3 + seed) - 0.5) * 0.08), y: big ? 0.5 : round((row + 0.5) / rows + (chance(i * 5 + seed) - 0.5) * 0.06),
+      x: big ? 0.5 : within(((cell % cols) + 0.5) / across + (chance(i * 3 + seed) - 0.5) * 0.08, size / 2), y: big ? 0.5 : within((row + 0.5) / rows + (chance(i * 5 + seed) - 0.5) * 0.06, ((size / shape) * ratio) / 2),
       size: round(size), angle: round((chance(i * 7 + seed) - 0.5) * (big ? 6 : 18)), enter: { type: 'slam', duration: 0.16 }, ...COLLAGES[look],
     }, base + (sheet ? 1 : 0) + i, start + i * every))
   })
